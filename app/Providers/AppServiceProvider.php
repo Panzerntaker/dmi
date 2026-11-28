@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Models\Inquiry;
+use App\Models\Registration;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -22,6 +24,17 @@ class AppServiceProvider extends ServiceProvider
         // Data institusi dibagikan ke SEMUA view (termasuk section anak Blade)
         // sehingga template tidak perlu mendeklarasikan ulang di setiap file.
         View::composer(['layouts.site', 'site.*', 'partials.*'], function ($view): void {
+            $view->with('dmi', $view->getData()['dmi'] ?? config('dmi'));
+        });
+
+        // Badge angka pada sidebar panel admin (menunggu verifikasi & pesan masuk baru).
+        View::composer('admin.*', function ($view): void {
+            if (! array_key_exists('adminNavCounts', $view->getData())) {
+                $view->with('adminNavCounts', [
+                    'pending' => Registration::query()->where('status', Registration::STATUS_PENDING)->count(),
+                    'inquiries' => Inquiry::query()->where('status', Inquiry::STATUS_NEW)->count(),
+                ]);
+            }
             $view->with('dmi', $view->getData()['dmi'] ?? config('dmi'));
         });
     }

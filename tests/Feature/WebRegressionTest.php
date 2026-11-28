@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Admin;
+use App\Models\Inquiry;
+use App\Models\Program;
 use App\Models\ProgramBatch;
 use App\Models\Registration;
 use App\Models\User;
@@ -239,5 +242,130 @@ class WebRegressionTest extends TestCase
             'email' => $admin->email,
             'password' => 'AdminPass!123',
         ])->assertRedirect('/admin');
+    }
+
+    public function test_admin_panel_shows_pending_badges_and_prefills_certificate_from_registration(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        Registration::create([
+            'reg_code' => 'DMI-REG-202611-BI-9001',
+            'program_id' => 'bi-analyst',
+            'program_title' => 'Business Intelligence Analyst',
+            'scheme' => 'bnsp',
+            'batch_label' => 'Batch 18 (10-14 Nov 2026)',
+            'batch_place' => 'Bekasi',
+            'full_name' => 'Rizky Pratama',
+            'email' => 'rizky@example.com',
+            'phone' => '081211122233',
+            'affiliation' => 'Umum',
+            'total_price' => 3000000,
+            'status' => 'pending',
+        ]);
+
+        Inquiry::create([
+            'id' => 'inq_testbadge01',
+            'full_name' => 'Siti Aminah',
+            'email' => 'siti@example.com',
+            'topic' => 'Jadwal BNSP',
+            'message' => 'Mohon info jadwal terdekat.',
+            'status' => 'new',
+        ]);
+
+        $dashHtml = $this->actingAs($admin)->get('/admin')->assertOk()->getContent();
+        $this->assertStringContainsString('admin-nav__count', $dashHtml);
+        $this->assertStringContainsString('Rizky Pratama', $dashHtml);
+
+        $regHtml = $this->actingAs($admin)->get('/admin/pendaftaran')->assertOk()->getContent();
+        $this->assertStringContainsString('Terbitkan Sertifikat', $regHtml);
+
+        $certHtml = $this->actingAs($admin)
+            ->get('/admin/sertifikat?holder=Rizky+Pratama&scheme=Business+Intelligence+Analyst&unitGroup=J.62DMI00')
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('value="Rizky Pratama"', $certHtml);
+        $this->assertStringContainsString('Pratinjau Cap SHA-256', $certHtml);
+    }
+
+    public function test_admin_can_grant_and_revoke_admin_allowlist_on_inquiries_page(): void
+    {
+        $admin = User::factory()->admin()->create(['email' => 'root.admin@example.com']);
+        $member = User::factory()->create(['email' => 'staf.baru@example.com']);
+
+        $this->actingAs($admin)
+            ->post('/admin/akses', [
+                'email' => 'staf.baru@example.com',
+                'label' => 'Staf Admisi TUK',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('admin', $member->fresh()->role);
+        $this->assertTrue(Admin::query()->where('email', 'staf.baru@example.com')->exists());
+
+        // Tidak boleh mencabut diri sendiri.
+        $this->actingAs($admin)
+            ->delete('/admin/akses/'.$admin->uid)
+            ->assertSessionHasErrors('admin');
+
+        // Mencabut staf baru -> kembali ke role member.
+        $this->actingAs($admin)
+            ->delete('/admin/akses/'.$member->uid)
+            ->assertRedirect();
+
+        $this->assertSame('member', $member->fresh()->role);
+        $this->assertFalse(Admin::query()->where('email', 'staf.baru@example.com')->exists());
+    }
+
+    public function test_admin_can_only_delete_program_without_registrations(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        Registration::create([
+            'reg_code' => 'DMI-REG-202611-BI-9002',
+            'program_id' => 'bi-analyst',
+            'program_title' => 'Business Intelligence Analyst',
+            'scheme' => 'bnsp',
+            'batch_label' => 'Batch 18',
+            'batch_place' => 'Bekasi',
+            'full_name' => 'Test Lock',
+            'email' => 'lock@example.com',
+            'phone' => '081233344455',
+            'affiliation' => 'Umum',
+            'total_price' => 3000000,
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($admin)
+            ->delete('/admin/program/bi-analyst')
+            ->assertSessionHasErrors('program');
+        $this->assertNotNull(Program::query()->find('bi-analyst'));
+
+        Program::create([
+            'id' => 'custom-temp-prog',
+            'reg_code' => 'CT',
+            'title' => 'Custom Temp Program',
+            'scheme' => 'mandiri',
+            'scheme_label' => 'Pelatihan Mandiri',
+            'scheme_code' => 'SKKNI',
+            'cat' => 'data',
+            'cat_label' => 'Data & BI',
+            'price' => 1000000,
+            'fee_uji' => 0,
+            'fee_latih' => 1000000,
+            'jp' => 24,
+            'unit_group' => '',
+            'audience' => 'Umum',
+            'outcome' => 'Selesai',
+            'delivery' => 'Online',
+            'requirements_json' => [],
+            'units_json' => [],
+            'curriculum_json' => [],
+            'active' => false,
+        ]);
+
+        $this->actingAs($admin)
+            ->delete('/admin/program/custom-temp-prog')
+            ->assertRedirect();
+        $this->assertNull(Program::query()->find('custom-temp-prog'));
     }
 }

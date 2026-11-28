@@ -1,101 +1,467 @@
 @extends('admin.layout')
 
-@section('title', 'Sertifikat')
+@section('title', 'Penerbitan & Registri Sertifikat BNSP')
+@section('tab_label', 'Sertifikat BNSP')
 
-@section('content')
-<div class="admin-head">
-    <div>
-        <span class="mono">sertifikat</span>
-        <h1>Penerbitan &amp; status sertifikat</h1>
-    </div>
-    <form class="inline-form" method="GET" action="{{ route('admin.certificates') }}">
-        <input type="search" name="q" value="{{ $q }}" placeholder="ID, pemegang, skema">
-        <button class="btn btn--sm" type="submit">Cari</button>
-    </form>
-</div>
+@section('admin_content')
+    @php
+        $pf = $prefill ?? [
+            'holder' => '',
+            'scheme' => 'Business Intelligence Analyst',
+            'unitGroup' => 'J.62DMI00',
+            'issued' => now()->toDateString(),
+            'regBnsp' => 'MET.000.002121.2023',
+        ];
+        $defaultAssessor = old('assessor', $assessorOptions[0] ?? 'Yulianawati, SE., M.Pd., C.DMP., Gr.');
+    @endphp
 
-<div class="grid-2" style="align-items:start;gap:20px">
-    <div>
-        <h2 style="font-size:17px;margin-bottom:12px">Terbit / perbarui sertifikat</h2>
-        <form class="panel" method="POST" action="{{ route('admin.certificates.store') }}">
+    <div class="admin-cert-grid">
+        <form method="POST" action="{{ route('admin.certificates.store') }}" class="admin-panel" id="certIssueForm">
             @csrf
-            <div class="field">
-                <label for="certId">ID sertifikat *</label>
-                <input id="certId" name="certId" type="text" required maxlength="32" placeholder="DMI-BNSP-2026-BI-0001" value="{{ old('certId') }}">
-                <p class="hint">Format: DMI-BNSP-YYYY-XX-NNNN.</p>
+            <div class="admin-panel__head">
+                <h2 style="display: inline-flex; align-items: center; gap: 8px;">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-ink);" aria-hidden="true">
+                        <circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>
+                    </svg>
+                    <span>Terbitkan Sertifikat BNSP Baru</span>
+                </h2>
+                <span class="badge" id="certIdModeBadge">Auto</span>
             </div>
-            <div class="field">
-                <label for="holder">Nama pemegang *</label>
-                <input id="holder" name="holder" type="text" required maxlength="120" value="{{ old('holder') }}">
-            </div>
-            <div class="field">
-                <label for="scheme">Skema *</label>
-                <input id="scheme" name="scheme" type="text" required maxlength="140" list="scheme-list" value="{{ old('scheme') }}">
-                <datalist id="scheme-list">
-                    @foreach ($programs as $program)
-                        <option value="{{ $program->scheme_code }} {{ $program->title }}"></option>
-                    @endforeach
-                </datalist>
-            </div>
-            <div class="field-row">
-                <div class="field">
-                    <label for="unitGroup">Kelompok unit</label>
-                    <input id="unitGroup" name="unitGroup" type="text" maxlength="40" value="{{ old('unitGroup') }}">
-                </div>
-                <div class="field">
-                    <label for="issued">Tanggal terbit *</label>
-                    <input id="issued" name="issued" type="date" required value="{{ old('issued', now()->format('Y-m-d')) }}">
-                </div>
-            </div>
-            <div class="field-row">
-                <div class="field">
-                    <label for="assessor">Asesor *</label>
-                    <input id="assessor" name="assessor" type="text" required maxlength="120" value="{{ old('assessor') }}">
-                </div>
-                <div class="field">
-                    <label for="regBnsp">Registrasi BNSP *</label>
-                    <input id="regBnsp" name="regBnsp" type="text" required maxlength="60" value="{{ old('regBnsp') }}">
-                </div>
-            </div>
-            <button class="btn" type="submit">Simpan sertifikat</button>
-        </form>
-    </div>
 
-    <div>
-        <h2 style="font-size:17px;margin-bottom:12px">Sertifikat terdaftar</h2>
-        <div class="table-wrap">
-            <table class="data">
-                <thead><tr><th>ID</th><th>Pemegang</th><th>Status</th></tr></thead>
-                <tbody>
-                    @forelse ($certificates as $certificate)
-                        <tr>
-                            <td style="font-family:var(--font-mono);font-size:11px">
-                                {{ $certificate->cert_id }}
-                                <span class="sub">{{ $certificate->issued_label }}</span>
-                            </td>
-                            <td>
-                                {{ $certificate->holder }}
-                                <span class="sub">{{ \Illuminate\Support\Str::limit($certificate->scheme, 46) }}</span>
-                            </td>
-                            <td>
-                                <form class="inline-form" method="POST" action="{{ route('admin.certificates.update', ['certId' => $certificate->cert_id]) }}">
-                                    @csrf
-                                    @method('PATCH')
-                                    <select name="status" aria-label="Status sertifikat">
-                                        <option value="active" @selected($certificate->status === 'active')>active</option>
-                                        <option value="revoked" @selected($certificate->status === 'revoked')>revoked</option>
-                                    </select>
-                                    <button class="btn btn--sm" type="submit">Ubah</button>
-                                </form>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr><td colspan="3" style="color:var(--ink-muted)">Belum ada sertifikat.</td></tr>
-                    @endforelse
-                </tbody>
-            </table>
+            <div class="admin-panel__body" style="display: grid; gap: 14px;">
+                <div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px;">
+                        <label for="cId" style="margin: 0; font-size: 12px;">Nomor Sertifikat (certId)</label>
+                        <button type="button" id="cIdAutoBtn" class="admin-pill-btn" style="height: 26px; padding: 0 10px; font-size: 11px;">
+                            Auto
+                        </button>
+                    </div>
+                    <input id="cId" name="certId" type="text" required class="mono"
+                           value="{{ old('certId', $suggestedCertId ?? '') }}"
+                           placeholder="DMI-BNSP-2026-BI-0001">
+                </div>
+
+                <div>
+                    <label for="cHolder" style="font-size: 12px;">Nama Lengkap Pemegang (sesuai KTP) <span class="req">*</span></label>
+                    <input id="cHolder" name="holder" type="text" required
+                           value="{{ old('holder', $pf['holder']) }}"
+                           placeholder="Nama lengkap sesuai KTP">
+                </div>
+
+                <div class="admin-form-grid-2">
+                    <div>
+                        <label for="cScheme" style="font-size: 12px;">Skema Kompetensi <span class="req">*</span></label>
+                        <input id="cScheme" name="scheme" type="text" required list="certSchemeSuggestions"
+                               value="{{ old('scheme', $pf['scheme']) }}">
+                        <datalist id="certSchemeSuggestions">
+                            @foreach($programs as $prog)
+                                <option value="{{ $prog->title }}"
+                                        data-code="{{ $prog->reg_code }}"
+                                        data-unit="{{ $prog->unit_group }}">
+                            @endforeach
+                        </datalist>
+                    </div>
+                    <div>
+                        <label for="cGroup" style="font-size: 12px;">Grup Unit SKKNI</label>
+                        <input id="cGroup" name="unitGroup" type="text" class="mono"
+                               value="{{ old('unitGroup', $pf['unitGroup']) }}">
+                    </div>
+                </div>
+
+                <div class="admin-form-grid-2">
+                    <div>
+                        <label for="cIssued" style="font-size: 12px;">Tanggal Terbit (Berlaku 3 Thn) <span class="req">*</span></label>
+                        <input id="cIssued" name="issued" type="date" required
+                               value="{{ old('issued', $pf['issued']) }}">
+                    </div>
+                    <div>
+                        <label for="cRegBnsp" style="font-size: 12px;">No. Registrasi Asesor BNSP <span class="req">*</span></label>
+                        <input id="cRegBnsp" name="regBnsp" type="text" required class="mono"
+                               value="{{ old('regBnsp', $pf['regBnsp']) }}">
+                    </div>
+                </div>
+
+                <div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px;">
+                        <label for="cAssessorSelect" style="margin: 0; font-size: 12px;">Asesor Penguji <span class="req">*</span></label>
+                        <button type="button" id="cAssessorAddToggle"
+                                style="background: transparent; border: 0; padding: 0; font-size: 11px; font-weight: 700; color: var(--accent-ink); cursor: pointer;">
+                            + Tambah Custom
+                        </button>
+                    </div>
+
+                    <input type="hidden" name="assessor" id="cAssessorValue" value="{{ $defaultAssessor }}">
+                    <select id="cAssessorSelect">
+                        @foreach($assessorOptions as $assessorName)
+                            <option value="{{ $assessorName }}" @selected($defaultAssessor === $assessorName)>
+                                {{ $assessorName }}
+                            </option>
+                        @endforeach
+                        <option value="__CUSTOM__">+ Tambah Asesor Baru (Custom)...</option>
+                    </select>
+
+                    <div id="cCustomAssessorBox" style="display: none; margin-top: 8px; padding: 12px; border-radius: 9px; background: var(--paper-sunken); border: 1px solid var(--line);">
+                        <label for="cCustomAssessorInput" style="font-size: 11px; margin-bottom: 6px;">Nama &amp; Gelar Asesor Baru</label>
+                        <div style="display: flex; gap: 8px;">
+                            <input id="cCustomAssessorInput" type="text" placeholder="Contoh: Dr. Budi Santoso, M.Kom." style="height: 36px;">
+                            <button type="button" id="cCustomAssessorSave" class="admin-btn-navy">Simpan</button>
+                            <button type="button" id="cCustomAssessorCancel" class="admin-pill-btn">Batal</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="admin-digest-box" id="cDigestPreviewBox">
+                    <div class="admin-digest-box__label" id="cDigestLabel">
+                        Pratinjau Cap SHA-256
+                    </div>
+                    <div class="admin-digest-box__hash" id="cDigestValue">
+                        Isi nama pemegang dan skema untuk melihat cap SHA-256 sertifikat...
+                    </div>
+                </div>
+
+                <button type="submit" class="admin-btn-accent" style="width: 100%; height: 42px;">
+                    Terbitkan Sertifikat &amp; Simpan
+                </button>
+            </div>
+        </form>
+
+        <div class="admin-panel">
+            <div class="admin-panel__head">
+                <h2>Registri Sertifikat ({{ $certificates->total() }})</h2>
+                <form method="GET" action="{{ route('admin.certificates') }}" class="admin-search">
+                    <input type="search" name="q" value="{{ $q }}" placeholder="Cari ID, pemegang, skema..." style="width: 210px; height: 34px;">
+                    <button type="submit" class="admin-btn-navy" style="height: 34px;">Cari</button>
+                </form>
+            </div>
+
+            <div class="admin-divider-list">
+                @forelse($certificates as $c)
+                    @php
+                        $certPayload = [
+                            'certId' => $c->cert_id,
+                            'holder' => $c->holder,
+                            'scheme' => $c->scheme,
+                            'unitGroup' => $c->unit_group,
+                            'issued' => $c->issued?->format('Y-m-d') ?? '',
+                            'issuedLabel' => $c->issued_label,
+                            'validLabel' => $c->valid_label,
+                            'assessor' => $c->assessor,
+                            'regBnsp' => $c->reg_bnsp,
+                            'tuk' => $c->tuk,
+                            'lsp' => $c->lsp,
+                            'status' => $c->status,
+                        ];
+                    @endphp
+                    <div class="admin-divider-item" style="display: grid; gap: 6px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                            <code class="mono" style="font-weight: 700; color: var(--accent-ink);">{{ $c->cert_id }}</code>
+                            <span class="badge badge--{{ $c->status }}">
+                                {{ $c->status === 'active' ? 'Aktif' : 'Dicabut' }}
+                            </span>
+                        </div>
+
+                        <div style="font-size: 14px; font-weight: 700; color: var(--ink);">{{ $c->holder }}</div>
+
+                        <div class="muted" style="font-size: 12px;">
+                            {{ $c->scheme }}
+                            @if($c->unit_group) ({{ $c->unit_group }})@endif
+                            &middot; {{ $c->issued_label }} s/d {{ $c->valid_label }}
+                        </div>
+
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 6px;">
+                            <button type="button"
+                                    class="admin-btn-navy"
+                                    style="height: 32px; padding: 0 11px; font-size: 11.5px;"
+                                    data-cert-download='@json($certPayload)'>
+                                Unduh WebP
+                            </button>
+
+                            <button type="button"
+                                    class="admin-pill-btn"
+                                    style="height: 32px; padding: 0 11px; font-size: 11.5px;"
+                                    data-cert-preview='@json($certPayload)'>
+                                Pratinjau Verifikasi (WebP)
+                            </button>
+
+                            <a href="{{ route('verifikasi', ['id' => $c->cert_id]) }}"
+                               target="_blank"
+                               rel="noopener"
+                               class="admin-pill-btn"
+                               style="height: 32px; padding: 0 10px; font-size: 11.5px;">
+                                Buka Halaman Publik
+                            </a>
+
+                            <form method="POST" action="{{ route('admin.certificates.update', $c->cert_id) }}" style="margin-left: auto;">
+                                @csrf
+                                @method('PATCH')
+                                <input type="hidden" name="status" value="{{ $c->status === 'active' ? 'revoked' : 'active' }}">
+                                <button type="submit"
+                                        style="background: transparent; border: 0; padding: 4px 6px; font-size: 11.5px; font-weight: 600; color: var(--ink-muted); cursor: pointer;">
+                                    {{ $c->status === 'active' ? 'Cabut Sertifikat' : 'Aktifkan Kembali' }}
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                @empty
+                    <div class="muted" style="padding: 36px; text-align: center;">
+                        Belum ada sertifikat yang tercatat pada filter ini.
+                    </div>
+                @endforelse
+            </div>
+
+            @if($certificates->hasPages())
+                <div style="padding: 14px 20px; border-top: 1px solid var(--line);">
+                    {{ $certificates->links() }}
+                </div>
+            @endif
         </div>
-        {{ $certificates->links('partials.pagination') }}
     </div>
-</div>
 @endsection
+
+@push('modals')
+    <div id="adminCertModal" class="backdrop backdrop--modal" role="dialog" aria-modal="true" aria-labelledby="adminCertModalTitle">
+        <div class="modal-card modal-card--wide" style="max-width: 920px;">
+            <div class="dialog__head">
+                <div>
+                    <div class="mono muted" style="font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em;">Pratinjau Sertifikat Digital BNSP</div>
+                    <h3 id="adminCertModalTitle" style="margin: 2px 0 0; font-size: 16px;">—</h3>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <button type="button" id="adminCertModalDownload" class="admin-btn-accent" style="height: 34px; padding: 0 12px; font-size: 12px;">
+                        Unduh WebP
+                    </button>
+                    <button type="button" id="adminCertModalClose" class="dialog__close" aria-label="Tutup pratinjau sertifikat">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <div class="dialog__body" style="text-align: center;">
+                <img id="adminCertModalImg" alt="Pratinjau Sertifikat BNSP" style="width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); display: none;">
+                <div id="adminCertModalLoading" class="muted" style="padding: 40px;">Menyiapkan gambar sertifikat WebP...</div>
+                <div id="adminCertModalDigest" class="mono muted" style="font-size: 11px; word-break: break-all;"></div>
+            </div>
+        </div>
+    </div>
+@endpush
+
+@push('scripts')
+    <script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}"></script>
+    <script>
+        (function () {
+            var MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+            var programMap = {
+                @foreach($programs as $prog)
+                @json($prog->title): { code: @json($prog->reg_code), unit: @json($prog->unit_group) },
+                @endforeach
+            };
+            var nextSeq = {{ (int) ($certificates->total() + 1) }};
+            var isManualId = false;
+
+            var cId = document.getElementById('cId');
+            var cIdModeBadge = document.getElementById('certIdModeBadge');
+            var cIdAutoBtn = document.getElementById('cIdAutoBtn');
+            var cHolder = document.getElementById('cHolder');
+            var cScheme = document.getElementById('cScheme');
+            var cGroup = document.getElementById('cGroup');
+            var cIssued = document.getElementById('cIssued');
+            var cRegBnsp = document.getElementById('cRegBnsp');
+            var cAssessorSelect = document.getElementById('cAssessorSelect');
+            var cAssessorValue = document.getElementById('cAssessorValue');
+            var cAssessorAddToggle = document.getElementById('cAssessorAddToggle');
+            var cCustomBox = document.getElementById('cCustomAssessorBox');
+            var cCustomInput = document.getElementById('cCustomAssessorInput');
+            var cCustomSave = document.getElementById('cCustomAssessorSave');
+            var cCustomCancel = document.getElementById('cCustomAssessorCancel');
+            var digestLabel = document.getElementById('cDigestLabel');
+            var digestValue = document.getElementById('cDigestValue');
+
+            function fmtIndo(iso) {
+                var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                if (!m) return iso || '—';
+                var idx = parseInt(m[2], 10) - 1;
+                return parseInt(m[3], 10) + ' ' + (MONTHS_ID[idx] || m[2]) + ' ' + m[1];
+            }
+
+            function addYears(iso, yrs) {
+                var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                if (!m) return iso || '';
+                return (parseInt(m[1], 10) + yrs) + '-' + m[2] + '-' + m[3];
+            }
+
+            function regenAutoId() {
+                var meta = programMap[cScheme.value] || {};
+                var code = String(meta.code || 'BN').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2).padEnd(2, 'X');
+                var yr = (cIssued.value || '').slice(0, 4) || String(new Date().getFullYear());
+                var seq = String(nextSeq).padStart(4, '0');
+                cId.value = 'DMI-BNSP-' + yr + '-' + code + '-' + seq;
+                isManualId = false;
+                if (cIdModeBadge) cIdModeBadge.textContent = 'Auto';
+                updateDigestPreview();
+            }
+
+            function updateDigestPreview() {
+                if (!window.DmiCert || !window.DmiCert.computeDigest) return;
+                var issuedIso = cIssued.value;
+                var validIso = addYears(issuedIso, 3);
+                var issuedLbl = fmtIndo(issuedIso);
+                var validLbl = fmtIndo(validIso);
+                if (digestLabel) {
+                    digestLabel.textContent = 'Pratinjau Cap SHA-256 (' + issuedLbl + ' s/d ' + validLbl + ')';
+                }
+                if (!cHolder.value.trim()) {
+                    digestValue.textContent = 'Isi nama pemegang untuk melihat pratinjau cap SHA-256...';
+                    return;
+                }
+                window.DmiCert.computeDigest({
+                    certId: cId.value.trim(),
+                    holder: cHolder.value.trim(),
+                    scheme: cScheme.value.trim(),
+                    unitGroup: cGroup.value.trim(),
+                    issuedLabel: issuedLbl,
+                    validLabel: validLbl,
+                    tuk: 'TUK-2121-067 - PT Dharma Masagi Indonesia',
+                    lsp: 'LSP Media Informatika (BNSP-LSP-2121-ID)'
+                }).then(function (hex) {
+                    digestValue.textContent = window.DmiCert.groupHash(hex);
+                });
+            }
+
+            if (cId) {
+                cId.addEventListener('input', function () {
+                    isManualId = true;
+                    if (cIdModeBadge) cIdModeBadge.textContent = 'Manual';
+                    updateDigestPreview();
+                });
+            }
+            if (cIdAutoBtn) cIdAutoBtn.addEventListener('click', regenAutoId);
+            if (cScheme) {
+                cScheme.addEventListener('input', function () {
+                    var meta = programMap[cScheme.value];
+                    if (meta && meta.unit && cGroup) cGroup.value = meta.unit;
+                    if (!isManualId) regenAutoId();
+                    else updateDigestPreview();
+                });
+            }
+            [cHolder, cGroup, cIssued, cRegBnsp].forEach(function (el) {
+                if (el) el.addEventListener('input', updateDigestPreview);
+            });
+
+            function showCustomAssessor(show) {
+                if (!cCustomBox) return;
+                cCustomBox.style.display = show ? 'block' : 'none';
+                if (show && cCustomInput) {
+                    cCustomInput.value = '';
+                    cCustomInput.focus();
+                }
+            }
+
+            if (cAssessorSelect) {
+                cAssessorSelect.addEventListener('change', function () {
+                    if (cAssessorSelect.value === '__CUSTOM__') {
+                        showCustomAssessor(true);
+                    } else {
+                        showCustomAssessor(false);
+                        cAssessorValue.value = cAssessorSelect.value;
+                    }
+                });
+            }
+            if (cAssessorAddToggle) {
+                cAssessorAddToggle.addEventListener('click', function () {
+                    if (cAssessorSelect) cAssessorSelect.value = '__CUSTOM__';
+                    showCustomAssessor(true);
+                });
+            }
+            if (cCustomSave) {
+                cCustomSave.addEventListener('click', function () {
+                    var name = (cCustomInput.value || '').trim();
+                    if (!name) return;
+                    var opt = document.createElement('option');
+                    opt.value = name;
+                    opt.textContent = name;
+                    cAssessorSelect.insertBefore(opt, cAssessorSelect.lastElementChild);
+                    cAssessorSelect.value = name;
+                    cAssessorValue.value = name;
+                    showCustomAssessor(false);
+                });
+            }
+            if (cCustomCancel) {
+                cCustomCancel.addEventListener('click', function () {
+                    showCustomAssessor(false);
+                    if (cAssessorSelect && cAssessorSelect.options.length > 0) {
+                        cAssessorSelect.value = cAssessorValue.value || cAssessorSelect.options[0].value;
+                    }
+                });
+            }
+
+            // Modal WebP Preview & Direct Download
+            var modal = document.getElementById('adminCertModal');
+            var modalTitle = document.getElementById('adminCertModalTitle');
+            var modalImg = document.getElementById('adminCertModalImg');
+            var modalLoading = document.getElementById('adminCertModalLoading');
+            var modalDigest = document.getElementById('adminCertModalDigest');
+            var modalDownload = document.getElementById('adminCertModalDownload');
+            var modalClose = document.getElementById('adminCertModalClose');
+            var lastRendered = null;
+
+            function closeCertModal() {
+                if (modal) modal.classList.remove('is-open');
+            }
+            if (modalClose) modalClose.addEventListener('click', closeCertModal);
+            if (modal) {
+                modal.addEventListener('click', function (e) {
+                    if (e.target === modal) closeCertModal();
+                });
+            }
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && modal && modal.classList.contains('is-open')) {
+                    closeCertModal();
+                }
+            });
+            if (modalDownload) {
+                modalDownload.addEventListener('click', function () {
+                    if (lastRendered && window.DmiCert) {
+                        window.DmiCert.downloadWebp(lastRendered.certId, lastRendered.dataUrl);
+                    }
+                });
+            }
+
+            document.querySelectorAll('[data-cert-download]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var cert = JSON.parse(btn.getAttribute('data-cert-download'));
+                    if (!window.DmiCert) return;
+                    btn.disabled = true;
+                    window.DmiCert.renderToWebp(cert).then(function (res) {
+                        window.DmiCert.downloadWebp(cert.certId, res.dataUrl);
+                    }).finally(function () {
+                        btn.disabled = false;
+                    });
+                });
+            });
+
+            document.querySelectorAll('[data-cert-preview]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var cert = JSON.parse(btn.getAttribute('data-cert-preview'));
+                    if (!window.DmiCert || !modal) return;
+                    modal.classList.add('is-open');
+                    modalTitle.textContent = cert.certId + ' — ' + cert.holder;
+                    modalImg.style.display = 'none';
+                    modalLoading.style.display = 'block';
+                    modalDigest.textContent = '';
+                    lastRendered = null;
+
+                    window.DmiCert.renderToWebp(cert).then(function (res) {
+                        lastRendered = { certId: cert.certId, dataUrl: res.dataUrl };
+                        modalImg.src = res.dataUrl;
+                        modalImg.style.display = 'block';
+                        modalLoading.style.display = 'none';
+                        modalDigest.textContent = 'SHA-256: ' + res.groupedDigest + ' (' + res.sizeKb + ' KB · ' + res.width + 'x' + res.height + ' ' + res.mimeType + ')';
+                    });
+                });
+            });
+
+            updateDigestPreview();
+        })();
+    </script>
+@endpush

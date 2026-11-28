@@ -65,6 +65,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group
 
     Route::get('/pesan', [AdminController::class, 'inquiries'])->name('inquiries');
     Route::patch('/pesan/{id}', [AdminController::class, 'updateInquiry'])->name('inquiries.update');
+    Route::post('/akses', [AdminController::class, 'storeAdmin'])->name('admins.store');
+    Route::delete('/akses/{uid}', [AdminController::class, 'destroyAdmin'])
+        ->where('uid', '[A-Za-z0-9_\-]+')
+        ->name('admins.destroy');
 
     Route::get('/program', [AdminController::class, 'programs'])->name('programs');
     Route::post('/program', [AdminController::class, 'storeProgram'])->name('programs.store');
@@ -74,4 +78,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group
     Route::patch('/program/{id}/toggle', [AdminController::class, 'toggleProgram'])
         ->where('id', '[a-z0-9\-]+')
         ->name('programs.toggle');
+    Route::delete('/program/{id}', [AdminController::class, 'destroyProgram'])
+        ->where('id', '[a-z0-9\-]+')
+        ->name('programs.destroy');
 });

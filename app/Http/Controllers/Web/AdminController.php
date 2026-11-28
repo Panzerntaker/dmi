@@ -3,14 +3,17 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin;
 use App\Models\Certificate;
 use App\Models\Inquiry;
 use App\Models\Program;
 use App\Models\Registration;
+use App\Models\User;
 use App\Services\IdentifierService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Validation\Rule;
@@ -31,7 +34,8 @@ class AdminController extends Controller
             'counts' => [
                 'registrations' => Registration::query()->count(),
                 'pending' => Registration::query()->where('status', Registration::STATUS_PENDING)->count(),
-                'certificates' => Certificate::query()->count(),
+                'certificates' => Certificate::query()->where('status', Certificate::STATUS_ACTIVE)->count(),
+                'certificates_total' => Certificate::query()->count(),
                 'inquiries' => Inquiry::query()->where('status', Inquiry::STATUS_NEW)->count(),
                 'programs' => Program::query()->where('active', true)->count(),
             ],
@@ -48,13 +52,30 @@ class AdminController extends Controller
         $status = trim((string) $request->query('status', ''));
         $q = trim((string) $request->query('q', ''));
 
+        $statusCounts = Registration::query()
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->all();
+
+        $programUnits = Program::query()->pluck('unit_group', 'id')->all();
+
         return view('admin.registrations', [
             'registrations' => $this->filteredRegistrations($status, $q)
+                ->orderByDesc('created_at')
                 ->paginate(20)
                 ->withQueryString(),
             'status' => $status,
             'q' => $q,
             'statuses' => Registration::STATUSES,
+            'statusCounts' => [
+                'all' => array_sum($statusCounts),
+                'pending' => (int) ($statusCounts[Registration::STATUS_PENDING] ?? 0),
+                'confirmed' => (int) ($statusCounts[Registration::STATUS_CONFIRMED] ?? 0),
+                'paid' => (int) ($statusCounts[Registration::STATUS_PAID] ?? 0),
+                'cancelled' => (int) ($statusCounts[Registration::STATUS_CANCELLED] ?? 0),
+            ],
+            'programUnits' => $programUnits,
         ]);
     }
 
@@ -179,6 +200,42 @@ class AdminController extends Controller
     public function certificates(Request $request): View
     {
         $q = trim((string) $request->query('q', ''));
+        $programs = Program::query()->orderBy('title')->get();
+
+        $prefillHolder = trim((string) $request->query('holder', ''));
+        $prefillScheme = trim((string) $request->query('scheme', ''));
+        $prefillUnitGroup = trim((string) $request->query('unitGroup', ''));
+
+        $defaultProgram = $programs->firstWhere('title', $prefillScheme)
+            ?? $programs->firstWhere('scheme', 'bnsp')
+            ?? $programs->first();
+
+        $schemeValue = $prefillScheme !== '' ? $prefillScheme : (string) ($defaultProgram?->title ?? 'Business Intelligence Analyst');
+        $unitGroupValue = $prefillUnitGroup !== '' ? $prefillUnitGroup : (string) ($defaultProgram?->unit_group ?? 'J.62DMI00');
+        $regCode = (string) ($defaultProgram?->reg_code ?? 'BI');
+
+        $suggestedCertId = $this->ids->makeCertificateId(
+            $regCode,
+            null,
+            Certificate::query()->count() + 1,
+        );
+
+        $teamAssessors = collect(config('dmi.team', []))
+            ->filter(fn (array $member): bool => stripos((string) ($member['role'] ?? ''), 'Asesor') !== false)
+            ->pluck('name');
+
+        $dbAssessors = Certificate::query()
+            ->select('assessor')
+            ->distinct()
+            ->pluck('assessor');
+
+        $assessorOptions = $teamAssessors
+            ->merge($dbAssessors)
+            ->map(fn ($v) => trim((string) $v))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
 
         $query = Certificate::query();
 
@@ -193,8 +250,17 @@ class AdminController extends Controller
 
         return view('admin.certificates', [
             'certificates' => $query->orderByDesc('created_at')->paginate(20)->withQueryString(),
-            'programs' => Program::query()->orderBy('title')->get(),
+            'programs' => $programs,
             'q' => $q,
+            'suggestedCertId' => $suggestedCertId,
+            'prefill' => [
+                'holder' => $prefillHolder,
+                'scheme' => $schemeValue,
+                'unitGroup' => $unitGroupValue,
+                'issued' => now()->toDateString(),
+                'regBnsp' => 'MET.000.002121.2023',
+            ],
+            'assessorOptions' => $assessorOptions,
         ]);
     }
 
@@ -274,10 +340,23 @@ class AdminController extends Controller
             $query->where('status', $status);
         }
 
+        $inquiryStatusCounts = Inquiry::query()
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->all();
+
         return view('admin.inquiries', [
             'inquiries' => $query->orderByDesc('created_at')->paginate(20)->withQueryString(),
             'statuses' => Inquiry::STATUSES,
             'status' => $status,
+            'inquiryCounts' => [
+                'all' => array_sum($inquiryStatusCounts),
+                'new' => (int) ($inquiryStatusCounts[Inquiry::STATUS_NEW] ?? 0),
+                'in_progress' => (int) ($inquiryStatusCounts[Inquiry::STATUS_IN_PROGRESS] ?? 0),
+                'resolved' => (int) ($inquiryStatusCounts[Inquiry::STATUS_RESOLVED] ?? 0),
+            ],
+            'admins' => Admin::query()->orderBy('created_at')->get(),
         ]);
     }
 
@@ -294,10 +373,76 @@ class AdminController extends Controller
         return back()->with('status', 'Pesan '.$inquiry->id.' ditandai '.$data['status'].'.');
     }
 
+    public function storeAdmin(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+            'label' => ['required', 'string', 'max:120'],
+            'uid' => ['nullable', 'string', 'max:128'],
+        ]);
+
+        $email = strtolower(trim((string) $data['email']));
+        $user = User::query()->where('email', $email)->first();
+
+        if ($user === null && empty(trim((string) ($data['uid'] ?? '')))) {
+            throw ValidationException::withMessages([
+                'email' => 'Email belum terdaftar sebagai akun pengguna. Minta pengguna mendaftar di /masuk terlebih dahulu atau isi UID.',
+            ]);
+        }
+
+        $uid = $user?->uid ?: trim((string) $data['uid']);
+
+        if (Admin::query()->where('email', $email)->orWhere('uid', $uid)->exists()) {
+            throw ValidationException::withMessages([
+                'email' => 'Akun ini sudah terdaftar dalam allowlist administrator.',
+            ]);
+        }
+
+        DB::transaction(function () use ($uid, $email, $data, $request, $user): void {
+            Admin::create([
+                'uid' => $uid,
+                'email' => $email,
+                'label' => trim((string) $data['label']),
+                'added_by' => (string) ($request->user()?->email ?: $request->user()?->uid),
+            ]);
+
+            if ($user !== null) {
+                $user->forceFill(['role' => User::ROLE_ADMIN])->save();
+            }
+        });
+
+        return back()->with('status', 'Administrator '.$email.' ditambahkan ke daftar akses.');
+    }
+
+    public function destroyAdmin(Request $request, string $uid): RedirectResponse
+    {
+        $current = $request->user();
+
+        if ($uid === 'super-admin-bootstrap' || ($current !== null && $current->uid === $uid)) {
+            return back()->withErrors([
+                'admin' => 'Anda tidak dapat mencabut akses administrator utama atau akun Anda sendiri.',
+            ]);
+        }
+
+        $admin = Admin::query()->where('uid', $uid)->firstOrFail();
+
+        DB::transaction(function () use ($admin, $current): void {
+            $admin->delete();
+
+            $user = User::query()->where('uid', $admin->uid)->orWhere('email', $admin->email)->first();
+            if ($user !== null && ($current === null || $user->getKey() !== $current->getKey())) {
+                $user->forceFill(['role' => User::ROLE_MEMBER])->save();
+                $user->tokens()->delete();
+            }
+        });
+
+        return back()->with('status', 'Akses admin '.$admin->email.' dicabut.');
+    }
+
     public function programs(): View
     {
         return view('admin.programs', [
-            'programs' => Program::query()->withCount('batches')->orderBy('title')->get(),
+            'programs' => Program::query()->with('batches')->withCount('batches')->orderBy('title')->get(),
         ]);
     }
 
@@ -427,5 +572,22 @@ class AdminController extends Controller
             'status',
             'Program '.$program->title.' '.($program->active ? 'diaktifkan' : 'dinonaktifkan').'.'
         );
+    }
+
+    public function destroyProgram(string $id): RedirectResponse
+    {
+        $program = Program::query()->findOrFail($id);
+
+        if (Registration::query()->where('program_id', $program->id)->exists()) {
+            return back()->withErrors([
+                'program' => 'Program "'.$program->title.'" sudah memiliki pendaftar dan tidak bisa dihapus. Nonaktifkan saja agar tidak tampil di katalog.',
+            ]);
+        }
+
+        $title = $program->title;
+        $program->batches()->delete();
+        $program->delete();
+
+        return back()->with('status', 'Program "'.$title.'" dihapus dari katalog.');
     }
 }

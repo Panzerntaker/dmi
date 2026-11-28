@@ -490,6 +490,7 @@
     global.DmiCert = {
         renderToWebp: renderToWebp,
         downloadWebp: downloadWebp,
-        groupHash: groupHash
+        groupHash: groupHash,
+        computeDigest: computeDigest
     };
 })(window);
