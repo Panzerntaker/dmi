@@ -1,0 +1,166 @@
+@extends('layouts.site')
+
+@section('title', $program->title.' · TUK-2121-067')
+@section('description', \Illuminate\Support\Str::limit($program->outcome, 150))
+
+@section('content')
+<section class="section">
+    <div class="wrap">
+        <p class="mono" style="margin-bottom:14px">
+            <a href="{{ route('katalog') }}">Katalog</a> / {{ $program->cat_label }} / {{ $program->title }}
+        </p>
+
+        <div class="grid-2" style="align-items:start;gap:32px">
+            <div>
+                <span class="chip {{ $program->scheme === 'bnsp' ? 'chip--accent' : '' }}">{{ $program->scheme_label }}</span>
+                <h1 style="font-size:clamp(26px,3.4vw,38px);margin-top:14px">{{ $program->title }}</h1>
+                <p style="font-family:var(--font-mono);font-size:12px;color:var(--ink-muted);margin-top:8px">{{ $program->scheme_code }}</p>
+
+                <p style="margin-top:18px;font-size:15px;color:var(--ink-soft)">{{ $program->outcome }}</p>
+
+                <div class="meta-strip" style="margin-top:22px">
+                    <span>Durasi <b>{{ $program->jp }} JP</b></span>
+                    <span>Kelompok unit <b>{{ $program->unit_group ?: '—' }}</b></span>
+                    <span>Kode registrasi <b>{{ $program->reg_code }}</b></span>
+                </div>
+
+                <h3 style="font-size:18px;margin-top:28px">Untuk siapa</h3>
+                <p style="font-size:14px;color:var(--ink-soft);margin-top:8px">{{ $program->audience }}</p>
+
+                <h3 style="font-size:18px;margin-top:24px">Persyaratan</h3>
+                <ul class="detail-list" style="margin-top:10px">
+                    @foreach (($program->requirements_json ?? []) as $requirement)
+                        <li><span>{{ $requirement }}</span></li>
+                    @endforeach
+                </ul>
+
+                <h3 style="font-size:18px;margin-top:24px">Unit kompetensi ({{ count($program->units_json ?? []) }})</h3>
+                <div class="table-wrap" style="margin-top:10px">
+                    <table class="data">
+                        <thead>
+                            <tr><th>Kode unit</th><th>Judul unit</th><th>Jenis</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (($program->units_json ?? []) as $unit)
+                                <tr>
+                                    <td style="font-family:var(--font-mono);font-size:11px">{{ $unit['code'] ?? '' }}</td>
+                                    <td>{{ $unit['title'] ?? '' }}</td>
+                                    <td><span class="badge">{{ $unit['type'] ?? 'Unit' }}</span></td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+
+                <h3 style="font-size:18px;margin-top:28px">Kurikulum</h3>
+                <div style="display:grid;gap:14px;margin-top:12px">
+                    @foreach (($program->curriculum_json ?? []) as $session)
+                        <div class="panel">
+                            <span class="mono">{{ $session['day'] ?? 'Sesi' }}</span>
+                            <ul class="detail-list" style="margin-top:10px">
+                                @foreach (($session['items'] ?? []) as $item)
+                                    <li><span>{{ $item }}</span></li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endforeach
+                </div>
+
+                <h3 style="font-size:18px;margin-top:28px">Metode pelaksanaan</h3>
+                <p style="font-size:14px;color:var(--ink-soft);margin-top:8px">{{ $program->delivery }}</p>
+            </div>
+
+            <aside style="display:grid;gap:16px;position:sticky;top:88px">
+                <div class="panel panel--accent">
+                    <span class="mono">biaya pendaftaran</span>
+                    <p style="font-family:var(--font-display);font-size:32px;font-weight:800;margin-top:6px">
+                        Rp {{ number_format($totalPrice, 0, ',', '.') }}
+                    </p>
+                    @if ($program->fee_uji > 0 || $program->fee_latih > 0)
+                        <p style="font-size:12px;color:var(--ink-muted);margin-top:4px">
+                            Uji Rp {{ number_format($program->fee_uji, 0, ',', '.') }} ·
+                            Pelatihan Rp {{ number_format($program->fee_latih, 0, ',', '.') }}
+                        </p>
+                    @endif
+                </div>
+
+                <div class="panel">
+                    <span class="mono">jadwal tersedia</span>
+                    @if ($program->batches->isEmpty())
+                        <p style="font-size:14px;margin-top:8px;color:var(--ink-soft)">Jadwal menyusul. Hubungi admisi untuk penjadwalan.</p>
+                    @else
+                        <ul style="list-style:none;padding:0;margin:10px 0 0;display:grid;gap:10px">
+                            @foreach ($program->batches as $batch)
+                                <li style="border-bottom:1px solid var(--line);padding-bottom:8px">
+                                    <strong style="font-size:14px">{{ $batch->label }}</strong><br>
+                                    <span style="font-size:12px;color:var(--ink-muted)">{{ $batch->mode }} · {{ $batch->place }} · sisa {{ $batch->seats }} kursi</span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </div>
+
+                <div class="panel" id="daftar">
+                    <h3 style="font-size:18px">Formulir pendaftaran</h3>
+                    <p style="font-size:13px;color:var(--ink-soft);margin:6px 0 16px">
+                        Kode pendaftaran diterbitkan langsung setelah formulir dikirim. Admisi menghubungi Anda pada hari kerja.
+                    </p>
+
+                    @include('partials.flash')
+
+                    <form method="POST" action="{{ route('daftar.store') }}">
+                        @csrf
+                        <input type="hidden" name="programId" value="{{ $program->id }}">
+
+                        <div class="field">
+                            <label for="regBatch">Jadwal</label>
+                            <select id="regBatch" name="batchIndex">
+                                @forelse ($program->batches as $i => $batch)
+                                    <option value="{{ $i }}" @selected(old('batchIndex') == $i)>
+                                        {{ $batch->label }} — {{ $batch->place }}
+                                    </option>
+                                @empty
+                                    <option value="0">Jadwal menyusul</option>
+                                @endforelse
+                            </select>
+                        </div>
+
+                        <div class="field">
+                            <label for="regName">Nama lengkap *</label>
+                            <input id="regName" name="name" type="text" required minlength="3" maxlength="120" value="{{ old('name') }}">
+                        </div>
+
+                        <div class="field">
+                            <label for="regEmail">Email *</label>
+                            <input id="regEmail" name="email" type="email" required maxlength="160" value="{{ old('email') }}">
+                        </div>
+
+                        <div class="field">
+                            <label for="regPhone">Nomor WhatsApp *</label>
+                            <input id="regPhone" name="phone" type="tel" required minlength="8" maxlength="20" value="{{ old('phone') }}" placeholder="08xxxxxxxxxx">
+                        </div>
+
+                        <div class="field">
+                            <label for="regAffiliation">Afiliasi *</label>
+                            <select id="regAffiliation" name="affiliation" required>
+                                @foreach ($affiliations as $affiliation)
+                                    <option value="{{ $affiliation }}" @selected(old('affiliation') === $affiliation)>{{ $affiliation }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="field">
+                            <label class="check">
+                                <input type="checkbox" name="consent" value="1" @checked(old('consent'))>
+                                <span>Saya menyetujui data ini diproses untuk keperluan pendaftaran dan penerbitan sertifikat.</span>
+                            </label>
+                        </div>
+
+                        <button class="btn btn--accent" type="submit" style="width:100%">Kirim pendaftaran</button>
+                    </form>
+                </div>
+            </aside>
+        </div>
+    </div>
+</section>
+@endsection

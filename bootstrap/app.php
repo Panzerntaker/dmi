@@ -22,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'admin' => App\Http\Middleware\EnsureAdmin::class,
+            'admin.web' => App\Http\Middleware\EnsureAdminWeb::class,
         ]);
 
         // API stateless berbasis Sanctum Bearer token: jangan pakai session cookie

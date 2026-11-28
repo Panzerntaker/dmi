@@ -1,26 +1,60 @@
 <?php
 
+use App\Http\Controllers\Web\AdminController;
+use App\Http\Controllers\Web\AuthController;
+use App\Http\Controllers\Web\InquiryController;
+use App\Http\Controllers\Web\RegistrationController;
+use App\Http\Controllers\Web\SiteController;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| Web routes — menyajikan hasil build React + Vite dari public/dist
+| Rute web — seluruh halaman dirender server (Blade), tanpa SPA
 |--------------------------------------------------------------------------
-| Laravel menjadi satu-satunya origin: aset statis hasil build dilayani
-| langsung oleh `public/index.php` (cache immutable), dan route di bawah
-| menangani `/` serta deep-link SPA (mis. /katalog) untuk path non-API.
+| Frontend React tidak dipakai lagi: tidak ada catch-all ke public/dist dan
+| tidak ada bundel JS. CSS dilayani statis dari public/css/dmi.css.
 */
 
-Route::get('/{any?}', function () {
-    $spa = public_path('dist/index.html');
+Route::get('/', [SiteController::class, 'home'])->name('home');
+Route::get('/katalog', [SiteController::class, 'katalog'])->name('katalog');
+Route::get('/katalog/{program}', [SiteController::class, 'program'])->name('program');
+Route::get('/verifikasi', [SiteController::class, 'verifikasi'])->name('verifikasi');
+Route::get('/kontak', [SiteController::class, 'kontak'])->name('kontak');
 
-    if (! is_file($spa)) {
-        abort(404, 'Frontend belum dibangun. Jalankan `VITE_API_BASE_URL=/api npm run build`.');
-    }
+Route::post('/kontak', [InquiryController::class, 'store'])
+    ->middleware('throttle:public-forms')
+    ->name('kontak.store');
 
-    return response((string) file_get_contents($spa), 200, [
-        'Content-Type' => 'text/html; charset=UTF-8',
-        // index.html harus selalu revalidasi agar rilis baru langsung terpakai.
-        'Cache-Control' => 'no-cache, must-revalidate',
-    ]);
-})->where('any', '^(?!api|up|storage|build|dist).*$');
+Route::post('/daftar', [RegistrationController::class, 'store'])
+    ->middleware('throttle:public-forms')
+    ->name('daftar.store');
+
+Route::middleware('guest')->group(function (): void {
+    Route::get('/masuk', [AuthController::class, 'create'])->name('login');
+    Route::post('/masuk', [AuthController::class, 'store'])->middleware('throttle:auth');
+});
+
+Route::post('/keluar', [AuthController::class, 'destroy'])->middleware('auth')->name('logout');
+
+Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group(function (): void {
+    Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
+
+    Route::get('/pendaftaran', [AdminController::class, 'registrations'])->name('registrations');
+    Route::patch('/pendaftaran/{regCode}', [AdminController::class, 'updateRegistration'])
+        ->where('regCode', '[A-Za-z0-9\-]+')
+        ->name('registrations.update');
+
+    Route::get('/sertifikat', [AdminController::class, 'certificates'])->name('certificates');
+    Route::post('/sertifikat', [AdminController::class, 'storeCertificate'])->name('certificates.store');
+    Route::patch('/sertifikat/{certId}', [AdminController::class, 'updateCertificate'])
+        ->where('certId', '[A-Za-z0-9\-]+')
+        ->name('certificates.update');
+
+    Route::get('/pesan', [AdminController::class, 'inquiries'])->name('inquiries');
+    Route::patch('/pesan/{id}', [AdminController::class, 'updateInquiry'])->name('inquiries.update');
+
+    Route::get('/program', [AdminController::class, 'programs'])->name('programs');
+    Route::patch('/program/{id}', [AdminController::class, 'updateProgram'])
+        ->where('id', '[a-z0-9\-]+')
+        ->name('programs.update');
+});
