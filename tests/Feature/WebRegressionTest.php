@@ -410,4 +410,51 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString('theme-radial-reveal', $css);
         $this->assertStringContainsString('grid-template-rows: repeat(3, minmax(0, 1fr))', $css);
     }
+
+    public function test_contact_form_uses_kirim_label_and_flashes_whatsapp_ping_url(): void
+    {
+        $kontakHtml = $this->get('/kontak')->assertOk()->getContent();
+        $this->assertStringContainsString('<span>Kirim</span>', $kontakHtml);
+        $this->assertStringNotContainsString('atau langsung ke WhatsApp', $kontakHtml);
+
+        $response = $this->from('/kontak')->post('/kontak', [
+            'name' => 'Andi Wijaya',
+            'email' => 'andi@example.com',
+            'topic' => 'Jadwal BNSP',
+            'message' => 'Mohon informasi jadwal uji kompetensi bulan depan.',
+        ]);
+
+        $response->assertRedirect(route('kontak').'#formulir-admisi');
+        $response->assertSessionHas('wa_ping_auto', true);
+
+        $waUrl = (string) session('wa_ping_url');
+        $this->assertStringStartsWith('https://wa.me/6285161781194?text=', $waUrl);
+        $this->assertStringContainsString('PESAN%20ADMISI%20WEBSITE', $waUrl);
+
+        $afterHtml = $this->get('/kontak')->assertOk()->getContent();
+        $this->assertStringContainsString('Lanjut Kirim Ping ke WhatsApp Admisi', $afterHtml);
+        $this->assertStringContainsString('data-wa-auto-ping', $afterHtml);
+    }
+
+    public function test_registration_flashes_whatsapp_ping_receipt(): void
+    {
+        $response = $this->post('/daftar', [
+            'programId' => 'bi-analyst',
+            'batchIndex' => 0,
+            'name' => 'Rina Sartika',
+            'email' => 'rina@example.com',
+            'phone' => '081298765432',
+            'affiliation' => 'Umum',
+            'consent' => '1',
+        ]);
+
+        $response->assertRedirect(route('program', ['program' => 'bi-analyst']));
+        $waUrl = (string) session('wa_ping_url');
+        $this->assertStringStartsWith('https://wa.me/6285161781194?text=', $waUrl);
+        $this->assertStringContainsString('PING%20PENDAFTARAN%20BARU', $waUrl);
+
+        $afterHtml = $this->get('/katalog/bi-analyst')->assertOk()->getContent();
+        $this->assertStringContainsString('Kirim Ping Pendaftaran ke WhatsApp Admisi', $afterHtml);
+        $this->assertStringContainsString('data-wa-auto-ping', $afterHtml);
+    }
 }

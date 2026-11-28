@@ -5,16 +5,20 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\Inquiry;
 use App\Services\IdentifierService;
+use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
  * Formulir pesan admisi. Pesan langsung tersimpan pada tabel inquiries dan
- * tampil di panel admin; tidak ada email keluar (MAIL_MAILER=log).
+ * tampil di panel admin; sekaligus menyiapkan tautan ping WhatsApp admisi.
  */
 class InquiryController extends Controller
 {
-    public function __construct(private readonly IdentifierService $ids) {}
+    public function __construct(
+        private readonly IdentifierService $ids,
+        private readonly WhatsAppService $whatsapp,
+    ) {}
 
     public function store(Request $request): RedirectResponse
     {
@@ -25,17 +29,31 @@ class InquiryController extends Controller
             'message' => ['required', 'string', 'min:10', 'max:5000'],
         ]);
 
+        $name = trim((string) $data['name']);
+        $email = strtolower(trim((string) $data['email']));
+        $topic = trim((string) ($data['topic'] ?? ''));
+        $message = trim((string) $data['message']);
+
         Inquiry::create([
             'id' => $this->ids->makeInquiryId(),
-            'full_name' => trim((string) $data['name']),
-            'email' => strtolower(trim((string) $data['email'])),
-            'topic' => trim((string) ($data['topic'] ?? '')),
-            'message' => trim((string) $data['message']),
+            'full_name' => $name,
+            'email' => $email,
+            'topic' => $topic,
+            'message' => $message,
             'status' => Inquiry::STATUS_NEW,
         ]);
 
+        $waUrl = $this->whatsapp->buildInquiryUrl($name, $email, $topic, $message);
+        $prev = (string) url()->previous();
+        $target = (str_contains($prev, '/kontak') || $prev === '' || str_ends_with($prev, '/masuk'))
+            ? route('kontak').'#formulir-admisi'
+            : route('home').'#formulir-admisi';
+
         return redirect()
-            ->to(route('kontak').'#formulir-admisi')
-            ->with('status', 'Pesan Anda telah dicatat pada kotak masuk admisi TUK-2121-067. Tim kami membalas pada hari kerja 08.00-17.00 WIB.');
+            ->to($target)
+            ->with('status', 'Pesan Anda telah dicatat pada kotak masuk admisi TUK-2121-067. Tim kami membalas pada hari kerja 08.00-17.00 WIB.')
+            ->with('wa_ping_url', $waUrl)
+            ->with('wa_ping_label', 'Lanjut Kirim Ping ke WhatsApp Admisi')
+            ->with('wa_ping_auto', true);
     }
 }

@@ -8,6 +8,7 @@ use App\Models\Registration;
 use App\Services\IdentifierService;
 use App\Services\ProgramPricingService;
 use App\Services\SeatQuotaService;
+use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -25,6 +26,7 @@ class RegistrationController extends Controller
         private readonly IdentifierService $ids,
         private readonly ProgramPricingService $pricing,
         private readonly SeatQuotaService $seats,
+        private readonly WhatsAppService $whatsapp,
     ) {}
 
     public function store(Request $request): RedirectResponse
@@ -79,10 +81,15 @@ class RegistrationController extends Controller
             ]);
         });
 
+        $waUrl = $this->whatsapp->buildRegistrationUrl($registration);
+
         return redirect()
             ->route('program', ['program' => $program->id])
             ->with('status', 'Pendaftaran diterima. Kode pendaftaran Anda: '.$registration->reg_code.'. Simpan kode ini untuk konfirmasi ke admisi.')
-            ->with('reg_code', $registration->reg_code);
+            ->with('reg_code', $registration->reg_code)
+            ->with('wa_ping_url', $waUrl)
+            ->with('wa_ping_label', 'Kirim Ping Pendaftaran ke WhatsApp Admisi')
+            ->with('wa_ping_auto', true);
     }
 
     private function uniqueRegistrationCode(string $programRegCode): string

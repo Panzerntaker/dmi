@@ -667,6 +667,22 @@
             });
         });
     }
+
+    // 9. Auto-ping WhatsApp Admisi sekali saat kembali dari POST /kontak atau /daftar
+    var waAutoLink = document.querySelector('a[data-wa-auto-ping]');
+    if (waAutoLink) {
+        var waUrl = waAutoLink.getAttribute('href') || '';
+        if (waUrl.indexOf('https://wa.me/') === 0) {
+            var waAnchor = document.createElement('a');
+            waAnchor.href = waUrl;
+            waAnchor.target = '_blank';
+            waAnchor.rel = 'noopener noreferrer';
+            waAnchor.style.display = 'none';
+            document.body.appendChild(waAnchor);
+            waAnchor.click();
+            document.body.removeChild(waAnchor);
+        }
+    }
 })();
 </script>
 </body>

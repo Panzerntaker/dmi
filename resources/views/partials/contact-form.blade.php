@@ -38,14 +38,8 @@
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px">
             <button class="btn btn--accent btn--lg" type="submit">
                 <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>
-                <span>Kirim Pesan</span>
+                <span>Kirim</span>
             </button>
-            <span style="font-size:12.5px;color:var(--ink-muted)">
-                atau langsung ke WhatsApp
-                <a href="https://wa.me/{{ ltrim($dmi['contact']['whatsapp'], '+') }}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-strong);font-weight:600">
-                    {{ $dmi['contact']['whatsapp_label'] }}
-                </a>
-            </span>
         </div>
     </form>
 </div>

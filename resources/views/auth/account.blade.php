@@ -73,13 +73,21 @@
                             </p>
                         @endif
                         @if ($reg->status === 'pending')
-                            <form method="POST" action="{{ route('account.cancel', ['regCode' => $reg->reg_code]) }}" style="padding-top:4px">
-                                @csrf
-                                @method('PATCH')
-                                <button type="submit" class="btn btn--ghost btn--sm" style="color:var(--danger);border-color:color-mix(in srgb, var(--danger) 35%, transparent)">
-                                    Batalkan pendaftaran
-                                </button>
-                            </form>
+                            <div style="display:flex;flex-wrap:wrap;gap:8px;padding-top:4px">
+                                <a href="{{ app(\App\Services\WhatsAppService::class)->buildRegistrationUrl($reg) }}"
+                                   target="_blank"
+                                   rel="noopener noreferrer"
+                                   class="btn btn--ghost btn--sm">
+                                    Kirim Ping ke WA Admisi
+                                </a>
+                                <form method="POST" action="{{ route('account.cancel', ['regCode' => $reg->reg_code]) }}">
+                                    @csrf
+                                    @method('PATCH')
+                                    <button type="submit" class="btn btn--ghost btn--sm" style="color:var(--danger);border-color:color-mix(in srgb, var(--danger) 35%, transparent)">
+                                        Batalkan pendaftaran
+                                    </button>
+                                </form>
+                            </div>
                         @endif
                     </article>
                 @endforeach
