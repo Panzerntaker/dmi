@@ -4,7 +4,7 @@
 
 @section('content')
 @php
-    $dmi = config('dmi');
+    $dmi ??= config('dmi');
     $bnspCount = $programs->where('scheme', 'bnsp')->count();
     $mandiriCount = $programs->where('scheme', 'mandiri')->count();
     $catCounts = [

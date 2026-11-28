@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CertificateController;
 use App\Http\Controllers\Api\InquiryController;
+use App\Http\Controllers\Api\PartnerController;
 use App\Http\Controllers\Api\ProgramController;
 use App\Http\Controllers\Api\RegistrationController;
 use App\Http\Middleware\EnsureAdmin;
@@ -28,12 +29,18 @@ Route::prefix('auth')->group(function (): void {
     });
 });
 
-// Program: baca publik, tulis khusus admin.
+// Program & mitra institusi: baca publik, tulis khusus admin.
 Route::get('programs', [ProgramController::class, 'index']);
+Route::get('partners', [PartnerController::class, 'index']);
 Route::middleware(['auth:sanctum', EnsureAdmin::class])->group(function (): void {
     Route::post('programs', [ProgramController::class, 'store'])->middleware('throttle:api');
     Route::put('programs/{id}', [ProgramController::class, 'update'])->middleware('throttle:api');
     Route::delete('programs/{id}', [ProgramController::class, 'destroy'])->middleware('throttle:api');
+
+    Route::post('partners', [PartnerController::class, 'store'])->middleware('throttle:api');
+    Route::delete('partners/{id}', [PartnerController::class, 'destroy'])
+        ->where('id', '[a-z0-9\-]+')
+        ->middleware('throttle:api');
 });
 
 // Pendaftaran

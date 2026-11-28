@@ -3,6 +3,7 @@
 namespace Tests;
 
 use Database\Seeders\CertificatesSeeder;
+use Database\Seeders\PartnersSeeder;
 use Database\Seeders\ProgramsSeeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
@@ -17,11 +18,12 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 abstract class TestCase extends BaseTestCase
 {
     /**
-     * Seed katalog program + registry sertifikat (tanpa akun admin).
+     * Seed katalog program, daftar mitra + registry sertifikat (tanpa akun admin).
      */
     protected function seedCatalog(): void
     {
         $this->seed(ProgramsSeeder::class);
         $this->seed(CertificatesSeeder::class);
+        $this->seed(PartnersSeeder::class);
     }
 }

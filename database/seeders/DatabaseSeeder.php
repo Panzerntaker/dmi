@@ -16,6 +16,7 @@ class DatabaseSeeder extends Seeder
             AdminSeeder::class,
             ProgramsSeeder::class,
             CertificatesSeeder::class,
+            PartnersSeeder::class,
         ]);
     }
 }

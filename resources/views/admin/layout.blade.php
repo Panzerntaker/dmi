@@ -93,6 +93,22 @@
                 </span>
             </a>
 
+            <a href="{{ route('admin.partners') }}"
+               class="admin-nav__link {{ request()->routeIs('admin.partners*') ? 'is-active' : '' }}">
+                <span class="admin-nav__label">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/>
+                        <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>
+                        <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/>
+                        <path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>
+                    </svg>
+                    <span>Mitra Institusi</span>
+                </span>
+                @if(($navCounts['partners'] ?? 0) > 0)
+                    <span class="admin-nav__count">{{ $navCounts['partners'] }}</span>
+                @endif
+            </a>
+
             <a href="{{ route('admin.inquiries') }}"
                class="admin-nav__link {{ request()->routeIs('admin.inquiries*') ? 'is-active' : '' }}">
                 <span class="admin-nav__label">
@@ -173,15 +189,33 @@
     (function () {
         var timer = null;
         document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
+            btn.addEventListener('click', function (e) {
                 var root = document.documentElement;
+                var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                var rect = btn.getBoundingClientRect();
+                var x = (e && e.clientX) ? e.clientX : (rect.left + rect.width / 2);
+                var y = (e && e.clientY) ? e.clientY : (rect.top + rect.height / 2);
+                var maxR = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+                root.style.setProperty('--theme-x', x + 'px');
+                root.style.setProperty('--theme-y', y + 'px');
+                root.style.setProperty('--theme-r', maxR + 'px');
+
+                var apply = function () {
+                    var isDark = root.classList.toggle('dark');
+                    try { localStorage.setItem('dmi_theme', isDark ? 'dark' : 'light'); } catch (err) {}
+                };
+
+                if (!reduced && typeof document.startViewTransition === 'function') {
+                    document.startViewTransition(apply);
+                    return;
+                }
+
                 root.classList.add('theme-transitioning');
                 clearTimeout(timer);
                 timer = setTimeout(function () {
                     root.classList.remove('theme-transitioning');
-                }, 320);
-                var isDark = root.classList.toggle('dark');
-                try { localStorage.setItem('dmi_theme', isDark ? 'dark' : 'light'); } catch (e) {}
+                }, 360);
+                apply();
             });
         });
     })();

@@ -1,8 +1,8 @@
 @php
-    $dmi = config('dmi');
+    $dmi ??= config('dmi');
     $topics = $topics ?? $dmi['inquiry_topics'];
 @endphp
-<div class="panel" id="formulir-admisi">
+<div class="panel contact-form-panel" id="formulir-admisi">
     <h3 class="mono" style="margin-bottom:6px">Formulir Pesan Admisi</h3>
     <p style="font-size:13px;color:var(--ink-soft);margin-bottom:20px">
         Jelaskan kebutuhan Anda. Pesan langsung tersimpan pada panel admisi {{ $dmi['tuk'] }} dan ditindaklanjuti pada hari kerja.
@@ -10,7 +10,7 @@
 
     @include('partials.flash')
 
-    <form method="POST" action="{{ route('kontak.store') }}">
+    <form method="POST" action="{{ route('kontak.store') }}" class="contact-form">
         @csrf
         <div class="field-row">
             <div class="field">
@@ -31,7 +31,7 @@
                 @endforeach
             </select>
         </div>
-        <div class="field">
+        <div class="field field--grow">
             <label for="cfMessage">Pesan *</label>
             <textarea id="cfMessage" name="message" required minlength="10" maxlength="5000" rows="6">{{ old('message', $dmi['default_inquiry_template']) }}</textarea>
         </div>

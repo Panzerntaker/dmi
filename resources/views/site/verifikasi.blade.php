@@ -4,7 +4,7 @@
 
 @section('content')
 @php
-    $dmi = config('dmi');
+    $dmi ??= config('dmi');
 @endphp
 <section class="section section--plain">
     <div class="wrap">

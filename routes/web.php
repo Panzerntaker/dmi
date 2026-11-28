@@ -63,6 +63,12 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group
         ->where('certId', '[A-Za-z0-9\-]+')
         ->name('certificates.update');
 
+    Route::get('/mitra', [AdminController::class, 'partners'])->name('partners');
+    Route::post('/mitra', [AdminController::class, 'storePartner'])->name('partners.store');
+    Route::delete('/mitra/{id}', [AdminController::class, 'destroyPartner'])
+        ->where('id', '[a-z0-9\-]+')
+        ->name('partners.destroy');
+
     Route::get('/pesan', [AdminController::class, 'inquiries'])->name('inquiries');
     Route::patch('/pesan/{id}', [AdminController::class, 'updateInquiry'])->name('inquiries.update');
     Route::post('/akses', [AdminController::class, 'storeAdmin'])->name('admins.store');

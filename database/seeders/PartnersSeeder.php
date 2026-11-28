@@ -1,0 +1,36 @@
+<?php
+
+namespace Database\Seeders;
+
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * Seed 14 institusi mitra bawaan dari config('dmi.partners') (cermin seedData.ts).
+ */
+class PartnersSeeder extends Seeder
+{
+    public function run(): void
+    {
+        $partners = config('dmi.partners', []);
+
+        foreach (array_values($partners) as $index => $partner) {
+            $id = Str::slug((string) ($partner['shortCode'] ?? $partner['name'] ?? 'mitra-'.($index + 1)));
+
+            DB::table('partners')->updateOrInsert(
+                ['id' => $id],
+                [
+                    'no' => (string) ($partner['no'] ?? str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT)),
+                    'name' => (string) $partner['name'],
+                    'short_code' => (string) $partner['shortCode'],
+                    'kind' => (string) ($partner['scope'] ?? 'Kolaborasi Uji Kompetensi'),
+                    'logo_url' => $partner['logo'] ?: null,
+                    'sort_order' => $index,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]
+            );
+        }
+    }
+}

@@ -1,5 +1,5 @@
 @php
-    $dmi = config('dmi');
+    $dmi ??= config('dmi');
     $routeName = request()->route()?->getName();
     $isHome = $routeName === 'home';
     $homePrefix = $isHome ? '' : url('/');
@@ -92,8 +92,8 @@
             <a href="{{ $homePrefix }}#katalog">Katalog</a>
             <a href="{{ $homePrefix }}#verifikasi">Verifikasi</a>
             <a href="{{ $homePrefix }}#kontak">Kontak</a>
-            <a href="{{ $homePrefix }}#mitra" class="is-sub">Mitra Institusi (14)</a>
-            <a href="{{ $homePrefix }}#asesor" class="is-sub">Asesor &amp; Trainer (6)</a>
+            <a href="{{ $homePrefix }}#mitra" class="is-sub">Mitra Institusi ({{ count($dmi['partners']) }})</a>
+            <a href="{{ $homePrefix }}#asesor" class="is-sub">Asesor &amp; Trainer ({{ count($dmi['personnel']) }})</a>
         </div>
     </nav>
 </header>
@@ -131,7 +131,7 @@
                         <li><a href="{{ $homePrefix }}#tentang">Profil &amp; Visi Misi</a></li>
                         <li><a href="{{ $homePrefix }}#layanan">Empat Pilar Layanan</a></li>
                         <li><a href="{{ $homePrefix }}#katalog">Katalog Skema</a></li>
-                        <li><a href="{{ $homePrefix }}#mitra">14 Institusi Mitra</a></li>
+                        <li><a href="{{ $homePrefix }}#mitra">{{ count($dmi['partners']) }} Institusi Mitra</a></li>
                         <li><a href="{{ $homePrefix }}#asesor">Asesor &amp; Trainer</a></li>
                     </ul>
                 </div>
@@ -164,18 +164,36 @@
 <script src="{{ asset('js/cert-renderer.js') }}" defer></script>
 <script>
 (function () {
-    // 1. Toggle tema gelap / terang dengan transisi halus
+    // 1. Toggle tema gelap / terang dengan Radial View Transition + fallback
     var themeTimer = null;
     document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
+        btn.addEventListener('click', function (e) {
             var root = document.documentElement;
+            var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            var rect = btn.getBoundingClientRect();
+            var x = (e && e.clientX) ? e.clientX : (rect.left + rect.width / 2);
+            var y = (e && e.clientY) ? e.clientY : (rect.top + rect.height / 2);
+            var maxR = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+            root.style.setProperty('--theme-x', x + 'px');
+            root.style.setProperty('--theme-y', y + 'px');
+            root.style.setProperty('--theme-r', maxR + 'px');
+
+            var apply = function () {
+                var isDark = root.classList.toggle('dark');
+                try { localStorage.setItem('dmi_theme', isDark ? 'dark' : 'light'); } catch (err) {}
+            };
+
+            if (!reduced && typeof document.startViewTransition === 'function') {
+                document.startViewTransition(apply);
+                return;
+            }
+
             root.classList.add('theme-transitioning');
             clearTimeout(themeTimer);
             themeTimer = setTimeout(function () {
                 root.classList.remove('theme-transitioning');
-            }, 320);
-            var isDark = root.classList.toggle('dark');
-            try { localStorage.setItem('dmi_theme', isDark ? 'dark' : 'light'); } catch (e) {}
+            }, 360);
+            apply();
         });
     });
 

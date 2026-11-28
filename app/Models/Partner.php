@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
+
+/**
+ * Institusi mitra penyelenggara uji kompetensi dan CBT.
+ */
+class Partner extends Model
+{
+    public const COLLABORATION_KINDS = [
+        'Kolaborasi Uji Kompetensi',
+        'Kolaborasi Pengembangan Aplikasi CBT',
+        'Mitra Industri / Beasiswa',
+        'Mitra Sertifikasi & Magang',
+    ];
+
+    protected $table = 'partners';
+
+    protected $primaryKey = 'id';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    protected $fillable = [
+        'id',
+        'no',
+        'name',
+        'short_code',
+        'kind',
+        'logo_url',
+        'sort_order',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'sort_order' => 'integer',
+        ];
+    }
+
+    /**
+     * Hasilkan kode monogram singkat otomatis bila input kosong (mis. "SMK Telkom" -> "SMKTEL").
+     */
+    public static function autoShortCode(string $name): string
+    {
+        $words = preg_split('/\s+/', trim($name)) ?: [];
+        $words = array_values(array_filter($words, static fn (string $w): bool => $w !== ''));
+
+        if ($words === []) {
+            return 'MITRA';
+        }
+
+        if (count($words) === 1) {
+            return strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $words[0]) ?: 'MITRA', 0, 6));
+        }
+
+        $first = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $words[0]) ?: '');
+        $second = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $words[1]) ?: '');
+
+        if ($first === 'SMK' || $first === 'SMP' || $first === 'SMA') {
+            return substr($first.substr($second, 0, 3), 0, 8);
+        }
+
+        $initials = '';
+        foreach ($words as $w) {
+            $clean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $w) ?: '');
+            if ($clean !== '') {
+                $initials .= $clean[0];
+            }
+        }
+
+        return substr($initials ?: 'MITRA', 0, 8);
+    }
+
+    /**
+     * Buat entri mitra baru dengan penomoran dan slug ID unik (dipakai bersama oleh Web & API).
+     *
+     * @param  array{name: string, shortCode?: ?string, kind?: ?string, logoUrl?: ?string}  $input
+     */
+    public static function createFromInput(array $input): self
+    {
+        $name = trim($input['name']);
+        $shortCode = strtoupper(trim((string) ($input['shortCode'] ?? '')));
+        if ($shortCode === '') {
+            $shortCode = self::autoShortCode($name);
+        }
+
+        $baseId = Str::slug($shortCode ?: $name) ?: 'mitra';
+        $id = $baseId;
+        $suffix = 2;
+        while (self::query()->whereKey($id)->exists()) {
+            $id = $baseId.'-'.$suffix++;
+        }
+
+        $nextSort = ((int) self::query()->max('sort_order')) + 1;
+        $nextNo = str_pad((string) (self::query()->count() + 1), 2, '0', STR_PAD_LEFT);
+
+        return self::create([
+            'id' => $id,
+            'no' => $nextNo,
+            'name' => $name,
+            'short_code' => $shortCode,
+            'kind' => trim((string) ($input['kind'] ?? '')) ?: self::COLLABORATION_KINDS[0],
+            'logo_url' => filled($input['logoUrl'] ?? null) ? trim((string) $input['logoUrl']) : null,
+            'sort_order' => $nextSort,
+        ]);
+    }
+}

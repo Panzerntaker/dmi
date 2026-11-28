@@ -3,10 +3,12 @@
 namespace App\Providers;
 
 use App\Models\Inquiry;
+use App\Models\Partner;
 use App\Models\Registration;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -21,22 +23,46 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureRateLimiting();
 
-        // Data institusi dibagikan ke SEMUA view (termasuk section anak Blade)
-        // sehingga template tidak perlu mendeklarasikan ulang di setiap file.
+        // Data institusi (beserta daftar mitra live dari tabel partners) dibagikan ke SEMUA view.
         View::composer(['layouts.site', 'site.*', 'partials.*'], function ($view): void {
-            $view->with('dmi', $view->getData()['dmi'] ?? config('dmi'));
+            $view->with('dmi', $view->getData()['dmi'] ?? $this->resolvedDmiConfig());
         });
 
-        // Badge angka pada sidebar panel admin (menunggu verifikasi & pesan masuk baru).
+        // Badge angka pada sidebar panel admin (menunggu verifikasi, mitra & pesan masuk baru).
         View::composer('admin.*', function ($view): void {
             if (! array_key_exists('adminNavCounts', $view->getData())) {
                 $view->with('adminNavCounts', [
                     'pending' => Registration::query()->where('status', Registration::STATUS_PENDING)->count(),
+                    'partners' => Schema::hasTable('partners') ? Partner::query()->count() : count(config('dmi.partners', [])),
                     'inquiries' => Inquiry::query()->where('status', Inquiry::STATUS_NEW)->count(),
                 ]);
             }
-            $view->with('dmi', $view->getData()['dmi'] ?? config('dmi'));
+            $view->with('dmi', $view->getData()['dmi'] ?? $this->resolvedDmiConfig());
         });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function resolvedDmiConfig(): array
+    {
+        $dmi = config('dmi');
+
+        if (Schema::hasTable('partners')) {
+            $rows = Partner::query()->orderBy('sort_order')->orderBy('no')->get();
+            if ($rows->isNotEmpty()) {
+                $dmi['partners'] = $rows->map(fn (Partner $p): array => [
+                    'id' => $p->id,
+                    'no' => $p->no,
+                    'shortCode' => $p->short_code,
+                    'name' => $p->name,
+                    'scope' => $p->kind,
+                    'logo' => $p->logo_url,
+                ])->all();
+            }
+        }
+
+        return $dmi;
     }
 
     /**

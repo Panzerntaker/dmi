@@ -48,3 +48,8 @@ Import `database/mysql-schema.sql` into MySQL 8.0+ / MariaDB 10.6+ (or translate
 - `GET /api/admins` (admin) -> `AdminRecord[]`
 - `POST /api/admins` (admin) -> `AdminRecord`
 - `DELETE /api/admins/{uid}` (admin) -> `204`
+
+### Partners (`/api/partners`)
+- `GET /api/partners` (public) -> `PartnerInstitution[]`
+- `POST /api/partners` (admin) — body: `{ name, shortCode?, kind?, logoUrl? }` -> `PartnerInstitution`
+- `DELETE /api/partners/{id}` (admin) -> `204`

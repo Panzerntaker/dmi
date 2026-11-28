@@ -4,7 +4,7 @@
 
 @section('content')
 @php
-    $dmi = config('dmi');
+    $dmi ??= config('dmi');
     $allPrograms = \App\Models\Program::query()->active()->get();
     $catCounts = [
         'semua' => $allPrograms->count(),

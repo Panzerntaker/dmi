@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\Certificate;
 use App\Models\Inquiry;
+use App\Models\Partner;
 use App\Models\Program;
 use App\Models\Registration;
 use App\Models\User;
@@ -619,5 +620,38 @@ class AdminController extends Controller
         $program->delete();
 
         return back()->with('status', 'Program "'.$title.'" dihapus dari katalog.');
+    }
+
+    public function partners(): View
+    {
+        return view('admin.partners', [
+            'partners' => Partner::query()->orderBy('sort_order')->orderBy('no')->get(),
+            'kinds' => Partner::COLLABORATION_KINDS,
+        ]);
+    }
+
+    public function storePartner(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:140'],
+            'shortCode' => ['nullable', 'string', 'max:24'],
+            'kind' => ['nullable', 'string', 'max:120'],
+            'logoUrl' => ['nullable', 'string', 'max:500', 'regex:/^(https?:\/\/|\/images\/)/i'],
+        ], [
+            'logoUrl.regex' => 'URL logo harus diawali http://, https://, atau /images/.',
+        ]);
+
+        $partner = Partner::createFromInput($data);
+
+        return back()->with('status', 'Mitra "'.$partner->name.'" ditambahkan.');
+    }
+
+    public function destroyPartner(string $id): RedirectResponse
+    {
+        $partner = Partner::query()->findOrFail($id);
+        $name = $partner->name;
+        $partner->delete();
+
+        return back()->with('status', 'Mitra "'.$name.'" dihapus dari daftar.');
     }
 }

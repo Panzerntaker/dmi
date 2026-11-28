@@ -175,7 +175,21 @@ CREATE TABLE IF NOT EXISTS inquiries (
   INDEX idx_inquiries_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 10. Tabel infrastruktur Laravel ------------------------------------------
+-- 10. Mitra institusi --------------------------------------------------------
+CREATE TABLE IF NOT EXISTS partners (
+  id VARCHAR(64) NOT NULL PRIMARY KEY,
+  no VARCHAR(8) NOT NULL,
+  name VARCHAR(140) NOT NULL,
+  short_code VARCHAR(24) NOT NULL,
+  kind VARCHAR(120) NOT NULL DEFAULT 'Kolaborasi Uji Kompetensi',
+  logo_url VARCHAR(500) NULL,
+  sort_order INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_partners_sort (sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 11. Tabel infrastruktur Laravel ------------------------------------------
 -- Dibutuhkan bila CACHE_STORE=database / SESSION_DRIVER=database /
 -- QUEUE_CONNECTION=database. Untuk VPS 1 GB, .env.example memakai file
 -- (CACHE_STORE=file, SESSION_DRIVER=file) sehingga tabel ini opsional.

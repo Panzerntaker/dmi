@@ -368,4 +368,46 @@ class WebRegressionTest extends TestCase
             ->assertRedirect();
         $this->assertNull(Program::query()->find('custom-temp-prog'));
     }
+
+    public function test_admin_can_manage_partners_and_sync_to_public_home(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $adminHtml = $this->actingAs($admin)->get('/admin/mitra')->assertOk()->getContent();
+        $this->assertStringContainsString('Kelola Mitra Institusi (14)', $adminHtml);
+        $this->assertStringContainsString('SMK Jayawisata 2', $adminHtml);
+
+        $this->actingAs($admin)
+            ->post('/admin/mitra', [
+                'name' => 'SMK Telkom Bekasi',
+                'kind' => 'Mitra Industri / Beasiswa',
+            ])
+            ->assertRedirect();
+
+        $homeHtml = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('15 institusi', $homeHtml);
+        $this->assertStringContainsString('SMK Telkom Bekasi', $homeHtml);
+        $this->assertStringContainsString('data-monogram="SMKTEL"', $homeHtml);
+
+        $partner = \App\Models\Partner::query()->where('short_code', 'SMKTEL')->firstOrFail();
+        $this->actingAs($admin)
+            ->delete('/admin/mitra/'.$partner->id)
+            ->assertRedirect();
+
+        $this->assertNull(\App\Models\Partner::query()->find($partner->id));
+    }
+
+    public function test_contact_symmetry_and_radial_theme_transition_are_wired(): void
+    {
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('contact-form-panel', $home);
+        $this->assertStringContainsString('contact-stack__card', $home);
+        $this->assertStringContainsString('field--grow', $home);
+        $this->assertStringContainsString('startViewTransition', $home);
+
+        $css = file_get_contents(public_path('css/dmi.css'));
+        $this->assertIsString($css);
+        $this->assertStringContainsString('theme-radial-reveal', $css);
+        $this->assertStringContainsString('grid-template-rows: repeat(3, minmax(0, 1fr))', $css);
+    }
 }

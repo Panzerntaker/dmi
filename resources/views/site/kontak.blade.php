@@ -3,7 +3,7 @@
 @section('title', 'Kontak & Lokasi · TUK-2121-067')
 
 @section('content')
-@php($dmi = config('dmi'))
+@php($dmi ??= config('dmi'))
 <section class="section section--plain">
     <div class="wrap">
         <div class="section__head">
