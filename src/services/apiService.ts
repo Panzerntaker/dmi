@@ -276,6 +276,48 @@ export async function requestPasswordReset(email: string): Promise<void> {
   }
 }
 
+/**
+ * Selesaikan reset kata sandi dari tautan `/reset-password?token=...&email=...`.
+ * Server memverifikasi token, mengganti hash sandi, dan mencabut seluruh token API lama.
+ */
+export async function confirmPasswordReset(input: {
+  token: string;
+  email: string;
+  password: string;
+}): Promise<void> {
+  if (!isApiConfigured()) {
+    throw new Error(
+      'Reset kata sandi memerlukan koneksi ke server. Hubungi admisi untuk pengaturan manual.'
+    );
+  }
+  await apiRequest('/auth/reset-password', {
+    method: 'POST',
+    body: {
+      token: input.token.trim(),
+      email: input.email.trim().toLowerCase(),
+      password: input.password,
+      password_confirmation: input.password,
+    },
+    auth: false,
+  });
+}
+
+/**
+ * Membaca parameter `?token=&email=` dari URL reset kata sandi.
+ */
+export function readResetPasswordParams(): { token: string; email: string } | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const token = (params.get('token') || '').trim();
+    const email = (params.get('email') || '').trim();
+    if (!token || !email) return null;
+    return { token, email };
+  } catch {
+    return null;
+  }
+}
+
 export async function resendEmailVerification(): Promise<void> {
   if (isApiConfigured()) {
     await apiRequest('/auth/resend-verification', { method: 'POST' });
@@ -303,9 +345,17 @@ export async function logoutSession(): Promise<void> {
 // PROGRAMS
 // ============================================================
 
-export async function fetchPrograms(): Promise<Program[]> {
+/**
+ * Ambil katalog program.
+ *
+ * `includeInactive` hanya dihormati server bila request membawa token admin
+ * (ProgramController::index memakai guard `sanctum`). Saat admin login, panel
+ * admin butuh program non-aktif agar tidak "hilang" dari katalog kelola.
+ */
+export async function fetchPrograms(options: { includeInactive?: boolean } = {}): Promise<Program[]> {
   if (isApiConfigured()) {
-    return apiRequest<Program[]>('/programs', { auth: false });
+    const path = options.includeInactive ? '/programs?includeInactive=1' : '/programs';
+    return apiRequest<Program[]>(path, { auth: false });
   }
   return readStorageJson<Program[]>(LOCAL_PROGRAMS_KEY, []);
 }

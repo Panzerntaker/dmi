@@ -21,7 +21,7 @@ import { validateAuthForm, type AuthFormMode } from '../utils/certificateTemplat
 import { DUMMY_ADMIN_CREDENTIALS } from '../utils/dummyAdminAuth';
 import { isApiConfigured } from '../services/apiService';
 
-export type LoginModalTab = 'login' | 'register' | 'admin-test';
+export type LoginModalTab = 'login' | 'register' | 'admin-test' | 'reset-confirm';
 
 const SANDBOX_DISABLED_MESSAGE =
   'Mode Uji Admin dinonaktifkan karena aplikasi terhubung ke backend Laravel. Masuk dengan akun admin yang terdaftar di server.';
@@ -41,6 +41,14 @@ interface LoginModalProps {
   onEmailLogin: (email: string, password: string) => Promise<void>;
   onEmailRegister: (displayName: string, email: string, password: string) => Promise<void>;
   onPasswordReset: (email: string) => Promise<boolean>;
+  onConfirmPasswordReset: (input: {
+    token: string;
+    email: string;
+    password: string;
+  }) => Promise<boolean>;
+  /** Token & email dari tautan /reset-password?token=&email= (kosong bila bukan alur reset). */
+  resetTokenFromLink?: string;
+  emailFromLink?: string;
   onResendVerification: () => Promise<void>;
   onRefreshVerification: () => Promise<void>;
   onClearAuthFeedback: () => void;
@@ -86,6 +94,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   onEmailLogin,
   onEmailRegister,
   onPasswordReset,
+  onConfirmPasswordReset,
+  resetTokenFromLink = '',
+  emailFromLink = '',
   onResendVerification,
   onRefreshVerification,
   onClearAuthFeedback,
@@ -108,6 +119,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [dummyPassword, setDummyPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState('');
+  // Token reset dari tautan ?token=&email= (dikosongkan setelah dipakai).
+  const [resetToken, setResetToken] = useState('');
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [verifBusy, setVerifBusy] = useState(false);
   const [showSignedInAdminGate, setShowSignedInAdminGate] = useState(false);
@@ -119,12 +132,17 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         initialTab === 'admin-test' && !sandboxAvailable ? 'login' : initialTab;
       setMode(safeTab);
       setShowSignedInAdminGate(safeTab === 'admin-test');
+      if (safeTab === 'reset-confirm') {
+        setResetToken(resetTokenFromLink);
+        setEmail(emailFromLink);
+      }
     } else {
       setPassword('');
       setConfirmPassword('');
       setDummyPassword('');
       setShowPassword(false);
       setLocalError('');
+      setResetToken('');
       setShowSignedInAdminGate(false);
       onClearAuthFeedback();
     }
@@ -187,6 +205,24 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       await onEmailLogin(email.trim(), password);
     } else if (mode === 'register') {
       await onEmailRegister(displayName.trim(), email.trim(), password);
+    } else if (mode === 'reset-confirm') {
+      if (!resetToken) {
+        setLocalError(
+          'Tautan reset tidak lengkap. Minta tautan baru melalui "Lupa kata sandi?".'
+        );
+        return;
+      }
+      const done = await onConfirmPasswordReset({
+        token: resetToken,
+        email: email.trim(),
+        password,
+      });
+      if (done) {
+        setResetToken('');
+        setMode('login');
+        setPassword('');
+        setConfirmPassword('');
+      }
     } else {
       const sent = await onPasswordReset(email.trim());
       if (sent) {
@@ -237,15 +273,19 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   ? 'Daftar Akun Peserta'
                   : mode === 'admin-test'
                     ? 'Masuk Panel Admin (Uji Coba)'
-                    : mode === 'reset'
-                      ? 'Reset Kata Sandi'
-                      : 'Masuk Portal Dharma Masagi'}
+                    : mode === 'reset-confirm'
+                      ? 'Atur Kata Sandi Baru'
+                      : mode === 'reset'
+                        ? 'Reset Kata Sandi'
+                        : 'Masuk Portal Dharma Masagi'}
             </h2>
             <p className="text-xs text-[#637083] dark:text-[#8FA0B8]">
               {user
                 ? 'Kelola riwayat pendaftaran pelatihan dan akses admisi TUK-2121-067.'
-                : mode === 'admin-test'
-                  ? 'Masukkan akun dan kata sandi dummy untuk menguji fitur Panel Admin lokal.'
+                : mode === 'reset-confirm'
+                  ? 'Tautan reset terverifikasi. Buat kata sandi baru untuk akun Anda.'
+                  : mode === 'admin-test'
+                    ? 'Masukkan akun dan kata sandi dummy untuk menguji fitur Panel Admin lokal.'
                   : 'Gunakan email dan kata sandi untuk mengakses riwayat peserta atau Panel Admin.'}
             </p>
           </div>
@@ -454,6 +494,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                         autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
+                        readOnly={mode === 'reset-confirm'}
+                        aria-readonly={mode === 'reset-confirm'}
                         data-testid="auth-email-input"
                         placeholder="nama@email.com"
                         className="w-full h-11 pl-10 pr-3.5 rounded-lg border border-[#C9BDA7] dark:border-[#2C4770] bg-white dark:bg-[#0C1A30] text-sm text-[#0E1F38] dark:text-[#F4EFE6] placeholder:text-[#637083] dark:placeholder:text-[#8FA0B8] focus:outline-none focus:border-[#E05A1E] dark:focus:border-[#F27435]"
@@ -513,7 +555,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     </div>
                   )}
 
-                  {mode === 'register' && (
+                  {(mode === 'register' || mode === 'reset-confirm') && (
                     <div>
                       <label
                         htmlFor="authConfirmPassword"
@@ -546,13 +588,15 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                         ? 'Memproses...'
                         : mode === 'register'
                           ? 'Buat Akun Sekarang'
-                          : mode === 'reset'
-                            ? 'Kirim Tautan Reset Sandi'
-                            : 'Masuk dengan Email'}
+                          : mode === 'reset-confirm'
+                            ? 'Simpan Kata Sandi Baru'
+                            : mode === 'reset'
+                              ? 'Kirim Tautan Reset Sandi'
+                              : 'Masuk dengan Email'}
                     </span>
                   </button>
 
-                  {mode === 'reset' && (
+                  {(mode === 'reset' || mode === 'reset-confirm') && (
                     <button
                       type="button"
                       onClick={() => switchMode('login')}
@@ -562,7 +606,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     </button>
                   )}
 
-                  {mode !== 'reset' && sandboxAvailable && (
+                  {mode !== 'reset' && mode !== 'reset-confirm' && sandboxAvailable && (
                     <p className="pt-1 text-[11.5px] text-center text-[#637083] dark:text-[#8FA0B8]">
                       Ingin mencoba Panel Admin secara lokal?{' '}
                       <button

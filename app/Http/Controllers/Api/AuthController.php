@@ -81,28 +81,18 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $throttleKey = 'login:'.Str::lower(trim((string) $data['email'])).'|'.$request->ip();
-
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $seconds = RateLimiter::availableIn($throttleKey);
-
-            throw ValidationException::withMessages([
-                'email' => "Terlalu banyak percobaan masuk. Coba lagi dalam {$seconds} detik.",
-            ])->status(429);
-        }
-
+        // Pembatasan laju login ditangani limiter `auth` pada route
+        // (throttle:auth = 10/menit per IP + 5/menit per email). Tidak ada
+        // RateLimiter manual di sini agar tidak terjadi penghitungan ganda
+        // yang membuat percobaan login yang sah ikut terblokir lebih cepat.
         $email = Str::lower(trim((string) $data['email']));
         $user = User::query()->where('email', $email)->first();
 
         if ($user === null || ! Hash::check($data['password'], $user->password)) {
-            RateLimiter::hit($throttleKey, 60);
-
             throw ValidationException::withMessages([
                 'email' => 'Email atau kata sandi tidak sesuai.',
             ]);
         }
-
-        RateLimiter::clear($throttleKey);
 
         // Sinkronkan peran dari allowlist admin agar pencabutan akses langsung berlaku.
         $isListedAdmin = Admin::query()->where('email', $email)->exists();
@@ -165,6 +155,62 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => 'Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.',
+        ]);
+    }
+
+    /**
+     * POST /api/auth/reset-password -> { message }
+     *
+     * Body: { token, email, password, password_confirmation }
+     * Melengkapi tautan yang dikirim ResetPasswordNotification
+     * (`/reset-password?token=...&email=...`) sehingga alur reset tuntas di SPA.
+     */
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'token' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+            'password' => ['required', 'string', 'confirmed', PasswordRule::min(8)],
+        ]);
+
+        $status = Password::reset(
+            [
+                'token' => (string) $data['token'],
+                'email' => Str::lower(trim((string) $data['email'])),
+                'password' => (string) $data['password'],
+                'password_confirmation' => (string) $request->input('password_confirmation'),
+            ],
+            function (User $user, string $password): void {
+                $user->forceFill([
+                    'password' => Hash::make($password),
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                // Semua sesi lama dicabut: token yang bocor tidak lagi berlaku.
+                $user->tokens()->delete();
+            }
+        );
+
+        if ($status === Password::INVALID_TOKEN) {
+            throw ValidationException::withMessages([
+                'token' => 'Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Mohon minta tautan baru.',
+            ]);
+        }
+
+        if ($status === Password::INVALID_USER) {
+            throw ValidationException::withMessages([
+                'email' => 'Tautan reset tidak cocok dengan akun mana pun.',
+            ]);
+        }
+
+        if ($status !== Password::PASSWORD_RESET) {
+            throw ValidationException::withMessages([
+                'email' => 'Kata sandi gagal diatur ulang. Silakan coba lagi.',
+            ]);
+        }
+
+        return response()->json([
+            'message' => 'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru.',
         ]);
     }
 

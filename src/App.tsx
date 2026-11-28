@@ -18,6 +18,8 @@ import {
   logoutSession,
   lookupCertificateById,
   registerWithEmail,
+  confirmPasswordReset,
+  readResetPasswordParams,
   removeAdminRecord,
   requestPasswordReset,
   resendEmailVerification,
@@ -77,6 +79,19 @@ function hasAdminQueryParam(): boolean {
   }
 }
 
+/**
+ * Tautan email reset sandi dari Laravel berbentuk
+ * /reset-password?token=...&email=... (lihat ResetPasswordNotification).
+ * Token tersedia -> modal dibuka langsung pada mode "atur sandi baru".
+ */
+function isResetPasswordPath(): boolean {
+  try {
+    return window.location.pathname.replace(/\/+$/, '') === '/reset-password';
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   // Theme state synced with <html class="dark" data-theme="dark">
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
@@ -104,18 +119,24 @@ export default function App() {
     readSandboxSession() && hasAdminQueryParam() ? 'admin' : 'public'
   );
 
-  // Modals: if ?mode=admin is requested while unauthenticated, open LoginModal gated on Admin Test tab
-  const [authModalInitialTab, setAuthModalInitialTab] = useState<LoginModalTab>(() =>
-    hasAdminQueryParam() && !readSandboxSession() && !apiMode ? 'admin-test' : 'login'
-  );
+  // Tautan reset sandi dari email: /reset-password?token=...&email=...
+  const resetLinkParams = useState(() => (isResetPasswordPath() ? readResetPasswordParams() : null))[0];
+
+  // Modals: ?mode=admin membuka LoginModal pada tab Uji Admin; tautan reset membuka mode atur sandi baru.
+  const [authModalInitialTab, setAuthModalInitialTab] = useState<LoginModalTab>(() => {
+    if (resetLinkParams) return 'reset-confirm';
+    if (hasAdminQueryParam() && !readSandboxSession() && !apiMode) return 'admin-test';
+    return 'login';
+  });
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(
-    () => hasAdminQueryParam() && !readSandboxSession()
+    () => Boolean(resetLinkParams) || (hasAdminQueryParam() && !readSandboxSession())
   );
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
   const [verifyInitialId, setVerifyInitialId] = useState('');
 
   // Live API Data (populated when VITE_API_BASE_URL points to Laravel/PHP backend)
   const [apiPrograms, setApiPrograms] = useState<Program[]>([]);
+  const [programsError, setProgramsError] = useState('');
   const [myRegistrations, setMyRegistrations] = useState<Registration[]>([]);
   const [liveRegistrations, setLiveRegistrations] = useState<Registration[]>([]);
   const [liveCertificates, setLiveCertificates] = useState<Certificate[]>([]);
@@ -153,9 +174,14 @@ export default function App() {
     let active = true;
     void (async () => {
       try {
-        const [sessionUser, remotePrograms] = await Promise.all([
+        const [sessionUser, remoteResult] = await Promise.all([
           fetchCurrentUser().catch(() => null),
-          fetchPrograms().catch(() => []),
+          fetchPrograms()
+            .then((list) => ({ list, error: '' }))
+            .catch((err: unknown) => ({
+              list: [] as Program[],
+              error: err instanceof Error ? err.message : String(err),
+            })),
         ]);
         if (!active) return;
         setUser(sessionUser);
@@ -163,8 +189,13 @@ export default function App() {
           setIsSandboxAdmin(false);
           clearDummyAdminSession();
         }
-        if (remotePrograms.length > 0) {
-          setApiPrograms(remotePrograms);
+        if (remoteResult.error) {
+          setProgramsError(
+            `Katalog program gagal dimuat dari server: ${remoteResult.error}`
+          );
+        } else {
+          setProgramsError('');
+          setApiPrograms(remoteResult.list);
         }
       } finally {
         if (active) setAuthReady(true);
@@ -193,6 +224,30 @@ export default function App() {
       active = false;
     };
   }, [authReady, user]);
+
+  // Admin: muat ulang katalog termasuk program non-aktif (includeInactive),
+  // agar menu "Katalog & Batch" tidak kehilangan entri yang dinonaktifkan.
+  useEffect(() => {
+    if (!authReady || !apiMode || user?.role !== 'admin') return;
+    let active = true;
+    void fetchPrograms({ includeInactive: true })
+      .then((list) => {
+        if (!active) return;
+        setApiPrograms(list);
+        setProgramsError('');
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setProgramsError(
+          `Katalog program gagal dimuat dari server: ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady, apiMode, user]);
 
   // Load live admin datasets when authenticated as a real backend admin
   useEffect(() => {
@@ -338,6 +393,35 @@ export default function App() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setAuthError(mapAuthError(msg));
+      return false;
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async (input: {
+    token: string;
+    email: string;
+    password: string;
+  }): Promise<boolean> => {
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      await confirmPasswordReset(input);
+      setAuthNotice(
+        'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru Anda.'
+      );
+      // Bersihkan token dari address bar agar tidak tersimpan di riwayat browser.
+      try {
+        window.history.replaceState({}, '', window.location.pathname === '/reset-password' ? '/' : window.location.pathname);
+      } catch {
+        // abaikan kegagalan history API
+      }
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setAuthError(msg || 'Tautan reset tidak valid atau sudah kedaluwarsa.');
       return false;
     } finally {
       setAuthLoading(false);
@@ -743,6 +827,17 @@ export default function App() {
       />
 
       <main>
+        {programsError && (
+          <div
+            role="alert"
+            data-testid="catalog-error-banner"
+            className="max-w-[1160px] mx-auto mt-4 px-5"
+          >
+            <div className="p-3.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300 leading-relaxed">
+              {programsError}
+            </div>
+          </div>
+        )}
         <HeroSection
           bnspCount={bnspCount}
           mandiriCount={mandiriCount}
@@ -788,6 +883,9 @@ export default function App() {
         onEmailLogin={handleEmailLogin}
         onEmailRegister={handleEmailRegister}
         onPasswordReset={handlePasswordReset}
+        onConfirmPasswordReset={handleConfirmPasswordReset}
+        resetTokenFromLink={resetLinkParams?.token || ''}
+        emailFromLink={resetLinkParams?.email || ''}
         onResendVerification={handleResendVerification}
         onRefreshVerification={handleRefreshVerification}
         onClearAuthFeedback={() => {

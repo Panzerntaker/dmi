@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -61,12 +60,6 @@ class User extends Authenticatable
     public function isAdmin(): bool
     {
         return $this->role === self::ROLE_ADMIN;
-    }
-
-    /** @return BelongsToMany<Program, $this> */
-    public function programs(): BelongsToMany
-    {
-        return $this->belongsToMany(Program::class, 'admin_program', 'user_uid', 'program_id', 'uid', 'id');
     }
 
     /** @return HasMany<Registration, $this> */

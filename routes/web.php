@@ -11,8 +11,9 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | Rute web — seluruh halaman dirender server (Blade), tanpa SPA
 |--------------------------------------------------------------------------
-| Frontend React tidak dipakai lagi: tidak ada catch-all ke public/dist dan
-| tidak ada bundel JS. CSS dilayani statis dari public/css/dmi.css.
+| Halaman aktif dirender Blade. SPA React (public/dist) hanya cadangan untuk
+| bundle Vite: aset statis /assets, /css, /images dilayani web server lewat
+| try_files ($uri lalu /dist$uri) dan TIDAK pernah masuk ke router Laravel.
 */
 
 Route::get('/', [SiteController::class, 'home'])->name('home');

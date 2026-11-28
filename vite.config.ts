@@ -8,9 +8,19 @@ export default defineConfig(() => {
   return {
     // Root-relative: hasil build disajikan Laravel dari public/dist pada origin yang sama.
     base: '/',
+
+    // WAJIB false: default Vite menunjuk publicDir ke `public/`, sehingga build
+    // menyalin ulang isi public/ (index.php, .htaccess, images/, css/) ke dalam
+    // public/dist/ dan menghasilkan rekursi `dist/dist` pada build berikutnya.
+    // Aset publik (css/dmi.css, images/, assets/) tetap tinggal di public/ apa adanya.
+    publicDir: false as const,
+
     build: {
       outDir: 'public/dist',
-      emptyOutDir: true,
+      // false: public/ adalah direktori induk outDir. `emptyOutDir: true`
+      // memicu peringatan Vite dan berisiko menghapus aset publik, jadi dist
+      // dibersihkan eksplisit lewat script `npm run build` sebelum compile.
+      emptyOutDir: false,
       // Aset sangat kecil di-inline agar jumlah request tetap rendah di VPS 1 GB.
       assetsInlineLimit: 4096,
       sourcemap: false,

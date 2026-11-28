@@ -14,10 +14,18 @@ class ProgramController extends Controller
 {
     /**
      * GET /api/programs (publik) -> Program[]
+     *
+     * Route ini sengaja tanpa middleware `auth:sanctum` karena harus dapat
+     * diakses tamu. Konsekuensinya $request->user() KOSONG walau header
+     * Authorization valid, sehingga admin yang mengirim ?includeInactive=1
+     * tetap harus dicek lewat guard sanctum secara eksplisit.
      */
     public function index(Request $request): JsonResponse
     {
-        $includeInactive = $request->user()?->isAdmin() === true
+        $viewer = auth('sanctum')->user();
+
+        $includeInactive = $viewer !== null
+            && $viewer->isAdmin()
             && $request->boolean('includeInactive');
 
         $programs = Program::query()
@@ -39,7 +47,7 @@ class ProgramController extends Controller
         $program = DB::transaction(function () use ($data): Program {
             $program = new Program($this->mapToColumns($data));
             $program->save();
-            $this->syncBatches($program, $data['batches'] ?? []);
+            $this->syncBatches($program, $data);
 
             return $program;
         });
@@ -58,7 +66,7 @@ class ProgramController extends Controller
         DB::transaction(function () use ($program, $data): void {
             $program->fill($this->mapToColumns($data));
             $program->save();
-            $this->syncBatches($program, $data['batches'] ?? []);
+            $this->syncBatches($program, $data);
         });
 
         return response()->json(new ProgramResource($program->load('batches')->refresh()));
@@ -150,13 +158,25 @@ class ProgramController extends Controller
     }
 
     /**
-     * @param  list<array<string, mixed>>  $batches
+     * Ganti daftar batch milik program.
+     *
+     * Bila key `batches` TIDAK dikirim (PUT parsial), daftar batch yang ada
+     * dipertahankan apa adanya. Sebelumnya `$data['batches'] ?? []` membuat
+     * setiap update tanpa batch menghapus seluruh jadwal beserta kuota kursinya.
+     *
+     * @param  array<string, mixed>  $data  payload tervalidasi
      */
-    private function syncBatches(Program $program, array $batches): void
+    private function syncBatches(Program $program, array $data): void
     {
+        if (! array_key_exists('batches', $data)) {
+            return;
+        }
+
+        $batches = is_array($data['batches']) ? array_values($data['batches']) : [];
+
         $program->batches()->delete();
 
-        foreach (array_values($batches) as $index => $batch) {
+        foreach ($batches as $index => $batch) {
             $program->batches()->create([
                 'label' => $batch['label'],
                 'mode' => $batch['mode'],

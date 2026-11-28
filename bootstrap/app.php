@@ -30,9 +30,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin.web' => App\Http\Middleware\EnsureAdminWeb::class,
         ]);
 
-        // API stateless berbasis Sanctum Bearer token: jangan pakai session cookie
-        // agar CORS tidak bergantung pada CSRF state.
-        $middleware->statefulApi();
+        // API murni stateless: autentikasi HANYA lewat Bearer token Sanctum.
+        // $middleware->statefulApi() sengaja TIDAK dipakai — middleware itu
+        // memasang EnsureFrontendRequestsAreStateful pada grup `api`, sehingga
+        // request SPA yang membawa cookie session dipaksa lewat jalur stateful
+        // dan berakhir 419 CSRF token mismatch. CSRF hanya berlaku pada grup
+        // `web` (form Blade yang memang mengirim @csrf).
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Seluruh respons API wajib JSON (kontrak frontend memeriksa status + body).

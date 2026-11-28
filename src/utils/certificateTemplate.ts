@@ -166,7 +166,7 @@ export function mergeAssessorOptions(
   return merged;
 }
 
-export type AuthFormMode = 'login' | 'register' | 'reset';
+export type AuthFormMode = 'login' | 'register' | 'reset' | 'reset-confirm';
 
 export interface AuthFormInput {
   displayName?: string;
@@ -184,6 +184,18 @@ export function validateAuthForm(mode: AuthFormMode, input: AuthFormInput): stri
   }
 
   if (mode === 'reset') {
+    return null;
+  }
+
+  // Reset-confirm: email berasal dari tautan (?email=...), sandi baru wajib 8+ karakter.
+  if (mode === 'reset-confirm') {
+    const newPassword = input.password || '';
+    if (newPassword.length < 8) {
+      return 'Kata sandi baru minimal 8 karakter untuk keamanan akun.';
+    }
+    if (newPassword !== (input.confirmPassword || '')) {
+      return 'Konfirmasi kata sandi tidak cocok.';
+    }
     return null;
   }
 

@@ -72,9 +72,13 @@ class SeatQuotaService
             return;
         }
 
+        // lockForUpdate() menyamakan disiplin penguncian dengan claimSeat():
+        // pembatalan dan pendaftaran bersamaan tidak boleh saling menimpa
+        // hitungan kuota (read-modify-write tanpa lock = lost update).
         $batch = ProgramBatch::query()
             ->where('program_id', $programId)
             ->where('label', $batchLabel)
+            ->lockForUpdate()
             ->first();
 
         if ($batch === null) {

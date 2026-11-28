@@ -19,6 +19,7 @@ Route::prefix('auth')->group(function (): void {
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:auth');
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:auth');
     Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:auth');
+    Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:auth');
 
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('me', [AuthController::class, 'me']);
@@ -43,7 +44,9 @@ Route::middleware('auth:sanctum')->group(function (): void {
 });
 
 // Sertifikat: verifikasi publik + manajemen admin.
-Route::get('certificates/{certId}', [CertificateController::class, 'show'])->where('certId', '[A-Za-z0-9\-]+');
+Route::get('certificates/{certId}', [CertificateController::class, 'show'])
+    ->where('certId', '[A-Za-z0-9\-]+')
+    ->middleware('throttle:public-forms');
 
 // Pesan kontak admisi
 Route::post('inquiries', [InquiryController::class, 'store'])->middleware('throttle:public-forms');

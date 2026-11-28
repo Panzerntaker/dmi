@@ -4,18 +4,18 @@ namespace Tests;
 
 use Database\Seeders\CertificatesSeeder;
 use Database\Seeders\ProgramsSeeder;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
+/**
+ * Test base.
+ *
+ * ValidateCsrfToken TIDAK dikecualikan di sini: API berjalan stateless (Bearer
+ * token) tanpa middleware statefulApi, sehingga request API memang tidak
+ * menyentuh CSRF. Bila ada test API yang gagal 419, itu bug nyata yang harus
+ * diperbaiki di aplikasi — bukan diredam di test harness.
+ */
 abstract class TestCase extends BaseTestCase
 {
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
-    }
-
     /**
      * Seed katalog program + registry sertifikat (tanpa akun admin).
      */
