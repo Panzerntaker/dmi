@@ -23,13 +23,17 @@ php /tmp/ci.php --install-dir=/usr/local/bin --filename=composer
 
 ```bash
 mkdir -p /var/www/dharmasagi
-rsync -az --exclude node_modules --exclude .git --exclude vendor \
-      --exclude .env --exclude database/database.sqlite \
+rsync -az --exclude-from=deploy/rsync-exclude.txt \
       -e ssh ./ root@100.79.26.53:/var/www/dharmasagi/
 ssh root@100.79.26.53
 cd /var/www/dharmasagi
 COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader
 ```
+
+`deploy/rsync-exclude.txt` menahan `node_modules`, `vendor`, `.env`, `database/database.sqlite`,
+sisa toolchain React (`package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`,
+`index.html`, `src/`) dan berkas mesin-pengembang (`tests/`, `phpunit.xml`, `dsh-runs/`).
+Server produksi hanya menerima kode yang benar-benar dijalankan.
 
 Jangan pernah menyalin `database/database.sqlite` dari mesin pengembang: berkas itu menimpa
 basis data server dengan salinan kosong.
@@ -85,8 +89,7 @@ stat() dua detik sekali tidak terasa pada kotak ini) atau `systemctl reload php8
 ## 6. Deploy ulang
 
 ```bash
-rsync -az --exclude node_modules --exclude .git --exclude vendor \
-      --exclude .env --exclude database/database.sqlite \
+rsync -az --exclude-from=deploy/rsync-exclude.txt \
       -e ssh ./ root@100.79.26.53:/var/www/dharmasagi/
 ssh root@100.79.26.53 'cd /var/www/dharmasagi \
   && chown -R root:www-data . && chmod -R g+rX . \

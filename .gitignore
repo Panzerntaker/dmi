@@ -42,3 +42,5 @@ Homestead.yaml
 # Artefak DB SQLite percobaan koneksi (bukan bagian aplikasi)
 /dharmasagi_tuk
 *.sqlite
+
+/dsh-runs/
