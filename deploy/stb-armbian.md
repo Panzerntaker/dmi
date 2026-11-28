@@ -111,3 +111,25 @@ done
 
 Hasil terukur: seluruh halaman `200`, `/admin` → `302` ke `/masuk` untuk tamu,
 `read -r` pendaftaran & pesan tersimpan, PATCH status pendaftaran tersimpan.
+
+## 8. Ekspos ke publik untuk pengujian (Cloudflare quick tunnel)
+
+```bash
+curl -fsSL -o /tmp/cf https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64
+install -m755 /tmp/cf /usr/local/bin/cloudflared
+install -m644 deploy/dmi-tunnel.service /etc/systemd/system/dmi-tunnel.service
+systemctl daemon-reload && systemctl enable --now dmi-tunnel
+journalctl -u dmi-tunnel --no-pager | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1
+```
+
+Quick tunnel tidak butuh akun Cloudflare, tapi **hostname berubah setiap service restart** dan
+tidak ada SLA — cukup untuk pengujian, bukan untuk produksi.
+
+Dua penyesuaian yang wajib menyertai tunnel:
+
+1. `bootstrap/app.php` → `$middleware->trustProxies(at: '*')`. Tanpa ini Laravel melihat
+   request sebagai `http` dan `asset()` mencetak `http://…` → CSS diblokir browser sebagai
+   mixed content.
+2. nginx site: `set_real_ip_from 127.0.0.1; real_ip_header CF-Connecting-IP;`. Tanpa ini
+   seluruh trafik tunnel terlihat datang dari `127.0.0.1`, sehingga `limit_req` (30r/s publik,
+   10r/m login) memakai satu ember bersama untuk semua klien.

@@ -16,3 +16,8 @@ dsh-runs/
 FINDINGS.md
 tests/
 phpunit.xml
+bootstrap/cache/*.php
+storage/logs/*.log
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/views/*
