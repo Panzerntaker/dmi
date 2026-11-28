@@ -19,8 +19,12 @@ import type { AuthUser, Registration } from '../types/domain';
 import { formatRupiah } from '../utils/crypto';
 import { validateAuthForm, type AuthFormMode } from '../utils/certificateTemplate';
 import { DUMMY_ADMIN_CREDENTIALS } from '../utils/dummyAdminAuth';
+import { isApiConfigured } from '../services/apiService';
 
 export type LoginModalTab = 'login' | 'register' | 'admin-test';
+
+const SANDBOX_DISABLED_MESSAGE =
+  'Mode Uji Admin dinonaktifkan karena aplikasi terhubung ke backend Laravel. Masuk dengan akun admin yang terdaftar di server.';
 type InternalMode = AuthFormMode | 'admin-test';
 
 interface LoginModalProps {
@@ -90,6 +94,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   onDummyAdminLogin,
   onCancelRegistration,
 }) => {
+  // Mode sandbox ("Uji Admin" + data seed dummy) HANYA tersedia saat backend API belum dikonfigurasi.
+  // Begitu VITE_API_BASE_URL diisi (produksi Laravel), seluruh akses admin melewati Sanctum + tabel admins.
+  const sandboxAvailable = !isApiConfigured();
+  const canUseSandbox = sandboxAvailable && isSandboxAdmin;
+
   const [mode, setMode] = useState<InternalMode>(initialTab);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -106,8 +115,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   // Sync initialTab when opening & reset sensitive inputs when closing
   useEffect(() => {
     if (open) {
-      setMode(initialTab);
-      setShowSignedInAdminGate(initialTab === 'admin-test');
+      const safeTab: InternalMode =
+        initialTab === 'admin-test' && !sandboxAvailable ? 'login' : initialTab;
+      setMode(safeTab);
+      setShowSignedInAdminGate(safeTab === 'admin-test');
     } else {
       setPassword('');
       setConfirmPassword('');
@@ -153,6 +164,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     onClearAuthFeedback();
 
     if (mode === 'admin-test') {
+      if (!sandboxAvailable) {
+        setLocalError(SANDBOX_DISABLED_MESSAGE);
+        return;
+      }
       await onDummyAdminLogin(dummyIdentifier, dummyPassword);
       return;
     }
@@ -184,6 +199,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     e.preventDefault();
     setLocalError('');
     onClearAuthFeedback();
+    if (!sandboxAvailable) {
+      setLocalError(SANDBOX_DISABLED_MESSAGE);
+      return;
+    }
     await onDummyAdminLogin(dummyIdentifier, dummyPassword);
   };
 
@@ -248,7 +267,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <div
                   role="tablist"
                   aria-label="Pilih mode autentikasi"
-                  className="grid grid-cols-3 p-1 rounded-xl bg-[#EAE2D3] dark:bg-[#0A1628] border border-[#DFD5C3] dark:border-[#1F365B]"
+                  className={`grid ${sandboxAvailable ? 'grid-cols-3' : 'grid-cols-2'} p-1 rounded-xl bg-[#EAE2D3] dark:bg-[#0A1628] border border-[#DFD5C3] dark:border-[#1F365B]`}
                 >
                   <button
                     type="button"
@@ -278,6 +297,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   >
                     Daftar Akun
                   </button>
+                  {sandboxAvailable && (
                   <button
                     type="button"
                     role="tab"
@@ -292,6 +312,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   >
                     Uji Admin
                   </button>
+                  )}
                 </div>
               )}
 
@@ -541,7 +562,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     </button>
                   )}
 
-                  {mode !== 'reset' && (
+                  {mode !== 'reset' && sandboxAvailable && (
                     <p className="pt-1 text-[11.5px] text-center text-[#637083] dark:text-[#8FA0B8]">
                       Ingin mencoba Panel Admin secara lokal?{' '}
                       <button
@@ -637,7 +658,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 </div>
               )}
 
-              {(isAdmin || isSandboxAdmin) && (
+              {(isAdmin || canUseSandbox) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -651,7 +672,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 </button>
               )}
 
-              {!isAdmin && !isSandboxAdmin && (
+              {!isAdmin && !isSandboxAdmin && sandboxAvailable && (
                 <div className="rounded-xl border border-[#DFD5C3] dark:border-[#1F365B] p-3.5 space-y-3">
                   <button
                     type="button"

@@ -1,8 +1,44 @@
-node_modules/
-build/
-dist/
-coverage/
-.DS_Store
+# Dependencies
+/node_modules
+/vendor
+
+# Env & secrets
+.env
+.env.backup
+.env.production
+/auth.json
+
+# Build frontend (dibangun saat deploy: `npm run build` -> public/dist)
+/public/dist
+/public/build
+/public/hot
+/public/storage
+/dist
+/build
+
+# Logs & cache runtime
 *.log
-.env*
-!.env.example
+/storage/*.key
+/storage/pail
+/storage/logs/*.log
+/bootstrap/cache/*.php
+/database/database.sqlite
+/database/*.sqlite-journal
+.phpunit.result.cache
+/.phpunit.cache
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.phpactor.json
+/.fleet
+/.idea
+/.nova
+/.vscode
+/.zed
+Homestead.json
+Homestead.yaml
+
+# Artefak DB SQLite percobaan koneksi (bukan bagian aplikasi)
+/dharmasagi_tuk
+*.sqlite

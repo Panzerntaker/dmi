@@ -1,0 +1,106 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Admin;
+use App\Models\Certificate;
+use App\Models\Program;
+use App\Models\ProgramBatch;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * Smoke test integrasi frontend (public/dist) + backend pada satu origin Laravel.
+ */
+class FrontendServingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_root_serves_spa_index_from_public_dist(): void
+    {
+        $index = public_path('dist/index.html');
+
+        if (! is_file($index)) {
+            $this->markTestSkipped('public/dist belum dibangun (jalankan `VITE_API_BASE_URL=/api npm run build`).');
+        }
+
+        $this->get('/')
+            ->assertOk()
+            ->assertHeader('Content-Type', 'text/html; charset=UTF-8')
+            ->assertSee('id="root"', false);
+    }
+
+    public function test_unknown_route_falls_back_to_spa(): void
+    {
+        if (! is_file(public_path('dist/index.html'))) {
+            $this->markTestSkipped('public/dist belum dibangun.');
+        }
+
+        $this->get('/katalog')->assertOk();
+    }
+
+    public function test_api_route_is_not_swallowed_by_spa_fallback(): void
+    {
+        $this->getJson('/api/tidak-ada')
+            ->assertStatus(404)
+            ->assertJsonStructure(['message']);
+    }
+
+    public function test_security_headers_present_on_api_responses(): void
+    {
+        $this->getJson('/api/programs')
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
+
+    public function test_seeder_populates_catalog_and_certificates(): void
+    {
+        $this->seedCatalog();
+
+        $this->assertSame(6, Program::query()->count());
+        $this->assertSame(12, ProgramBatch::query()->count());
+        $this->assertSame(2, Certificate::query()->count());
+
+        $this->assertSame(
+            'Business Intelligence Analyst',
+            Program::query()->whereKey('bi-analyst')->first()?->title
+        );
+    }
+
+    public function test_admin_seeder_is_idempotent_and_requires_password(): void
+    {
+        $_ENV['ADMIN_EMAIL'] = 'seeder@example.com';
+        $_ENV['ADMIN_PASSWORD'] = 'SeederRahasia123';
+        $_ENV['ADMIN_NAME'] = 'Seeder Admin';
+
+        try {
+            $this->seed(\Database\Seeders\AdminSeeder::class);
+            $this->seed(\Database\Seeders\AdminSeeder::class);
+        } finally {
+            unset($_ENV['ADMIN_EMAIL'], $_ENV['ADMIN_PASSWORD'], $_ENV['ADMIN_NAME']);
+        }
+
+        $this->assertSame(1, User::query()->where('email', 'seeder@example.com')->count());
+        $this->assertSame(User::ROLE_ADMIN, User::query()->where('email', 'seeder@example.com')->first()?->role);
+
+        $admin = Admin::query()->where('email', 'seeder@example.com')->first();
+        $this->assertNotNull($admin);
+        $this->assertSame(
+            User::query()->where('email', 'seeder@example.com')->first()?->uid,
+            $admin->uid
+        );
+    }
+
+    public function test_admin_seeder_skips_when_email_missing(): void
+    {
+        unset($_ENV['ADMIN_EMAIL']);
+
+        $this->seed(\Database\Seeders\AdminSeeder::class);
+
+        $this->assertSame(0, Admin::query()->count());
+    }
+}

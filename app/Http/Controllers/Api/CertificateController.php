@@ -1,0 +1,132 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\CertificateResource;
+use App\Models\Certificate;
+use App\Services\IdentifierService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Registry sertifikat terbit + verifikasi publik.
+ *
+ * Keamanan: `issuedByUid` SELALU dari user admin yang login, bukan dari body.
+ * Label tanggal (issuedLabel/validLabel) dihitung server agar tidak dapat dipalsukan klien.
+ */
+class CertificateController extends Controller
+{
+    public function __construct(private readonly IdentifierService $ids)
+    {
+    }
+
+    /**
+     * GET /api/certificates/{certId} (publik) -> Certificate
+     */
+    public function show(string $certId): JsonResponse
+    {
+        $certificate = Certificate::query()->where('cert_id', $this->normalizeId($certId))->firstOrFail();
+
+        return response()->json(new CertificateResource($certificate));
+    }
+
+    /**
+     * GET /api/certificates (admin) -> Certificate[]
+     */
+    public function index(): JsonResponse
+    {
+        $certificates = Certificate::query()->orderByDesc('issued')->orderByDesc('created_at')->get();
+
+        return response()->json(CertificateResource::collection($certificates));
+    }
+
+    /**
+     * POST /api/certificates (admin) -> Certificate
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            // Divalidasi setelah normalisasi huruf besar (frontend boleh mengirim huruf kecil).
+            'certId' => ['required', 'string', 'max:32'],
+            'holder' => ['required', 'string', 'min:2', 'max:120'],
+            'scheme' => ['required', 'string', 'max:140'],
+            'unitGroup' => ['required', 'string', 'max:40'],
+            'issued' => ['required', 'date_format:Y-m-d'],
+            'assessor' => ['required', 'string', 'max:120'],
+            'regBnsp' => ['required', 'string', 'max:60'],
+        ]);
+
+        $certId = $this->normalizeId($data['certId']);
+
+        if (! preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2}-\d{4}$/', $certId)) {
+            throw ValidationException::withMessages([
+                'certId' => 'Format ID sertifikat harus DMI-BNSP-YYYY-XX-0000.',
+            ]);
+        }
+
+        $certificate = DB::transaction(function () use ($data, $certId, $request): Certificate {
+            $existing = Certificate::query()->whereKey($certId)->lockForUpdate()->first();
+
+            if ($existing !== null) {
+                // Terbit ulang id yang sama: perbarui data, pertahankan status & pembuat asli.
+                $existing->fill([
+                    'holder' => trim($data['holder']),
+                    'scheme' => trim($data['scheme']),
+                    'unit_group' => trim($data['unitGroup']),
+                    'issued' => $data['issued'],
+                    'issued_label' => $this->ids->formatIndonesianDate($data['issued']),
+                    'valid_label' => $this->ids->formatIndonesianDate($this->ids->addYearsIso($data['issued'], 3)),
+                    'assessor' => trim($data['assessor']),
+                    'reg_bnsp' => trim($data['regBnsp']),
+                    'tuk' => Certificate::DEFAULT_TUK,
+                    'lsp' => Certificate::DEFAULT_LSP,
+                ])->save();
+
+                return $existing;
+            }
+
+            return Certificate::create([
+                'cert_id' => $certId,
+                'holder' => trim($data['holder']),
+                'scheme' => trim($data['scheme']),
+                'unit_group' => trim($data['unitGroup']),
+                'issued' => $data['issued'],
+                'issued_label' => $this->ids->formatIndonesianDate($data['issued']),
+                'valid_label' => $this->ids->formatIndonesianDate($this->ids->addYearsIso($data['issued'], 3)),
+                'assessor' => trim($data['assessor']),
+                'reg_bnsp' => trim($data['regBnsp']),
+                'tuk' => Certificate::DEFAULT_TUK,
+                'lsp' => Certificate::DEFAULT_LSP,
+                'status' => Certificate::STATUS_ACTIVE,
+                'issued_by_uid' => (string) $request->user()->uid,
+            ]);
+        });
+
+        return response()->json(new CertificateResource($certificate->refresh()), 201);
+    }
+
+    /**
+     * PATCH /api/certificates/{certId} (admin) — body { status } -> Certificate
+     */
+    public function update(Request $request, string $certId): JsonResponse
+    {
+        $data = $request->validate([
+            'status' => ['required', Rule::in(Certificate::STATUSES)],
+        ]);
+
+        $certificate = Certificate::query()->where('cert_id', $this->normalizeId($certId))->firstOrFail();
+        $certificate->status = $data['status'];
+        $certificate->save();
+
+        return response()->json(new CertificateResource($certificate->refresh()));
+    }
+
+    private function normalizeId(string $certId): string
+    {
+        return strtoupper(trim($certId));
+    }
+}

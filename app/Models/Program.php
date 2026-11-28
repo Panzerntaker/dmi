@@ -1,0 +1,72 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * Program sertifikasi / pelatihan.
+ *
+ * Kolom JSON (req, units, curriculum) disimpan sebagai TEXT + cast array agar portabel
+ * di MySQL, MariaDB, maupun SQLite.
+ */
+class Program extends Model
+{
+    protected $table = 'programs';
+
+    protected $primaryKey = 'id';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    protected $fillable = [
+        'id',
+        'reg_code',
+        'title',
+        'scheme',
+        'scheme_label',
+        'scheme_code',
+        'cat',
+        'cat_label',
+        'price',
+        'fee_uji',
+        'fee_latih',
+        'jp',
+        'unit_group',
+        'audience',
+        'outcome',
+        'delivery',
+        'requirements_json',
+        'units_json',
+        'curriculum_json',
+        'active',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'price' => 'integer',
+            'fee_uji' => 'integer',
+            'fee_latih' => 'integer',
+            'jp' => 'integer',
+            'active' => 'boolean',
+            'requirements_json' => 'array',
+            'units_json' => 'array',
+            'curriculum_json' => 'array',
+        ];
+    }
+
+    /** @return HasMany<ProgramBatch, $this> */
+    public function batches(): HasMany
+    {
+        return $this->hasMany(ProgramBatch::class, 'program_id', 'id')->orderBy('sort_order');
+    }
+
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->where('active', true);
+    }
+}

@@ -1,0 +1,119 @@
+<?php
+
+namespace Tests\Feature\Api;
+
+use App\Models\Admin;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class AdminApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_admin_lists_allowlist(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admins')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.uid', $admin->uid)
+            ->assertJsonStructure([['uid', 'email', 'label', 'addedBy', 'createdAt']]);
+    }
+
+    public function test_admin_adds_admin_and_added_by_is_ignored_from_body(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admins', [
+                'uid' => 'usr_admin_kedua',
+                'email' => 'Admin2@Example.com',
+                'label' => 'Admin Kedua',
+                'addedBy' => 'palsu@example.com',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('email', 'admin2@example.com')
+            ->assertJsonPath('addedBy', $admin->email);
+    }
+
+    public function test_adding_admin_promotes_existing_account(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $target = User::factory()->create(['email' => 'calon@example.com', 'role' => User::ROLE_MEMBER]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admins', [
+                'uid' => $target->uid,
+                'email' => 'calon@example.com',
+                'label' => 'Promosi',
+            ])
+            ->assertCreated();
+
+        $this->assertSame(User::ROLE_ADMIN, $target->fresh()->role);
+    }
+
+    public function test_duplicate_admin_is_rejected(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admins', [
+                'uid' => $admin->uid,
+                'email' => $admin->email,
+                'label' => 'Duplikat',
+            ])
+            ->assertStatus(422);
+    }
+
+    public function test_admin_cannot_revoke_own_access(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/admins/{$admin->uid}")
+            ->assertStatus(422);
+
+        $this->assertDatabaseHas('admins', ['uid' => $admin->uid]);
+    }
+
+    public function test_revoking_admin_demotes_user_and_drops_tokens(): void
+    {
+        $owner = User::factory()->admin()->create();
+        $second = User::factory()->admin()->create();
+        $second->createToken('test');
+
+        $this->actingAs($owner, 'sanctum')
+            ->deleteJson("/api/admins/{$second->uid}")
+            ->assertNoContent();
+
+        $this->assertDatabaseMissing('admins', ['uid' => $second->uid]);
+        $this->assertSame(User::ROLE_MEMBER, $second->fresh()->role);
+        $this->assertSame(0, $second->tokens()->count());
+    }
+
+    public function test_member_cannot_manage_admins(): void
+    {
+        $member = User::factory()->create();
+
+        $this->actingAs($member, 'sanctum')->getJson('/api/admins')->assertStatus(403);
+        $this->actingAs($member, 'sanctum')
+            ->postJson('/api/admins', ['uid' => 'x', 'email' => 'x@example.com'])
+            ->assertStatus(403);
+    }
+
+    public function test_revoked_admin_loses_access_immediately(): void
+    {
+        $zombie = User::factory()->admin()->create();
+        Admin::query()->where('uid', $zombie->uid)->delete();
+
+        $this->actingAs($zombie, 'sanctum')->getJson('/api/admins')->assertStatus(403);
+    }
+
+    public function test_guest_cannot_read_allowlist(): void
+    {
+        $this->getJson('/api/admins')->assertStatus(401);
+    }
+}

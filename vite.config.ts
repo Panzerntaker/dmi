@@ -6,6 +6,16 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // Root-relative: hasil build disajikan Laravel dari public/dist pada origin yang sama.
+    base: '/',
+    build: {
+      outDir: 'public/dist',
+      emptyOutDir: true,
+      // Aset sangat kecil di-inline agar jumlah request tetap rendah di VPS 1 GB.
+      assetsInlineLimit: 4096,
+      sourcemap: false,
+      chunkSizeWarningLimit: 1400,
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -19,7 +29,7 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
+          const distDir = path.resolve(__dirname, 'public/dist');
           const srcAssets = path.resolve(__dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
@@ -34,6 +44,13 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Proxy ke Laravel saat pengembangan lokal: VITE_API_BASE_URL=/api diarahkan ke backend.
+      proxy: {
+        '/api': {
+          target: process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:8000',
+          changeOrigin: true,
+        },
+      },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

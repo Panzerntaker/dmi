@@ -92,18 +92,24 @@ export default function App() {
 
   const isAdmin = user?.role === 'admin';
 
+  // Saat VITE_API_BASE_URL diisi (deploy Laravel), mode sandbox + data seed dummy dimatikan total.
+  // Semua tulisan admin/registrasi WAJIB melewati API agar invarian server (harga, status, kuota) berlaku.
+  const apiMode = isApiConfigured();
+
+  const readSandboxSession = () => !apiMode && readDummyAdminSession();
+
   // Sandbox admin requires explicit dummy account + password login (persisted only for this browser tab session)
-  const [isSandboxAdmin, setIsSandboxAdmin] = useState<boolean>(() => readDummyAdminSession());
+  const [isSandboxAdmin, setIsSandboxAdmin] = useState<boolean>(() => readSandboxSession());
   const [view, setView] = useState<'public' | 'admin'>(() =>
-    readDummyAdminSession() && hasAdminQueryParam() ? 'admin' : 'public'
+    readSandboxSession() && hasAdminQueryParam() ? 'admin' : 'public'
   );
 
   // Modals: if ?mode=admin is requested while unauthenticated, open LoginModal gated on Admin Test tab
   const [authModalInitialTab, setAuthModalInitialTab] = useState<LoginModalTab>(() =>
-    hasAdminQueryParam() && !readDummyAdminSession() ? 'admin-test' : 'login'
+    hasAdminQueryParam() && !readSandboxSession() && !apiMode ? 'admin-test' : 'login'
   );
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(
-    () => hasAdminQueryParam() && !readDummyAdminSession()
+    () => hasAdminQueryParam() && !readSandboxSession()
   );
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
   const [verifyInitialId, setVerifyInitialId] = useState('');
@@ -216,9 +222,10 @@ export default function App() {
   }, [authReady, user]);
 
   const effectivePrograms = useMemo(() => {
-    if (isSandboxAdmin) return sandboxPrograms;
-    return apiPrograms.length > 0 ? apiPrograms : SEED_PROGRAMS;
-  }, [isSandboxAdmin, sandboxPrograms, apiPrograms]);
+    if (!apiMode) return isSandboxAdmin ? sandboxPrograms : SEED_PROGRAMS;
+    // API aktif: server adalah satu-satunya sumber katalog (tanpa seed dummy).
+    return apiPrograms;
+  }, [apiMode, isSandboxAdmin, sandboxPrograms, apiPrograms]);
 
   const bnspCount = useMemo(
     () => effectivePrograms.filter((p) => p.active && p.scheme === 'bnsp').length,
@@ -236,6 +243,12 @@ export default function App() {
   ): Promise<boolean> => {
     setAuthError('');
     setAuthNotice('');
+    if (apiMode) {
+      setAuthError(
+        'Mode Uji Admin dinonaktifkan karena aplikasi terhubung ke backend Laravel. Masuk dengan akun admin yang terdaftar di server.'
+      );
+      return false;
+    }
     const result = verifyDummyAdminCredentials(identifier, password);
     if (!result.ok) {
       setAuthError(result.error || 'Kredensial admin uji tidak valid.');
@@ -253,7 +266,7 @@ export default function App() {
     setAuthError('');
     setAuthNotice('');
 
-    if (isDummyAdminIdentifier(email)) {
+    if (!apiMode && isDummyAdminIdentifier(email)) {
       await handleDummyAdminLogin(email, password);
       return;
     }
@@ -281,7 +294,7 @@ export default function App() {
   const handleEmailRegister = async (displayName: string, email: string, password: string) => {
     setAuthError('');
     setAuthNotice('');
-    if (isDummyAdminIdentifier(email)) {
+    if (!apiMode && isDummyAdminIdentifier(email)) {
       setAuthError(
         'Alamat ini khusus akun uji admin lokal. Gunakan tab "Uji Admin" untuk masuk ke pratinjau Panel Admin.'
       );
@@ -307,7 +320,7 @@ export default function App() {
   const handlePasswordReset = async (email: string): Promise<boolean> => {
     setAuthError('');
     setAuthNotice('');
-    if (isDummyAdminIdentifier(email)) {
+    if (!apiMode && isDummyAdminIdentifier(email)) {
       setAuthError(
         'Akun uji admin bersifat lokal. Gunakan kata sandi uji yang tertera pada tab "Uji Admin".'
       );
@@ -407,7 +420,7 @@ export default function App() {
         seats: 10,
       };
 
-    if (isSandboxAdmin) {
+    if (!apiMode && isSandboxAdmin) {
       const nowIso = new Date().toISOString();
       const rec: Registration = {
         regCode: generateRegistrationId(input.program.regCode),
@@ -449,7 +462,7 @@ export default function App() {
     topic: string;
     message: string;
   }): Promise<void> => {
-    if (isSandboxAdmin) {
+    if (!apiMode && isSandboxAdmin) {
       const nowIso = new Date().toISOString();
       setSandboxInquiries((prev) => [
         {
@@ -470,6 +483,16 @@ export default function App() {
   // Public certificate verification lookup (Laravel API -> Local/Seed fallback)
   const handleLookupCertificate = async (certId: string): Promise<Certificate | null> => {
     const clean = certId.trim().toUpperCase();
+
+    if (apiMode) {
+      // API aktif: registry server adalah sumber kebenaran tunggal.
+      try {
+        return await lookupCertificateById(clean);
+      } catch {
+        return null;
+      }
+    }
+
     const localHit = sandboxCertificates.find((c) => c.certId.toUpperCase() === clean);
     if (isSandboxAdmin && localHit) return localHit;
 
@@ -477,7 +500,7 @@ export default function App() {
       const remoteHit = await lookupCertificateById(clean);
       if (remoteHit) return remoteHit;
     } catch {
-      // Fallback to local/seed certificate registry if API is offline
+      // Fallback ke registry seed lokal hanya saat API belum dikonfigurasi.
     }
     return localHit || null;
   };
@@ -492,7 +515,11 @@ export default function App() {
     setAuthModalOpen(true);
   };
 
-  const adminMode: 'live' | 'sandbox' = isAdmin && !isSandboxAdmin ? 'live' : 'sandbox';
+  const adminMode: 'live' | 'sandbox' = apiMode
+    ? 'live'
+    : isAdmin && !isSandboxAdmin
+      ? 'live'
+      : 'sandbox';
 
   // Render Admin Workspace if active & authenticated (Laravel admin OR dummy sandbox session)
   if (view === 'admin' && (isAdmin || isSandboxAdmin)) {
@@ -501,12 +528,14 @@ export default function App() {
 
     const displayedCertificates =
       adminMode === 'live'
-        ? [
-            ...liveCertificates,
-            ...SEED_CERTIFICATES.filter(
-              (seed) => !liveCertificates.some((live) => live.certId === seed.certId)
-            ),
-          ]
+        ? apiMode
+          ? liveCertificates
+          : [
+              ...liveCertificates,
+              ...SEED_CERTIFICATES.filter(
+                (seed) => !liveCertificates.some((live) => live.certId === seed.certId)
+              ),
+            ]
         : sandboxCertificates;
 
     return (
@@ -578,6 +607,12 @@ export default function App() {
             }
           }}
           onSeedPrograms={async () => {
+            // Di produksi, katalog diisi `php artisan db:seed --class=ProgramsSeeder` (server-side).
+            if (apiMode) {
+              throw new Error(
+                'Seed katalog dinonaktifkan di mode API. Jalankan `php artisan db:seed --class=ProgramsSeeder` di server.'
+              );
+            }
             const seeded: Program[] = [];
             for (const p of SEED_PROGRAMS) {
               seeded.push(await saveProgramToApi(p, true));
@@ -585,7 +620,10 @@ export default function App() {
             setApiPrograms(seeded);
           }}
           onIssueCertificate={async (input) => {
-            if (adminMode === 'live' && user) {
+            if (adminMode === 'live') {
+              if (!user) {
+                throw new Error('Sesi admin tidak ditemukan. Silakan masuk kembali.');
+              }
               const created = await issueCertificate({ ...input, issuedByUid: user.uid });
               setLiveCertificates((prev) => [
                 created,
@@ -645,7 +683,10 @@ export default function App() {
             }
           }}
           onAddAdmin={async (input) => {
-            if (adminMode === 'live' && user) {
+            if (adminMode === 'live') {
+              if (!user) {
+                throw new Error('Sesi admin tidak ditemukan. Silakan masuk kembali.');
+              }
               const added = await addAdminRecord({
                 ...input,
                 addedBy: user.email || user.uid,

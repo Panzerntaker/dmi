@@ -1,0 +1,32 @@
+[
+  {
+    "certId": "DMI-BNSP-2026-BI-0042",
+    "holder": "Hans Pratama",
+    "scheme": "Business Intelligence Analyst",
+    "unitGroup": "J.620100",
+    "issued": "2026-10-12",
+    "issuedLabel": "12 Oktober 2026",
+    "validLabel": "12 Oktober 2029",
+    "assessor": "Yulianawati, SE., M.Pd., C.DMP., Gr.",
+    "regBnsp": "MET.000.004921 2022",
+    "tuk": "TUK-2121-067 - PT Dharma Masagi Indonesia",
+    "lsp": "LSP Media Informatika (BNSP-LSP-2121-ID)",
+    "status": "active",
+    "issuedByUid": "seed-tuk-2121-067"
+  },
+  {
+    "certId": "DMI-BNSP-2026-DS-0108",
+    "holder": "Rani Kusumawardhani",
+    "scheme": "Data Science Specialist",
+    "unitGroup": "J.620200",
+    "issued": "2026-11-03",
+    "issuedLabel": "3 November 2026",
+    "validLabel": "3 November 2029",
+    "assessor": "Yulianawati, SE., M.Pd., C.DMP., Gr.",
+    "regBnsp": "MET.000.004921 2022",
+    "tuk": "TUK-2121-067 - PT Dharma Masagi Indonesia",
+    "lsp": "LSP Media Informatika (BNSP-LSP-2121-ID)",
+    "status": "active",
+    "issuedByUid": "seed-tuk-2121-067"
+  }
+]

@@ -1,0 +1,507 @@
+[
+  {
+    "id": "bi-analyst",
+    "regCode": "BI",
+    "title": "Business Intelligence Analyst",
+    "scheme": "bnsp",
+    "schemeLabel": "Sertifikasi BNSP (SKKNI)",
+    "schemeCode": "SKKNI TIK - Skema Okupasi Business Intelligence Analyst",
+    "cat": "data",
+    "catLabel": "Data & BI",
+    "price": 575000,
+    "feeUji": 400000,
+    "feeLatih": 175000,
+    "jp": 16,
+    "unitGroup": "J.620100",
+    "audience": "Analis data, staf pelaporan, dan praktisi operasional yang menyusun laporan manajemen dari basis data transaksi.",
+    "outcome": "Peserta mampu merancang model data pelaporan, membangun dashboard indikator kinerja, dan menyampaikan rekomendasi analitis kepada pengambil keputusan.",
+    "delivery": "Teori online (2 sesi x 4 JP) + praktik uji kompetensi tatap muka di laboratorium TUK Bekasi (8 JP).",
+    "req": [
+      "Pemahaman dasar SQL dan spreadsheet",
+      "Laptop dengan koneksi internet stabil untuk sesi teori",
+      "Portofolio atau studi kasus analisis (opsional, nilai tambah pada asesmen)"
+    ],
+    "units": [
+      {
+        "code": "J.620100.005.01",
+        "title": "Mengelola arsitektur data organisasi",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620100.016.01",
+        "title": "Merancang model dimensional untuk pelaporan",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620100.023.02",
+        "title": "Membangun dashboard indikator kinerja",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620100.009.02",
+        "title": "Melakukan validasi dan rekonsiliasi data",
+        "type": "Pendukung"
+      },
+      {
+        "code": "J.620100.028.01",
+        "title": "Menyusun rekomendasi berbasis analisis data",
+        "type": "Pendukung"
+      }
+    ],
+    "curriculum": [
+      {
+        "day": "Sesi 1 - Fondasi & Pemodelan Data",
+        "items": [
+          "Siklus hidup BI dan peran analis dalam organisasi",
+          "Normalisasi, star schema, dan granularitas fakta",
+          "Latihan: merancang skema bintang dari data transaksi"
+        ]
+      },
+      {
+        "day": "Sesi 2 - Visualisasi & KPI",
+        "items": [
+          "Pemilihan tipe grafik dan prinsip aksesibilitas",
+          "Penyusunan dashboard eksekutif dengan KPI berlapis",
+          "Validasi angka dan rekonsiliasi antar sumber"
+        ]
+      },
+      {
+        "day": "Sesi 3 - Uji Kompetensi",
+        "items": [
+          "Praktik mandiri terarah pada studi kasus",
+          "Presentasi temuan dan rekomendasi",
+          "Asesmen oleh asesor bersertifikat BNSP"
+        ]
+      }
+    ],
+    "batches": [
+      {
+        "label": "14-15 Nov 2026",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 6
+      },
+      {
+        "label": "12-13 Des 2026",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 11
+      }
+    ],
+    "active": true
+  },
+  {
+    "id": "data-science",
+    "regCode": "DS",
+    "title": "Data Science Specialist",
+    "scheme": "bnsp",
+    "schemeLabel": "Sertifikasi BNSP (SKKNI)",
+    "schemeCode": "SKKNI TIK - Skema Okupasi Data Science Specialist",
+    "cat": "data",
+    "catLabel": "Data & BI",
+    "price": 650000,
+    "feeUji": 450000,
+    "feeLatih": 200000,
+    "jp": 16,
+    "unitGroup": "J.620200",
+    "audience": "Analis data dan lulusan bidang kuantitatif yang menangani pemodelan prediktif serta penyiapan data untuk produksi.",
+    "outcome": "Peserta mampu menyiapkan dataset, membangun model prediktif dasar, mengevaluasi kinerjanya, dan mengomunikasikan batas interpretasi model.",
+    "delivery": "Teori online (2 sesi x 4 JP) + praktik uji kompetensi tatap muka di laboratorium TUK Bekasi (8 JP).",
+    "req": [
+      "Python dasar (pandas atau NumPy)",
+      "Statistik deskriptif dan inferensia dasar",
+      "Laptop dengan Python 3.10+ dan Jupyter"
+    ],
+    "units": [
+      {
+        "code": "J.620200.004.01",
+        "title": "Menyiapkan dan membersihkan dataset analisis",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620200.011.02",
+        "title": "Menerapkan teknik statistika pada data operasional",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620200.019.01",
+        "title": "Membangun model prediktif dan mengevaluasi kinerjanya",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620200.025.02",
+        "title": "Mendokumentasikan pipeline analisis data",
+        "type": "Pendukung"
+      }
+    ],
+    "curriculum": [
+      {
+        "day": "Sesi 1 - Persiapan Data",
+        "items": [
+          "Profiling, pembersihan, dan penanganan nilai hilang",
+          "Rekayasa fitur dan normalisasi",
+          "Latihan: pipeline data penjualan end-to-end"
+        ]
+      },
+      {
+        "day": "Sesi 2 - Pemodelan & Evaluasi",
+        "items": [
+          "Regresi dan klasifikasi dasar",
+          "Metrik evaluasi dan validasi silang",
+          "Interpretasi hasil dan batas kesimpulan"
+        ]
+      },
+      {
+        "day": "Sesi 3 - Uji Kompetensi",
+        "items": [
+          "Studi kasus prediksi dengan data terbuka",
+          "Penyusunan laporan teknis",
+          "Asesmen portofolio oleh asesor BNSP"
+        ]
+      }
+    ],
+    "batches": [
+      {
+        "label": "5-6 Des 2026",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 9
+      },
+      {
+        "label": "16-17 Jan 2027",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 12
+      }
+    ],
+    "active": true
+  },
+  {
+    "id": "junior-web",
+    "regCode": "JW",
+    "title": "Junior Web Programmer",
+    "scheme": "bnsp",
+    "schemeLabel": "Sertifikasi BNSP (SKKNI)",
+    "schemeCode": "SKKNI TIK - Skema Okupasi Junior Web Programmer",
+    "cat": "rpl",
+    "catLabel": "Rekayasa Perangkat Lunak",
+    "price": 550000,
+    "feeUji": 400000,
+    "feeLatih": 150000,
+    "jp": 16,
+    "unitGroup": "J.620300",
+    "audience": "Programmer pemula, mahasiswa tingkat akhir, dan staf IT yang membangun antarmuka web sederhana sampai menengah.",
+    "outcome": "Peserta mampu membangun halaman web responsif, menghubungkannya ke basis data, dan menulis kode yang dapat diuji serta didokumentasikan.",
+    "delivery": "Teori online (2 sesi x 4 JP) + praktik uji kompetensi tatap muka di laboratorium TUK Bekasi (8 JP).",
+    "req": [
+      "Logika pemrograman dasar dan struktur HTML",
+      "Laptop dengan editor kode dan Node.js LTS",
+      "Pemahaman dasar Git (opsional)"
+    ],
+    "units": [
+      {
+        "code": "J.620300.001.02",
+        "title": "Menerapkan struktur data dan algoritma dasar",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620300.007.01",
+        "title": "Menulis kode antarmuka web sesuai standar",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620300.014.02",
+        "title": "Mengintegrasikan aplikasi dengan basis data",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620300.021.01",
+        "title": "Melakukan pengujian dan debugging aplikasi",
+        "type": "Pendukung"
+      },
+      {
+        "code": "J.620300.030.01",
+        "title": "Mendokumentasikan kode dan antarmuka program",
+        "type": "Pendukung"
+      }
+    ],
+    "curriculum": [
+      {
+        "day": "Sesi 1 - Antarmuka & Struktur",
+        "items": [
+          "Semantik HTML dan tata letak CSS modern",
+          "Responsif dari 360px hingga desktop",
+          "Latihan: halaman katalog dengan filter"
+        ]
+      },
+      {
+        "day": "Sesi 2 - Data & Interaksi",
+        "items": [
+          "Manipulasi DOM dan penanganan event",
+          "Permintaan HTTP dan penanganan galat",
+          "Latihan: form dengan validasi klien"
+        ]
+      },
+      {
+        "day": "Sesi 3 - Uji Kompetensi",
+        "items": [
+          "Praktik membangun fitur sesuai spesifikasi",
+          "Pengujian manual dan perbaikan",
+          "Asesmen oleh asesor BNSP"
+        ]
+      }
+    ],
+    "batches": [
+      {
+        "label": "21-22 Nov 2026",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 4
+      },
+      {
+        "label": "9-10 Jan 2027",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 14
+      }
+    ],
+    "active": true
+  },
+  {
+    "id": "digital-marketing",
+    "regCode": "DM",
+    "title": "Digital Marketing Specialist",
+    "scheme": "bnsp",
+    "schemeLabel": "Sertifikasi BNSP (SKKNI)",
+    "schemeCode": "SKKNI Pemasaran - Skema Okupasi Digital Marketing Specialist",
+    "cat": "bisnis",
+    "catLabel": "Manajemen & Bisnis",
+    "price": 500000,
+    "feeUji": 350000,
+    "feeLatih": 150000,
+    "jp": 12,
+    "unitGroup": "J.620400",
+    "audience": "Pengelola kanal digital, staf pemasaran, dan pemilik usaha yang menjalankan kampanye berbayar maupun organik.",
+    "outcome": "Peserta mampu menyusun rencana pemasaran digital, mengelola konten kanal, dan mengevaluasi kinerja kampanye dengan metrik konversi.",
+    "delivery": "Teori online (2 sesi x 3 JP) + praktik uji kompetensi tatap muka di laboratorium TUK Bekasi (6 JP).",
+    "req": [
+      "Pengalaman mengelola akun media sosial atau iklan",
+      "Akses akun iklan untuk latihan (opsional)",
+      "Laptop dengan koneksi stabil"
+    ],
+    "units": [
+      {
+        "code": "J.620400.002.01",
+        "title": "Menyusun rencana pemasaran digital",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620400.013.02",
+        "title": "Mengelola konten pada kanal digital",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620400.018.01",
+        "title": "Mengoptimasi kampanye berbayar",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620400.026.02",
+        "title": "Menganalisis kinerja kanal dan konversi",
+        "type": "Pendukung"
+      }
+    ],
+    "curriculum": [
+      {
+        "day": "Sesi 1 - Strategi & Konten",
+        "items": [
+          "Riset audiens dan pemetaan funnel",
+          "Kalender konten dan tata kelola merek",
+          "Latihan: rencana kampanye 30 hari"
+        ]
+      },
+      {
+        "day": "Sesi 2 - Kinerja & Anggaran",
+        "items": [
+          "Struktur kampanye berbayar dan alokasi anggaran",
+          "Metrik konversi dan atribusi",
+          "Latihan: membaca dashboard kinerja"
+        ]
+      },
+      {
+        "day": "Sesi 3 - Uji Kompetensi",
+        "items": [
+          "Presentasi rencana kampanye",
+          "Pertahanan keputusan anggaran",
+          "Asesmen oleh asesor BNSP"
+        ]
+      }
+    ],
+    "batches": [
+      {
+        "label": "28-29 Nov 2026",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 7
+      },
+      {
+        "label": "23-24 Jan 2027",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 15
+      }
+    ],
+    "active": true
+  },
+  {
+    "id": "admin-kantor",
+    "regCode": "AD",
+    "title": "Staff Administrasi Kantor",
+    "scheme": "bnsp",
+    "schemeLabel": "Sertifikasi BNSP (SKKNI)",
+    "schemeCode": "SKKNI Administrasi Profesional - Skema Okupasi Staff Administrasi",
+    "cat": "bisnis",
+    "catLabel": "Manajemen & Bisnis",
+    "price": 450000,
+    "feeUji": 325000,
+    "feeLatih": 125000,
+    "jp": 12,
+    "unitGroup": "J.620500",
+    "audience": "Staf administrasi, sekretariat, dan tenaga kearsipan yang menangani dokumen, korespondensi, dan penjadwalan.",
+    "outcome": "Peserta mampu mengelola dokumen dan arsip, menyusun korespondensi resmi, serta mengoperasikan penjadwalan dan pelaporan administratif.",
+    "delivery": "Teori online (2 sesi x 3 JP) + praktik uji kompetensi tatap muka di laboratorium TUK Bekasi (6 JP).",
+    "req": [
+      "Kemampuan menggunakan pengolah kata dan spreadsheet",
+      "Laptop dengan aplikasi perkantoran terpasang",
+      "Ketelitian dalam pengarsipan dokumen"
+    ],
+    "units": [
+      {
+        "code": "J.620500.003.02",
+        "title": "Mengelola dokumen dan arsip organisasi",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620500.010.01",
+        "title": "Menyusun korespondensi resmi",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620500.017.02",
+        "title": "Mengoperasikan penjadwalan dan rapat",
+        "type": "Inti"
+      },
+      {
+        "code": "J.620500.024.01",
+        "title": "Menyusun laporan administratif berkala",
+        "type": "Pendukung"
+      }
+    ],
+    "curriculum": [
+      {
+        "day": "Sesi 1 - Dokumen & Arsip",
+        "items": [
+          "Klasifikasi dan retensi arsip",
+          "Penomoran dan penelusuran dokumen",
+          "Latihan: sistem arsip digital sederhana"
+        ]
+      },
+      {
+        "day": "Sesi 2 - Korespondensi & Pelaporan",
+        "items": [
+          "Format surat resmi dan nota dinas",
+          "Pengelolaan jadwal dan undangan rapat",
+          "Latihan: laporan kegiatan bulanan"
+        ]
+      },
+      {
+        "day": "Sesi 3 - Uji Kompetensi",
+        "items": [
+          "Simulasi tugas administratif",
+          "Verifikasi kelengkapan dokumen",
+          "Asesmen oleh asesor BNSP"
+        ]
+      }
+    ],
+    "batches": [
+      {
+        "label": "19-20 Nov 2026",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 17
+      },
+      {
+        "label": "10-11 Des 2026",
+        "mode": "Teori online + uji tatap muka",
+        "place": "Lab TUK Bantargebang",
+        "seats": 22
+      }
+    ],
+    "active": true
+  },
+  {
+    "id": "python-specialist",
+    "regCode": "PY",
+    "title": "Certified Python Programming Specialist",
+    "scheme": "mandiri",
+    "schemeLabel": "Pelatihan Mandiri / Workshop",
+    "schemeCode": "Pelatihan teknis, sertifikat penyelesaian PT Dharma Masagi Indonesia",
+    "cat": "rpl",
+    "catLabel": "Rekayasa Perangkat Lunak",
+    "price": 350000,
+    "feeUji": 0,
+    "feeLatih": 350000,
+    "jp": 12,
+    "unitGroup": "",
+    "audience": "Pemula hingga praktisi yang ingin menguasai Python untuk otomasi pekerjaan dan pengolahan data dasar.",
+    "outcome": "Peserta mampu menulis program Python modular, mengolah berkas dan data tabular, serta menyusun skrip otomasi dengan penanganan galat yang benar.",
+    "delivery": "Workshop online live (3 sesi x 4 JP) dengan pendampingan tugas. Tanpa uji kompetensi BNSP.",
+    "req": [
+      "Tidak ada prasyarat formal",
+      "Laptop dengan Python 3.10+ terpasang",
+      "Nyaman membaca dokumentasi berbahasa Inggris"
+    ],
+    "units": [],
+    "curriculum": [
+      {
+        "day": "Sesi 1 - Bahasa & Struktur",
+        "items": [
+          "Tipe data, kontrol alur, dan fungsi",
+          "Modularisasi paket dan manajemen dependensi",
+          "Latihan: pustaka utilitas dengan pengujian dasar"
+        ]
+      },
+      {
+        "day": "Sesi 2 - Data & Berkas",
+        "items": [
+          "Membaca dan menulis CSV serta JSON",
+          "Pengolahan tabular dengan pandas",
+          "Latihan: laporan rekap otomatis"
+        ]
+      },
+      {
+        "day": "Sesi 3 - Otomasi & Kualitas",
+        "items": [
+          "Penanganan galat dan logging",
+          "Pengujian unit dengan pytest",
+          "Latihan: skrip otomasi berkas terjadwal"
+        ]
+      }
+    ],
+    "batches": [
+      {
+        "label": "10-11 Nov 2026",
+        "mode": "Workshop online live",
+        "place": "Zoom",
+        "seats": 18
+      },
+      {
+        "label": "8-9 Des 2026",
+        "mode": "Workshop online live",
+        "place": "Zoom",
+        "seats": 24
+      }
+    ],
+    "active": true
+  }
+]

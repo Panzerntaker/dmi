@@ -1,0 +1,72 @@
+<?php
+
+use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CertificateController;
+use App\Http\Controllers\Api\InquiryController;
+use App\Http\Controllers\Api\ProgramController;
+use App\Http\Controllers\Api\RegistrationController;
+use App\Http\Middleware\EnsureAdmin;
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| API publik + peserta (prefix /api, lihat bootstrap/app.php)
+|--------------------------------------------------------------------------
+*/
+
+Route::prefix('auth')->group(function (): void {
+    Route::post('register', [AuthController::class, 'register'])->middleware('throttle:auth');
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:auth');
+    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:auth');
+
+    Route::middleware('auth:sanctum')->group(function (): void {
+        Route::get('me', [AuthController::class, 'me']);
+        Route::post('logout', [AuthController::class, 'logout']);
+        Route::post('resend-verification', [AuthController::class, 'resendVerification'])->middleware('throttle:auth');
+    });
+});
+
+// Program: baca publik, tulis khusus admin.
+Route::get('programs', [ProgramController::class, 'index']);
+Route::middleware(['auth:sanctum', EnsureAdmin::class])->group(function (): void {
+    Route::post('programs', [ProgramController::class, 'store'])->middleware('throttle:api');
+    Route::put('programs/{id}', [ProgramController::class, 'update'])->middleware('throttle:api');
+    Route::delete('programs/{id}', [ProgramController::class, 'destroy'])->middleware('throttle:api');
+});
+
+// Pendaftaran
+Route::post('registrations', [RegistrationController::class, 'store'])->middleware('throttle:public-forms');
+Route::middleware('auth:sanctum')->group(function (): void {
+    Route::get('registrations/me', [RegistrationController::class, 'mine']);
+    Route::patch('registrations/{regCode}/cancel', [RegistrationController::class, 'cancel'])->middleware('throttle:api');
+});
+
+// Sertifikat: verifikasi publik + manajemen admin.
+Route::get('certificates/{certId}', [CertificateController::class, 'show'])->where('certId', '[A-Za-z0-9\-]+');
+
+// Pesan kontak admisi
+Route::post('inquiries', [InquiryController::class, 'store'])->middleware('throttle:public-forms');
+
+/*
+|--------------------------------------------------------------------------
+| API admin (auth:sanctum + allowlist admins)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth:sanctum', EnsureAdmin::class])->group(function (): void {
+    Route::get('registrations', [RegistrationController::class, 'index']);
+    Route::patch('registrations/{regCode}', [RegistrationController::class, 'updateByAdmin'])->middleware('throttle:api');
+
+    Route::get('certificates', [CertificateController::class, 'index']);
+    Route::post('certificates', [CertificateController::class, 'store'])->middleware('throttle:api');
+    Route::patch('certificates/{certId}', [CertificateController::class, 'update'])
+        ->where('certId', '[A-Za-z0-9\-]+')
+        ->middleware('throttle:api');
+
+    Route::get('inquiries', [InquiryController::class, 'index']);
+    Route::patch('inquiries/{id}', [InquiryController::class, 'update'])->middleware('throttle:api');
+
+    Route::get('admins', [AdminController::class, 'index']);
+    Route::post('admins', [AdminController::class, 'store'])->middleware('throttle:api');
+    Route::delete('admins/{uid}', [AdminController::class, 'destroy'])->middleware('throttle:api');
+});
