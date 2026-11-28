@@ -41,6 +41,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
 
     Route::get('/pendaftaran', [AdminController::class, 'registrations'])->name('registrations');
+    Route::get('/pendaftaran/ekspor', [AdminController::class, 'exportRegistrations'])
+        ->name('registrations.export');
     Route::patch('/pendaftaran/{regCode}', [AdminController::class, 'updateRegistration'])
         ->where('regCode', '[A-Za-z0-9\-]+')
         ->name('registrations.update');
@@ -55,7 +57,11 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group
     Route::patch('/pesan/{id}', [AdminController::class, 'updateInquiry'])->name('inquiries.update');
 
     Route::get('/program', [AdminController::class, 'programs'])->name('programs');
+    Route::post('/program', [AdminController::class, 'storeProgram'])->name('programs.store');
     Route::patch('/program/{id}', [AdminController::class, 'updateProgram'])
         ->where('id', '[a-z0-9\-]+')
         ->name('programs.update');
+    Route::patch('/program/{id}/toggle', [AdminController::class, 'toggleProgram'])
+        ->where('id', '[a-z0-9\-]+')
+        ->name('programs.toggle');
 });

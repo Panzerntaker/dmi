@@ -89,11 +89,43 @@ class SiteController extends Controller
                 ->first();
         }
 
+        // Contoh ID yang bisa diklik: ambil dari registry nyata agar tautan tidak
+        // pernah menunjuk sertifikat yang tidak ada.
+        $samples = Certificate::query()
+            ->where('status', Certificate::STATUS_ACTIVE)
+            ->orderByDesc('issued')
+            ->limit(3)
+            ->pluck('cert_id')
+            ->all();
+
         return view('site.verifikasi', [
             'raw' => $raw,
             'searched' => $searched,
             'certificate' => $certificate,
+            // Cap integritas SHA-256 (sama dengan certDigest pada desain OG).
+            'digest' => $certificate !== null ? $this->digest($certificate) : null,
+            'samples' => $samples,
         ]);
+    }
+
+    /**
+     * Cap integritas: SHA-256 atas ID|holder|scheme|unitGroup|issued|regBnsp.
+     * Identik dengan certDigest() di src/utils/crypto.ts.
+     */
+    private function digest(Certificate $certificate): string
+    {
+        $payload = implode('|', [
+            strtoupper($certificate->cert_id),
+            $certificate->holder,
+            $certificate->scheme,
+            $certificate->unit_group,
+            $certificate->issued?->format('Y-m-d') ?? '',
+            $certificate->reg_bnsp,
+        ]);
+
+        $hex = hash('sha256', $payload);
+
+        return trim(chunk_split(strtoupper($hex), 8, ' '));
     }
 
     public function kontak(): View
@@ -118,12 +150,15 @@ class SiteController extends Controller
 
     /**
      * @param  Collection<int, Program>  $programs
-     * @return array{schemes:int, jp:int, partners:int, personnel:int}
+     * @return array{schemes:int, bnsp:int, mandiri:int, jp:int, partners:int, personnel:int}
      */
     private function stats(Collection $programs): array
     {
         return [
             'schemes' => $programs->count(),
+            // Dua metrik ini mengisi strip hero (identik dengan HeroSection di desain OG).
+            'bnsp' => $programs->where('scheme', 'bnsp')->count(),
+            'mandiri' => $programs->where('scheme', 'mandiri')->count(),
             'jp' => (int) $programs->sum('jp'),
             'partners' => count(config('dmi.partners', [])),
             'personnel' => count(config('dmi.personnel', [])),

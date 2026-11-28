@@ -12,6 +12,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -47,6 +48,69 @@ class AdminController extends Controller
         $status = trim((string) $request->query('status', ''));
         $q = trim((string) $request->query('q', ''));
 
+        return view('admin.registrations', [
+            'registrations' => $this->filteredRegistrations($status, $q)
+                ->paginate(20)
+                ->withQueryString(),
+            'status' => $status,
+            'q' => $q,
+            'statuses' => Registration::STATUSES,
+        ]);
+    }
+
+    /**
+     * Ekspor CSV pendaftaran sesuai filter aktif (GET /admin/pendaftaran/ekspor).
+     */
+    public function exportRegistrations(Request $request): StreamedResponse
+    {
+        $status = trim((string) $request->query('status', ''));
+        $q = trim((string) $request->query('q', ''));
+
+        $rows = $this->filteredRegistrations($status, $q)->orderByDesc('created_at')->cursor();
+
+        $filename = 'pendaftaran-'.now()->format('Ymd-His').'.csv';
+
+        return response()->streamDownload(function () use ($rows): void {
+            $out = fopen('php://output', 'w');
+            // BOM agar Excel membaca UTF-8 (huruf beraksen & tanda rupiah) dengan benar.
+            fwrite($out, "\xEF\xBB\xBF");
+
+            fputcsv($out, [
+                'Kode Registrasi', 'Tanggal Daftar', 'Nama Peserta', 'Email', 'WhatsApp',
+                'Afiliasi', 'Program', 'Skema', 'Batch', 'Lokasi', 'Biaya (IDR)',
+                'Status', 'Catatan Admin', 'User UID',
+            ]);
+
+            foreach ($rows as $registration) {
+                fputcsv($out, [
+                    $registration->reg_code,
+                    $registration->created_at?->format('Y-m-d H:i'),
+                    $registration->full_name,
+                    $registration->email,
+                    $registration->phone,
+                    $registration->affiliation,
+                    $registration->program_title,
+                    strtoupper((string) $registration->scheme),
+                    $registration->batch_label,
+                    $registration->batch_place,
+                    (int) $registration->total_price,
+                    $registration->status,
+                    $registration->admin_note,
+                    $registration->user_uid,
+                ]);
+            }
+
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Builder<Registration>
+     */
+    private function filteredRegistrations(string $status, string $q): \Illuminate\Database\Eloquent\Builder
+    {
         $query = Registration::query();
 
         if (in_array($status, Registration::STATUSES, true)) {
@@ -63,12 +127,7 @@ class AdminController extends Controller
             });
         }
 
-        return view('admin.registrations', [
-            'registrations' => $query->orderByDesc('created_at')->paginate(20)->withQueryString(),
-            'status' => $status,
-            'q' => $q,
-            'statuses' => Registration::STATUSES,
-        ]);
+        return $query;
     }
 
     public function updateRegistration(Request $request, string $regCode): RedirectResponse
@@ -211,8 +270,102 @@ class AdminController extends Controller
         ]);
     }
 
+    /**
+     * Tambah program baru dari panel admin (form Blade).
+     */
+    public function storeProgram(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'id' => ['required', 'string', 'max:64', 'regex:/^[a-z0-9][a-z0-9-]*$/', Rule::unique('programs', 'id')],
+            'reg_code' => ['required', 'string', 'max:6'],
+            'title' => ['required', 'string', 'max:140'],
+            'scheme' => ['required', Rule::in(['bnsp', 'mandiri'])],
+            'cat' => ['required', Rule::in(['data', 'rpl', 'bisnis'])],
+            'price' => ['required', 'integer', 'min:0', 'max:100000000'],
+            'fee_uji' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'fee_latih' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+            'jp' => ['required', 'integer', 'min:1', 'max:1000'],
+            'unit_group' => ['nullable', 'string', 'max:40'],
+            'audience' => ['required', 'string', 'max:2000'],
+            'outcome' => ['required', 'string', 'max:2000'],
+            'delivery' => ['required', 'string', 'max:400'],
+            'active' => ['nullable', 'boolean'],
+        ]);
+
+        $schemeLabel = $data['scheme'] === 'bnsp' ? 'Sertifikasi BNSP (SKKNI)' : 'Pelatihan Mandiri';
+        $catLabel = ['data' => 'Data & BI', 'rpl' => 'Rekayasa Perangkat Lunak', 'bisnis' => 'Bisnis & Manajemen'][$data['cat']];
+
+        Program::create([
+            'id' => $data['id'],
+            'reg_code' => strtoupper($data['reg_code']),
+            'title' => $data['title'],
+            'scheme' => $data['scheme'],
+            'scheme_label' => $schemeLabel,
+            'scheme_code' => 'SKKNI TIK - Skema '.$data['title'],
+            'cat' => $data['cat'],
+            'cat_label' => $catLabel,
+            'price' => (int) $data['price'],
+            'fee_uji' => (int) ($data['fee_uji'] ?? 0),
+            'fee_latih' => (int) ($data['fee_latih'] ?? 0),
+            'jp' => (int) $data['jp'],
+            'unit_group' => (string) ($data['unit_group'] ?? ''),
+            'audience' => $data['audience'],
+            'outcome' => $data['outcome'],
+            'delivery' => $data['delivery'],
+            'requirements_json' => [],
+            'units_json' => [],
+            'curriculum_json' => [],
+            'active' => (bool) ($data['active'] ?? false),
+        ]);
+
+        return redirect()
+            ->route('admin.programs')
+            ->with('status', 'Program "'.$data['title'].'" ditambahkan.');
+    }
+
     public function updateProgram(Request $request, string $id): RedirectResponse
     {
+        $program = Program::query()->findOrFail($id);
+
+        // Payload lengkap (form edit) vs payload cepat (harga & status saja).
+        if ($request->boolean('full')) {
+            $data = $request->validate([
+                'title' => ['required', 'string', 'max:140'],
+                'reg_code' => ['required', 'string', 'max:6'],
+                'scheme' => ['required', Rule::in(['bnsp', 'mandiri'])],
+                'cat' => ['required', Rule::in(['data', 'rpl', 'bisnis'])],
+                'price' => ['required', 'integer', 'min:0', 'max:100000000'],
+                'fee_uji' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+                'fee_latih' => ['nullable', 'integer', 'min:0', 'max:100000000'],
+                'jp' => ['required', 'integer', 'min:1', 'max:1000'],
+                'unit_group' => ['nullable', 'string', 'max:40'],
+                'audience' => ['required', 'string', 'max:2000'],
+                'outcome' => ['required', 'string', 'max:2000'],
+                'delivery' => ['required', 'string', 'max:400'],
+                'active' => ['nullable', 'boolean'],
+            ]);
+
+            $program->fill([
+                'title' => $data['title'],
+                'reg_code' => strtoupper($data['reg_code']),
+                'scheme' => $data['scheme'],
+                'scheme_label' => $data['scheme'] === 'bnsp' ? 'Sertifikasi BNSP (SKKNI)' : 'Pelatihan Mandiri',
+                'cat' => $data['cat'],
+                'cat_label' => ['data' => 'Data & BI', 'rpl' => 'Rekayasa Perangkat Lunak', 'bisnis' => 'Bisnis & Manajemen'][$data['cat']],
+                'price' => (int) $data['price'],
+                'fee_uji' => (int) ($data['fee_uji'] ?? 0),
+                'fee_latih' => (int) ($data['fee_latih'] ?? 0),
+                'jp' => (int) $data['jp'],
+                'unit_group' => (string) ($data['unit_group'] ?? ''),
+                'audience' => $data['audience'],
+                'outcome' => $data['outcome'],
+                'delivery' => $data['delivery'],
+                'active' => (bool) ($data['active'] ?? false),
+            ])->save();
+
+            return back()->with('status', 'Program '.$program->title.' diperbarui.');
+        }
+
         $data = $request->validate([
             'price' => ['required', 'integer', 'min:0', 'max:100000000'],
             'fee_uji' => ['required', 'integer', 'min:0', 'max:100000000'],
@@ -220,7 +373,6 @@ class AdminController extends Controller
             'active' => ['nullable', 'boolean'],
         ]);
 
-        $program = Program::query()->findOrFail($id);
         $program->fill([
             'price' => (int) $data['price'],
             'fee_uji' => (int) $data['fee_uji'],
@@ -229,5 +381,20 @@ class AdminController extends Controller
         ])->save();
 
         return back()->with('status', 'Program '.$program->title.' diperbarui.');
+    }
+
+    /**
+     * Toggle status tayang program tanpa membuka form penuh.
+     */
+    public function toggleProgram(string $id): RedirectResponse
+    {
+        $program = Program::query()->findOrFail($id);
+        $program->active = ! $program->active;
+        $program->save();
+
+        return back()->with(
+            'status',
+            'Program '.$program->title.' '.($program->active ? 'diaktifkan' : 'dinonaktifkan').'.'
+        );
     }
 }

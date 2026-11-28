@@ -1,19 +1,82 @@
 @extends('layouts.site')
 
-@php($dmi = config('dmi'))
-
 @section('content')
 
-<section class="hero">
+<section class="hero" id="tentang">
     <div class="wrap hero__inner">
-        <span class="hero__eyebrow">● {{ $dmi['tagline'] }}</span>
-        <h1>{{ $dmi['headline'] }}</h1>
-        <p class="hero__lead">{{ $dmi['intro'] }}</p>
-        <div class="hero__actions">
-            <a class="btn btn--accent" href="{{ route('katalog') }}">Jelajahi Skema &amp; Daftar</a>
-            <a class="btn btn--ghost" href="{{ route('verifikasi') }}">Verifikasi Sertifikat</a>
+        {{-- Kolom kiri: pesan utama + strip 4 metrik --}}
+        <div class="hero__left">
+            <span class="hero__eyebrow">{{ $dmi['tuk'] }} &middot; LSP Media Informatika &middot; {{ $dmi['tagline'] }}</span>
+            <h1>{{ $dmi['headline'] }}</h1>
+            <p class="hero__lead">{{ $dmi['intro'] }}</p>
+            <div class="hero__actions">
+                <a class="btn btn--accent" href="{{ route('katalog') }}">
+                    <span>Jelajahi Skema &amp; Daftar</span>
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                </a>
+                <a class="btn btn--ghost" href="{{ route('verifikasi') }}">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.4-3 8-7 9-4-1-7-4.6-7-9V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg>
+                    <span>Verifikasi Sertifikat</span>
+                </a>
+            </div>
+
+            <dl class="stat-strip">
+                <div>
+                    <dt>Skema BNSP</dt>
+                    <dd><b>{{ $stats['bnsp'] }}</b><small>SKKNI</small></dd>
+                </div>
+                <div>
+                    <dt>Pelatihan Mandiri</dt>
+                    <dd><b>{{ $stats['mandiri'] }}</b><small>program</small></dd>
+                </div>
+                <div>
+                    <dt>Mitra Institusi</dt>
+                    <dd><b>{{ $stats['partners'] }}</b><small>institusi</small></dd>
+                </div>
+                <div>
+                    <dt>Personel Tersertifikasi</dt>
+                    <dd><b>{{ $stats['personnel'] }}</b><small>asesor</small></dd>
+                </div>
+            </dl>
         </div>
-        <p class="mono">Kantor administrasi Jatiasih · laboratorium uji Bantargebang · Kota Bekasi</p>
+
+        {{-- Kolom kanan: kartu identitas & legalitas lembaga --}}
+        <aside class="identity-card" aria-label="Identitas dan legalitas lembaga">
+            <div class="identity-card__head">
+                <h2>Identitas Lembaga</h2>
+                <span class="badge-bnsp">
+                    <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4.4-3 8-7 9-4-1-7-4.6-7-9V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg>
+                    Terdaftar BNSP
+                </span>
+            </div>
+            <dl class="identity-card__rows">
+                @foreach ($dmi['identity'] as $row)
+                    <div>
+                        <dt>{{ $row['label'] }}</dt>
+                        <dd class="{{ str_contains(strtolower($row['label']), 'kode') ? 'is-mono' : '' }}">{{ $row['value'] }}</dd>
+                    </div>
+                @endforeach
+                <div>
+                    <dt>Kemitraan</dt>
+                    <dd>{{ $dmi['partnership'] }}</dd>
+                </div>
+                <div>
+                    <dt>Tahun Berdiri</dt>
+                    <dd>{{ $dmi['founded'] }}</dd>
+                </div>
+                <div>
+                    <dt>Pimpinan</dt>
+                    <dd>{{ $dmi['leader'] }}</dd>
+                </div>
+            </dl>
+            <div class="identity-card__foot">
+                <p>Kantor administrasi Jatiasih, laboratorium uji Bantargebang, Kota Bekasi.</p>
+                <div class="identity-card__links">
+                    <a href="{{ route('kontak') }}">Hubungi admisi</a>
+                    <a href="#mitra">Lihat {{ $stats['partners'] }} institusi mitra</a>
+                </div>
+            </div>
+        </aside>
     </div>
 </section>
 
@@ -171,12 +234,55 @@
 
         <div class="grid-3">
             @foreach ($dmi['partners'] as $i => $partner)
+                @php
+                    // Monogram fallback bila logo eksternal gagal dimuat.
+                    // Singkatan eksplisit dipakai lebih dulu (akurat & stabil),
+                    // derivasi huruf awal hanya cadangan untuk institusi baru.
+                    $shortCodes = [
+                        'SMK Negeri 7 Kota Bekasi' => 'SMKN7',
+                        'SMK Persada Husada Indonesia' => 'PHI',
+                        'SMK Nurul Huda' => 'NH',
+                        'SMK Negeri 1 Kota Bekasi' => 'SMKN1',
+                        'SMK Negeri 14 Kota Bekasi' => 'SMKN14',
+                        'SMK Industri Kreatif Kota Bekasi' => 'IK',
+                        'SMK Negeri 46 Jakarta' => 'SMKN46',
+                        'SMK Negeri 50 Jakarta' => 'SMKN50',
+                        'SMK Putra Perdana Indonesia' => 'PPI',
+                        'SMK YP Fatahillah 2 Cilegon' => 'YPF',
+                        'SMK Jayawisata 2' => 'JW',
+                        'Sekolah Tinggi Ekonomi Bisnis Syariah' => 'STEBIS',
+                        'Politeknik Bhakti Kartini' => 'PBK',
+                        'Badan Gizi Nasional' => 'BGN',
+                    ];
+                    $stopWords = ['smk', 'sma', 'smp', 'sekolah', 'negeri', 'kota', 'kabupaten', 'kecamatan',
+                                  'tinggi', 'institut', 'politeknik', 'universitas', 'nasional', 'indonesia', 'badan'];
+                    $monogram = $shortCodes[$partner['name']] ?? null;
+
+                    if ($monogram === null) {
+                        $words = preg_split('/[\s,\.]+/', (string) $partner['name']) ?: [];
+                        $significant = array_filter($words, function ($w) use ($stopWords) {
+                            if ($w === '' || ctype_digit($w)) {
+                                return false;
+                            }
+
+                            return ! in_array(mb_strtolower($w), $stopWords, true);
+                        });
+                        $initials = array_map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)), array_slice(array_values($significant), 0, 3));
+                        $monogram = implode('', $initials) ?: sprintf('%02d', $i + 1);
+                    }
+                @endphp
                 <div class="partner">
-                    <div class="partner__logo">
+                    <div class="partner__logo" data-monogram="{{ $monogram }}">
                         @if ($partner['logo'])
-                            <img src="{{ $partner['logo'] }}" alt="Logo {{ $partner['name'] }}" loading="lazy">
+                            {{-- onerror: bila logo gagal dimuat, tampilkan monogram singkatan institusi --}}
+                            <img
+                                src="{{ $partner['logo'] }}"
+                                alt="Logo {{ $partner['name'] }}"
+                                loading="lazy"
+                                onerror="var box=this.parentNode;box.textContent=box.getAttribute('data-monogram');"
+                            >
                         @else
-                            <span>{{ sprintf('%02d', $i + 1) }}</span>
+                            <span>{{ $monogram }}</span>
                         @endif
                     </div>
                     <div>
@@ -215,8 +321,23 @@
                         <h4>{{ $person['name'] }}</h4>
                         <p class="person__bio">{{ $person['bio'] }}</p>
                         <div class="person__links">
-                            <a href="mailto:{{ $person['email'] }}">Email</a>
-                            <a href="{{ $person['instagram'] }}" rel="noopener">Instagram</a>
+                            <button
+                                type="button"
+                                class="copy-btn"
+                                data-copy="{{ $person['email'] }}"
+                                aria-label="Salin email {{ $person['name'] }}"
+                            >
+                                <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+                                <span data-copy-label>Email</span>
+                            </button>
+                            <a class="copy-btn" href="mailto:{{ $person['email'] }}">
+                                <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+                                <span>Kirim</span>
+                            </a>
+                            <a class="copy-btn" href="{{ $person['instagram'] }}" target="_blank" rel="noopener noreferrer">
+                                <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/></svg>
+                                <span>Instagram</span>
+                            </a>
                         </div>
                     </div>
                 </article>

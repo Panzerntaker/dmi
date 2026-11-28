@@ -8,17 +8,33 @@
         <span class="mono">pendaftaran</span>
         <h1>Daftar pendaftar program</h1>
     </div>
-    <form class="inline-form" method="GET" action="{{ route('admin.registrations') }}">
-        <input type="search" name="q" value="{{ $q }}" placeholder="Kode, nama, email, program">
-        <select name="status">
-            <option value="">Semua status</option>
-            @foreach ($statuses as $s)
-                <option value="{{ $s }}" @selected($status === $s)>{{ $s }}</option>
-            @endforeach
-        </select>
-        <button class="btn btn--sm" type="submit">Filter</button>
-    </form>
+    <div class="toolbar">
+        <form class="inline-form" method="GET" action="{{ route('admin.registrations') }}">
+            <input type="search" name="q" value="{{ $q }}" placeholder="Kode, nama, email, program" aria-label="Cari pendaftaran">
+            <select name="status" aria-label="Filter status">
+                <option value="">Semua status</option>
+                @foreach ($statuses as $s)
+                    <option value="{{ $s }}" @selected($status === $s)>{{ ucfirst(str_replace('_', ' ', $s)) }}</option>
+                @endforeach
+            </select>
+            <button class="btn btn--sm" type="submit">Filter</button>
+            @if ($q !== '' || $status !== '')
+                <a class="btn btn--ghost btn--sm" href="{{ route('admin.registrations') }}">Reset</a>
+            @endif
+        </form>
+        <a
+            class="btn btn--accent btn--sm"
+            href="{{ route('admin.registrations.export', array_filter(['q' => $q, 'status' => $status])) }}"
+        >
+            <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
+            Ekspor CSV
+        </a>
+    </div>
 </div>
+
+<p class="hint" style="margin:-10px 0 16px">
+    Ekspor mengikuti filter aktif ({{ $registrations->total() }} baris). Berkas CSV memakai pemisah koma dan BOM UTF-8 agar terbuka rapi di Excel.
+</p>
 
 <div class="table-wrap">
     <table class="data">
@@ -44,8 +60,9 @@
                         <span class="sub">{{ $registration->batch_label }} · {{ $registration->batch_place }}</span>
                     </td>
                     <td class="tabular" style="white-space:nowrap">Rp {{ number_format($registration->total_price, 0, ',', '.') }}</td>
-                    <td style="min-width:260px">
-                        <form class="inline-form" method="POST" action="{{ route('admin.registrations.update', ['regCode' => $registration->reg_code]) }}">
+                    <td style="min-width:280px">
+                        <span class="badge badge--{{ $registration->status }}">{{ $registration->status }}</span>
+                        <form class="inline-form" method="POST" action="{{ route('admin.registrations.update', ['regCode' => $registration->reg_code]) }}" style="margin-top:8px">
                             @csrf
                             @method('PATCH')
                             <select name="status" aria-label="Status pendaftaran">
