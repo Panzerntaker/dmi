@@ -4,13 +4,13 @@
 @section('description', \Illuminate\Support\Str::limit($program->outcome, 150))
 
 @section('content')
-<section class="section">
+<section class="section section--plain">
     <div class="wrap">
         <p class="mono" style="margin-bottom:14px">
             <a href="{{ route('katalog') }}">Katalog</a> / {{ $program->cat_label }} / {{ $program->title }}
         </p>
 
-        <div class="grid-2" style="align-items:start;gap:32px">
+        <div class="contact-grid" style="align-items:start;gap:32px">
             <div>
                 <span class="chip {{ $program->scheme === 'bnsp' ? 'chip--accent' : '' }}">{{ $program->scheme_label }}</span>
                 <h1 style="font-size:clamp(26px,3.4vw,38px);margin-top:14px">{{ $program->title }}</h1>

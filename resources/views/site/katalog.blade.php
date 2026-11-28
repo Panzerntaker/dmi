@@ -3,53 +3,93 @@
 @section('title', 'Katalog Skema & Pelatihan · TUK-2121-067')
 
 @section('content')
-<section class="section">
+@php
+    $dmi = config('dmi');
+    $allPrograms = \App\Models\Program::query()->active()->get();
+    $catCounts = [
+        'semua' => $allPrograms->count(),
+        'bnsp' => $allPrograms->where('scheme', 'bnsp')->count(),
+        'data' => $allPrograms->where('cat', 'data')->count(),
+        'rpl' => $allPrograms->where('cat', 'rpl')->count(),
+        'bisnis' => $allPrograms->where('cat', 'bisnis')->count(),
+    ];
+    $filterLabels = [
+        'semua' => 'Semua',
+        'bnsp' => 'Sertifikasi BNSP',
+        'data' => 'Data & BI',
+        'rpl' => 'Rekayasa Perangkat Lunak',
+        'bisnis' => 'Manajemen & Bisnis',
+    ];
+    $activeKey = $cat === '' ? 'semua' : $cat;
+@endphp
+<section class="section section--plain" data-catalog-root>
     <div class="wrap">
-        <div class="section__head">
-            <div>
-                <span class="mono">katalog skema · {{ config('dmi.tuk') }}</span>
-                <h2>Program Sertifikasi &amp; Pelatihan</h2>
-                <p>Skema sertifikasi BNSP berbasis SKKNI dan pelatihan teknis mandiri. Teori daring, uji kompetensi tatap muka di laboratorium TUK Bekasi.</p>
+        <div class="section__head section__head--catalog">
+            <div class="section__head-copy">
+                <span class="mono">02 &middot; Katalog Skema &middot; {{ $dmi['tuk'] }}</span>
+                <h2>Katalog Program Sertifikasi &amp; Pelatihan</h2>
+                <p>Skema sertifikasi BNSP berbasis SKKNI dan pelatihan teknis mandiri. Pelaksanaan teori online dan uji kompetensi tatap muka di laboratorium TUK Bekasi.</p>
             </div>
-            <span class="section__count">Lisensi {{ config('dmi.lsp') }}</span>
-        </div>
 
-        <div class="filters">
-            <a href="{{ route('katalog', array_filter(['q' => $q])) }}" class="{{ $cat === '' || $cat === 'semua' ? 'is-active' : '' }}">Semua</a>
-            @foreach ($categories as $category)
-                <a href="{{ route('katalog', array_filter(['cat' => $category->cat, 'q' => $q])) }}"
-                   class="{{ $cat === $category->cat ? 'is-active' : '' }}">
-                    {{ $category->cat_label }} · {{ $category->total }}
+            <div class="catalog-head-cta">
+                <div class="catalog-head-license">
+                    <small>Lisensi BNSP</small>
+                    <strong>{{ $dmi['lsp'] }}</strong>
+                </div>
+                <span class="v-divider" aria-hidden="true"></span>
+                <a class="btn" href="{{ route('verifikasi') }}">
+                    <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+                    <span>Cek Sertifikat</span>
                 </a>
-            @endforeach
+            </div>
         </div>
 
-        <form class="search-row" method="GET" action="{{ route('katalog') }}" role="search">
-            @if ($cat !== '' && $cat !== 'semua')
-                <input type="hidden" name="cat" value="{{ $cat }}">
-            @endif
-            <input type="search" name="q" value="{{ $q }}" placeholder="Cari judul, kode unit SKKNI, atau kompetensi…" aria-label="Cari program">
-            <button class="btn" type="submit">Cari</button>
-            @if ($q !== '' || ($cat !== '' && $cat !== 'semua'))
-                <a class="btn btn--ghost" href="{{ route('katalog') }}">Reset</a>
-            @endif
-        </form>
+        <div class="catalog-controls">
+            <form class="search-box" method="GET" action="{{ route('katalog') }}" role="search">
+                @if ($cat !== '' && $cat !== 'semua')
+                    <input type="hidden" name="cat" value="{{ $cat }}">
+                @endif
+                <svg class="icon icon--sm search-box__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="search" name="q" value="{{ $q }}" placeholder="Cari program, skema, atau kode unit..." aria-label="Cari program">
+            </form>
 
-        <p class="mono" style="margin-bottom:20px">Menampilkan {{ $programs->count() }} dari {{ $total }} program aktif</p>
+            <div class="filters" role="group" aria-label="Filter kategori program">
+                @foreach ($filterLabels as $key => $label)
+                    <a
+                        href="{{ route('katalog', array_filter(['cat' => $key === 'semua' ? null : $key, 'q' => $q])) }}"
+                        class="{{ $activeKey === $key ? 'is-active' : '' }}"
+                    >
+                        <span>{{ $label }}</span>
+                        <span class="filters__count">{{ $catCounts[$key] }}</span>
+                    </a>
+                @endforeach
+            </div>
+        </div>
+
+        <p class="catalog-status">
+            Menampilkan <strong>{{ $programs->count() }}</strong> dari <span class="tabular">{{ $total }}</span> program
+            @if ($q !== '')
+                untuk &ldquo;{{ $q }}&rdquo;
+            @endif
+        </p>
 
         @if ($programs->isEmpty())
             <div class="empty">
-                <p style="font-weight:600;color:var(--ink)">Tidak ada program yang cocok</p>
-                <p style="margin-top:6px">Ubah kata kunci atau pilih kategori lain. Pencarian mencakup judul, kode unit SKKNI, dan deskripsi kompetensi.</p>
-                <a class="btn btn--ghost btn--sm" href="{{ route('katalog') }}" style="margin-top:14px">Reset filter</a>
+                <h3 style="font-size:16px;margin-bottom:6px">Tidak ada program yang cocok</h3>
+                <p style="font-size:14px;color:var(--ink-soft);max-width:44ch;margin:0 auto 18px">
+                    Ubah kata kunci atau pilih kategori lain. Pencarian mencakup judul, kode unit SKKNI, dan deskripsi kompetensi.
+                </p>
+                <a class="btn btn--ghost" href="{{ route('katalog') }}">Reset filter</a>
             </div>
         @else
             <div class="grid-3">
-                @foreach ($programs as $program)
-                    @include('partials.program-card', ['program' => $program])
+                @foreach ($programs as $i => $program)
+                    @include('partials.program-card', ['program' => $program, 'index' => $i + 1, 'liveDrawer' => true])
                 @endforeach
             </div>
         @endif
     </div>
 </section>
+
+@include('partials.catalog-modals', ['programs' => $programs])
 @endsection

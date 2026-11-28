@@ -131,4 +131,24 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString("'+6281234567890", $body);
         $this->assertStringContainsString("'  @SUM(1+1)", $body);
     }
+
+    public function test_home_matches_og_sections_and_local_assessor_images(): void
+    {
+        $html = $this->get('/')->assertOk()->getContent();
+
+        foreach (['id="tentang"', 'id="layanan"', 'id="katalog"', 'id="verifikasi"', 'id="mitra"', 'id="asesor"', 'id="kontak"', 'class="theme-fab"', 'Lihat Silabus', 'Sertifikasi BNSP', '/images/aistudio/yulianawati_84dee95d.jpeg'] as $needle) {
+            $this->assertStringContainsString($needle, $html);
+        }
+
+        $this->assertStringNotContainsString('/assets/aistudio/', $html);
+        $this->assertFileExists(public_path('images/aistudio/yulianawati_84dee95d.jpeg'));
+    }
+
+    public function test_katalog_supports_bnsp_scheme_filter(): void
+    {
+        $html = $this->get('/katalog?cat=bnsp')->assertOk()->getContent();
+
+        $this->assertStringContainsString('Business Intelligence Analyst', $html);
+        $this->assertStringNotContainsString('Pelatihan Mandiri · Non-BNSP', $html);
+    }
 }

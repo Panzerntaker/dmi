@@ -3,8 +3,8 @@
     $topics = $topics ?? $dmi['inquiry_topics'];
 @endphp
 <div class="panel" id="formulir-admisi">
-    <h3 style="font-size:19px;margin-bottom:6px">Formulir pesan admisi</h3>
-    <p style="font-size:13px;color:var(--ink-soft);margin-bottom:18px">
+    <h3 class="mono" style="margin-bottom:6px">Formulir Pesan Admisi</h3>
+    <p style="font-size:13px;color:var(--ink-soft);margin-bottom:20px">
         Jelaskan kebutuhan Anda. Pesan langsung tersimpan pada panel admisi {{ $dmi['tuk'] }} dan ditindaklanjuti pada hari kerja.
     </p>
 
@@ -15,15 +15,15 @@
         <div class="field-row">
             <div class="field">
                 <label for="cfName">Nama lengkap *</label>
-                <input id="cfName" name="name" type="text" required minlength="2" maxlength="120" value="{{ old('name') }}">
+                <input id="cfName" name="name" type="text" required minlength="2" maxlength="120" value="{{ old('name') }}" placeholder="Nama Anda atau instansi">
             </div>
             <div class="field">
                 <label for="cfEmail">Email *</label>
-                <input id="cfEmail" name="email" type="email" required maxlength="160" value="{{ old('email') }}">
+                <input id="cfEmail" name="email" type="email" required maxlength="160" value="{{ old('email') }}" placeholder="nama@email.com">
             </div>
         </div>
         <div class="field">
-            <label for="cfTopic">Kebutuhan (opsional)</label>
+            <label for="cfTopic">Kebutuhan <span style="font-weight:400;color:var(--ink-muted)">(opsional)</span></label>
             <select id="cfTopic" name="topic">
                 <option value="">Pilih layanan</option>
                 @foreach ($topics as $topic)
@@ -33,9 +33,19 @@
         </div>
         <div class="field">
             <label for="cfMessage">Pesan *</label>
-            <textarea id="cfMessage" name="message" required minlength="10" maxlength="5000">{{ old('message') }}</textarea>
+            <textarea id="cfMessage" name="message" required minlength="10" maxlength="5000" rows="6">{{ old('message', $dmi['default_inquiry_template']) }}</textarea>
         </div>
-        <button class="btn" type="submit">Kirim pesan</button>
-        <p class="hint">atau langsung ke WhatsApp {{ $dmi['contact']['whatsapp_label'] }}</p>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px">
+            <button class="btn btn--accent btn--lg" type="submit">
+                <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>
+                <span>Kirim Pesan</span>
+            </button>
+            <span style="font-size:12.5px;color:var(--ink-muted)">
+                atau langsung ke WhatsApp
+                <a href="https://wa.me/{{ ltrim($dmi['contact']['whatsapp'], '+') }}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-strong);font-weight:600">
+                    {{ $dmi['contact']['whatsapp_label'] }}
+                </a>
+            </span>
+        </div>
     </form>
 </div>

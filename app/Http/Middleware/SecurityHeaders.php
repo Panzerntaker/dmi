@@ -21,9 +21,12 @@ class SecurityHeaders
             'X-Frame-Options' => 'SAMEORIGIN',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
             'X-Permitted-Cross-Domain-Policies' => 'none',
-            'Cross-Origin-Opener-Policy' => 'same-origin',
             'Permissions-Policy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
         ];
+
+        if ($request->isSecure()) {
+            $headers['Cross-Origin-Opener-Policy'] = 'same-origin';
+        }
 
         foreach ($headers as $name => $value) {
             if (! $response->headers->has($name)) {

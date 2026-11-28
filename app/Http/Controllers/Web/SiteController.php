@@ -50,7 +50,9 @@ class SiteController extends Controller
             });
         }
 
-        if ($cat !== '' && $cat !== 'semua') {
+        if ($cat === 'bnsp') {
+            $query->where('scheme', 'bnsp');
+        } elseif ($cat !== '' && $cat !== 'semua') {
             $query->where('cat', $cat);
         }
 

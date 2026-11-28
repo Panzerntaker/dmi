@@ -1,21 +1,24 @@
 @php
-    // $dmi tersedia untuk semua view turunan (home, katalog, verifikasi, ...).
     $dmi = config('dmi');
-    $current = request()->route()?->getName();
+    $routeName = request()->route()?->getName();
+    $isHome = $routeName === 'home';
+    $homePrefix = $isHome ? '' : url('/');
+    $user = auth()->user();
+    $isAdminUser = $user !== null
+        && $user->isAdmin()
+        && \App\Models\Admin::query()->where('email', $user->email)->orWhere('uid', $user->uid)->exists();
 @endphp
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'TUK-2121-067 · PT Dharma Masagi Indonesia')</title>
-    <meta name="description" content="@yield('description', 'Tempat Uji Kompetensi TUK-2121-067 di bawah induk LSP Media Informatika (BNSP-LSP-2121-ID). Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.')">
-    <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#F5F0E6" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#0A1628" media="(prefers-color-scheme: dark)">
+    <meta name="description" content="@yield('description', $dmi['intro'])">
+    <title>@yield('title', $dmi['name'].' · '.$dmi['tuk'])</title>
     <link rel="icon" href="{{ asset('images/dmi-brand-mark.png') }}" type="image/png">
-
-    {{-- Anti-FOUC: terapkan tema sebelum paint pertama. Wajib inline & sinkron. --}}
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
     <script>
         (function () {
             try {
@@ -24,50 +27,81 @@
                 if (saved === 'dark' || (!saved && prefersDark)) {
                     document.documentElement.classList.add('dark');
                 }
-            } catch (e) { /* storage diblokir: pakai tema terang */ }
+            } catch (e) {}
         })();
     </script>
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
     <link rel="stylesheet" href="{{ asset('css/dmi.css') }}">
 </head>
 <body>
-<a class="skip-link" href="#konten">Lewati ke konten utama</a>
+<a class="skip-link" href="#konten">Langsung ke konten</a>
 
-<header class="site-header">
+<header id="top" class="site-header">
     <div class="wrap site-header__inner">
-        <a class="brand" href="{{ route('home') }}">
-            <img src="{{ asset('images/dmi-brand-mark.png') }}" alt="" width="32" height="32">
-            <span>Dharma Masagi<small>TUK-2121-067</small></span>
+        <a class="brand" href="{{ $isHome ? '#top' : route('home') }}" aria-label="PT Dharma Masagi Indonesia, beranda">
+            <span class="brand__mark">
+                <img src="{{ asset('images/dmi-brand-mark.png') }}" alt="Logo PT Dharma Masagi Indonesia">
+            </span>
+            <span class="brand__name">{{ $dmi['short'] }}</span>
         </a>
+
         <nav class="nav" aria-label="Navigasi utama">
-            <a href="{{ route('home') }}#profil">Profil</a>
-            <a href="{{ route('home') }}#layanan">Layanan</a>
-            <a href="{{ route('katalog') }}" class="{{ $current === 'katalog' || $current === 'program' ? 'is-active' : '' }}">Katalog</a>
-            <a href="{{ route('verifikasi') }}" class="{{ $current === 'verifikasi' ? 'is-active' : '' }}">Verifikasi</a>
-            <a href="{{ route('kontak') }}" class="{{ $current === 'kontak' ? 'is-active' : '' }}">Kontak</a>
-            <a class="nav-cta" href="{{ route('login') }}">{{ auth()->check() ? 'Panel Admin' : 'Masuk' }}</a>
+            <a href="{{ $homePrefix }}#tentang">Profil</a>
+            <a href="{{ $homePrefix }}#layanan">Layanan</a>
+            <a href="{{ $homePrefix }}#katalog" class="{{ in_array($routeName, ['katalog', 'program'], true) ? 'is-active' : '' }}">Katalog</a>
+            <a href="{{ $homePrefix }}#verifikasi" class="{{ $routeName === 'verifikasi' ? 'is-active' : '' }}">Verifikasi</a>
+            <a href="{{ $homePrefix }}#kontak" class="{{ $routeName === 'kontak' ? 'is-active' : '' }}">Kontak</a>
+        </nav>
+
+        <div class="header-actions">
+            @if ($isAdminUser)
+                <a class="header-btn" href="{{ route('admin.dashboard') }}">
+                    <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+                    <span>Panel Admin</span>
+                </a>
+            @else
+                <a class="header-btn" href="{{ route('login') }}">
+                    <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    <span>Masuk</span>
+                </a>
+            @endif
+
             <button
                 type="button"
-                class="theme-toggle"
-                data-theme-toggle
-                aria-label="Ganti tema terang atau gelap"
-                aria-pressed="false"
-                title="Ganti tema"
+                class="mobile-menu-btn"
+                data-mobile-toggle
+                aria-expanded="false"
+                aria-controls="mobile-nav"
+                aria-label="Buka menu navigasi"
             >
-                <svg class="icon theme-icon--moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
-                </svg>
-                <svg class="icon theme-icon--sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="4"/>
-                    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
-                </svg>
+                <svg class="icon icon--lg menu-icon--open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+                <svg class="icon icon--lg menu-icon--close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
             </button>
-        </nav>
+        </div>
     </div>
+
+    <nav id="mobile-nav" class="mobile-drawer" aria-label="Navigasi seluler">
+        <div class="mobile-drawer__list">
+            <a href="{{ $homePrefix }}#tentang">Profil</a>
+            <a href="{{ $homePrefix }}#layanan">Layanan</a>
+            <a href="{{ $homePrefix }}#katalog">Katalog</a>
+            <a href="{{ $homePrefix }}#verifikasi">Verifikasi</a>
+            <a href="{{ $homePrefix }}#kontak">Kontak</a>
+            <a href="{{ $homePrefix }}#mitra" class="is-sub">Mitra Institusi (14)</a>
+            <a href="{{ $homePrefix }}#asesor" class="is-sub">Asesor &amp; Trainer (6)</a>
+        </div>
+    </nav>
 </header>
+
+<button
+    type="button"
+    class="theme-fab"
+    data-theme-toggle
+    aria-label="Ubah tema terang atau gelap"
+    title="Ubah tema terang atau gelap"
+>
+    <svg class="icon theme-icon--moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+    <svg class="icon theme-icon--sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+</button>
 
 <main id="konten">
     @yield('content')
@@ -75,107 +109,336 @@
 
 <footer class="site-footer">
     <div class="wrap">
-        <div class="footer__grid">
+        <div class="footer__top">
             <div>
-                <div class="footer__brand">
-                    <img src="{{ asset('images/dmi-footer-logo.png') }}" alt="" width="36" height="36">
-                    <div>
-                        <strong>PT Dharma Masagi Indonesia</strong>
-                        <span class="mono" style="color:#8f989f">{{ $dmi['tuk'] }} · {{ $dmi['lsp'] }}</span>
-                    </div>
-                </div>
-                <p style="font-size:13px;color:#b9b2a4;margin-top:14px;max-width:34ch">
-                    Tempat Uji Kompetensi {{ $dmi['tuk'] }} di bawah induk LSP Media Informatika (BNSP-LSP-2121-ID).
-                    Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.
+                <img class="footer__logo" src="{{ asset('images/dmi-footer-logo.png') }}" alt="{{ $dmi['name'] }}">
+                <p class="footer__about">
+                    Tempat Uji Kompetensi {{ $dmi['tuk'] }} di bawah induk {{ $dmi['parent_lsp'] }} ({{ $dmi['lsp'] }}). Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.
                 </p>
+                <p class="footer__license">{{ $dmi['tuk'] }} · {{ $dmi['lsp'] }}</p>
             </div>
-            <div>
-                <h5>Navigasi</h5>
-                <ul>
-                    <li><a href="{{ route('home') }}#profil">Profil &amp; Visi Misi</a></li>
-                    <li><a href="{{ route('home') }}#layanan">Empat Pilar Layanan</a></li>
-                    <li><a href="{{ route('katalog') }}">Katalog Skema</a></li>
-                    <li><a href="{{ route('home') }}#mitra">14 Institusi Mitra</a></li>
-                    <li><a href="{{ route('home') }}#personel">Asesor &amp; Trainer</a></li>
-                </ul>
-            </div>
-            <div>
-                <h5>Portal &amp; Layanan</h5>
-                <ul>
-                    <li><a href="{{ route('verifikasi') }}">Verifikasi Sertifikat</a></li>
-                    <li><a href="{{ route('login') }}">Masuk Admin</a></li>
-                    <li><a href="{{ route('kontak') }}#formulir-admisi">Formulir Admisi</a></li>
-                </ul>
-            </div>
-            <div>
-                <h5>Kanal Resmi</h5>
-                <ul>
-                    <li><a href="mailto:{{ $dmi['contact']['email'] }}">{{ $dmi['contact']['email'] }}</a></li>
-                    <li><a href="https://wa.me/{{ ltrim($dmi['contact']['whatsapp'], '+') }}">WhatsApp Admisi</a></li>
-                    <li><a href="{{ $dmi['contact']['lab_maps'] }}">Lab TUK Bantargebang</a></li>
-                </ul>
+
+            <div class="footer__cols">
+                <div>
+                    <h4>Navigasi</h4>
+                    <ul>
+                        <li><a href="{{ $homePrefix }}#tentang">Profil &amp; Visi Misi</a></li>
+                        <li><a href="{{ $homePrefix }}#layanan">Empat Pilar Layanan</a></li>
+                        <li><a href="{{ $homePrefix }}#katalog">Katalog Skema</a></li>
+                        <li><a href="{{ $homePrefix }}#mitra">14 Institusi Mitra</a></li>
+                        <li><a href="{{ $homePrefix }}#asesor">Asesor &amp; Trainer</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4>Portal &amp; Layanan</h4>
+                    <ul>
+                        <li><a href="{{ route('verifikasi') }}">Verifikasi Sertifikat</a></li>
+                        <li><a href="{{ route('login') }}">Masuk Peserta / Admin</a></li>
+                        <li><a href="{{ route('kontak') }}">Formulir Admisi</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4>Kanal Resmi</h4>
+                    <ul>
+                        <li><a href="mailto:{{ $dmi['contact']['email'] }}">{{ $dmi['contact']['email'] }}</a></li>
+                        <li><a href="https://wa.me/{{ ltrim($dmi['contact']['whatsapp'], '+') }}" target="_blank" rel="noopener noreferrer">WhatsApp Admisi</a></li>
+                        <li><a href="{{ $dmi['contact']['lab_maps'] }}" target="_blank" rel="noopener noreferrer">Lab TUK Bantargebang</a></li>
+                    </ul>
+                </div>
             </div>
         </div>
+
         <div class="footer__bottom">
-            <span>© {{ date('Y') }} {{ $dmi['name'] }}. Seluruh hak cipta dilindungi.</span>
-            <span>Jatiasih &amp; Bantargebang, Kota Bekasi</span>
+            <p>&copy; {{ date('Y') }} PT. Dharma Masagi Indonesia. Seluruh hak cipta dilindungi.</p>
+            <p class="mono-note">Jatiasih &amp; Bantargebang, Kota Bekasi</p>
         </div>
     </div>
 </footer>
 
 <script>
-    (function () {
-        var root = document.documentElement;
-        var toggle = document.querySelector('[data-theme-toggle]');
-        if (!toggle) return;
-
-        function syncPressed() {
-            toggle.setAttribute('aria-pressed', root.classList.contains('dark') ? 'true' : 'false');
-        }
-        syncPressed();
-
-        toggle.addEventListener('click', function () {
-            var next = root.classList.contains('dark') ? 'light' : 'dark';
-            root.classList.toggle('dark', next === 'dark');
-            try { localStorage.setItem('dmi_theme', next); } catch (e) { /* storage diblokir */ }
-            syncPressed();
+(function () {
+    // 1. Toggle tema gelap / terang
+    document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var isDark = document.documentElement.classList.toggle('dark');
+            try { localStorage.setItem('dmi_theme', isDark ? 'dark' : 'light'); } catch (e) {}
         });
+    });
 
-        // Salin email / tautan asesor.
-        document.addEventListener('click', function (event) {
-            var button = event.target.closest('[data-copy]');
-            if (!button) return;
-            event.preventDefault();
-            var value = button.getAttribute('data-copy') || '';
-            var label = button.querySelector('[data-copy-label]');
-            var original = label ? label.textContent : '';
-
-            function done() {
-                if (label) label.textContent = 'Tersalin';
-                button.classList.add('is-copied');
-                window.setTimeout(function () {
-                    if (label) label.textContent = original;
-                    button.classList.remove('is-copied');
-                }, 1600);
+    // 2. Menu navigasi seluler
+    var mobileBtn = document.querySelector('[data-mobile-toggle]');
+    var mobileNav = document.getElementById('mobile-nav');
+    if (mobileBtn && mobileNav) {
+        mobileBtn.addEventListener('click', function () {
+            var open = mobileNav.classList.toggle('is-open');
+            mobileBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        mobileNav.querySelectorAll('a').forEach(function (a) {
+            a.addEventListener('click', function () {
+                mobileNav.classList.remove('is-open');
+                mobileBtn.setAttribute('aria-expanded', 'false');
+            });
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && mobileNav.classList.contains('is-open')) {
+                mobileNav.classList.remove('is-open');
+                mobileBtn.setAttribute('aria-expanded', 'false');
             }
+        });
+    }
 
-            if (navigator.clipboard && window.isSecureContext) {
-                navigator.clipboard.writeText(value).then(done).catch(done);
+    // 3. Salin teks ke clipboard (email asesor, nomor registrasi, hash)
+    document.querySelectorAll('[data-copy]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var value = btn.getAttribute('data-copy') || '';
+            var label = btn.querySelector('[data-copy-label]');
+            var original = label ? label.textContent : btn.textContent;
+            var done = function () {
+                btn.classList.add('is-copied');
+                if (label) label.textContent = 'Tersalin';
+                setTimeout(function () {
+                    btn.classList.remove('is-copied');
+                    if (label) label.textContent = original;
+                }, 1800);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(value).then(done, done);
             } else {
-                // Fallback untuk http:// tanpa secure context (mis. STB/lab lokal).
-                var area = document.createElement('textarea');
-                area.value = value;
-                area.setAttribute('readonly', '');
-                area.style.position = 'fixed';
-                area.style.opacity = '0';
-                document.body.appendChild(area);
-                area.select();
-                try { document.execCommand('copy'); } catch (e) { /* diabaikan */ }
-                document.body.removeChild(area);
                 done();
             }
         });
-    })();
+    });
+
+    // 4. Cetak sertifikat
+    document.querySelectorAll('[data-print-certificate]').forEach(function (btn) {
+        btn.addEventListener('click', function () { window.print(); });
+    });
+
+    // 5. Filter & pencarian katalog langsung di halaman beranda
+    var catalogRoot = document.querySelector('[data-catalog-root]');
+    if (catalogRoot && catalogRoot.getAttribute('data-catalog-mode') === 'live') {
+        var searchInput = catalogRoot.querySelector('[data-catalog-search]');
+        var clearBtn = catalogRoot.querySelector('[data-catalog-clear]');
+        var filterBtns = catalogRoot.querySelectorAll('[data-filter-key]');
+        var cards = Array.prototype.slice.call(catalogRoot.querySelectorAll('[data-program-card]'));
+        var countEl = catalogRoot.querySelector('[data-catalog-visible-count]');
+        var emptyEl = catalogRoot.querySelector('[data-catalog-empty]');
+        var gridEl = catalogRoot.querySelector('[data-catalog-grid]');
+        var activeFilter = 'all';
+
+        var applyCatalogFilter = function () {
+            var q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+            if (clearBtn) clearBtn.classList.toggle('is-hidden', q === '');
+            var shown = 0;
+            cards.forEach(function (card) {
+                var cat = card.getAttribute('data-cat') || '';
+                var scheme = card.getAttribute('data-scheme') || '';
+                var text = card.getAttribute('data-search') || '';
+                var matchesFilter = activeFilter === 'all'
+                    || (activeFilter === 'bnsp' && scheme === 'bnsp')
+                    || (activeFilter === cat);
+                var matchesQuery = q === '' || text.indexOf(q) !== -1;
+                var visible = matchesFilter && matchesQuery;
+                card.classList.toggle('is-hidden', !visible);
+                if (visible) shown++;
+            });
+            if (countEl) countEl.textContent = String(shown);
+            if (emptyEl) emptyEl.classList.toggle('is-hidden', shown > 0);
+            if (gridEl) gridEl.classList.toggle('is-hidden', shown === 0);
+        };
+
+        filterBtns.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                activeFilter = btn.getAttribute('data-filter-key') || 'all';
+                filterBtns.forEach(function (other) {
+                    var on = other === btn;
+                    other.classList.toggle('is-active', on);
+                    other.setAttribute('aria-pressed', on ? 'true' : 'false');
+                });
+                applyCatalogFilter();
+            });
+        });
+
+        if (searchInput) searchInput.addEventListener('input', applyCatalogFilter);
+        if (clearBtn && searchInput) {
+            clearBtn.addEventListener('click', function () {
+                searchInput.value = '';
+                applyCatalogFilter();
+                searchInput.focus();
+            });
+        }
+        var resetBtn = catalogRoot.querySelector('[data-catalog-reset]');
+        if (resetBtn) {
+            resetBtn.addEventListener('click', function () {
+                activeFilter = 'all';
+                if (searchInput) searchInput.value = '';
+                filterBtns.forEach(function (other) {
+                    var on = other.getAttribute('data-filter-key') === 'all';
+                    other.classList.toggle('is-active', on);
+                    other.setAttribute('aria-pressed', on ? 'true' : 'false');
+                });
+                applyCatalogFilter();
+            });
+        }
+    }
+
+    // 6. Slide-over Silabus Drawer + Modal Pendaftaran
+    var programsDataEl = document.getElementById('dmi-programs-data');
+    var drawerBackdrop = document.getElementById('syllabusDrawer');
+    var regBackdrop = document.getElementById('registerModal');
+    if (programsDataEl && drawerBackdrop && regBackdrop) {
+        var programs = [];
+        try { programs = JSON.parse(programsDataEl.textContent || '[]'); } catch (e) {}
+        var programsById = {};
+        programs.forEach(function (p) { programsById[p.id] = p; });
+
+        var rp = function (n) {
+            return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+        };
+        var esc = function (s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        };
+
+        var currentProgram = null;
+        var currentBatchIndex = 0;
+
+        var closeDrawer = function () { drawerBackdrop.classList.remove('is-open'); document.body.style.overflow = ''; };
+        var closeReg = function () { regBackdrop.classList.remove('is-open'); document.body.style.overflow = ''; };
+
+        var openDrawer = function (programId) {
+            var p = programsById[programId];
+            if (!p) return;
+            currentProgram = p;
+            currentBatchIndex = 0;
+
+            drawerBackdrop.querySelector('[data-drawer-scheme]').textContent = p.schemeLabel;
+            drawerBackdrop.querySelector('[data-drawer-title]').textContent = p.title;
+            drawerBackdrop.querySelector('[data-drawer-sub]').textContent =
+                (p.scheme === 'bnsp' && p.unitGroup ? p.unitGroup + ' / ' : '') + p.jp + ' JP / ' + p.catLabel;
+            drawerBackdrop.querySelector('[data-drawer-price]').textContent = rp(p.price);
+            drawerBackdrop.querySelector('[data-drawer-price-note]').textContent =
+                p.scheme === 'bnsp' ? 'Termasuk uji kompetensi BNSP' : 'Termasuk sertifikat pelatihan';
+            drawerBackdrop.querySelector('[data-drawer-full-link]').setAttribute('href', p.url);
+
+            var specs = [
+                ['Durasi', p.jp + ' JP'],
+                ['Metode', p.scheme === 'bnsp' ? 'Online + tatap muka' : 'Online live'],
+                ['Batch', p.batches.length + ' pilihan'],
+                ['Jenis', p.scheme === 'bnsp' ? 'Asesmen BNSP' : 'Workshop'],
+                ['Sertifikat', p.scheme === 'bnsp' ? 'BNSP + TUK DMI' : 'TUK DMI'],
+                ['Biaya', rp(p.price)]
+            ];
+            drawerBackdrop.querySelector('[data-drawer-specs]').innerHTML = specs.map(function (item) {
+                return '<div><div class="mono" style="color:var(--ink-muted);font-size:10px">' + esc(item[0]) +
+                    '</div><div style="font-weight:600;color:var(--ink);font-size:13px;margin-top:2px" class="tabular">' + esc(item[1]) + '</div></div>';
+            }).join('');
+
+            drawerBackdrop.querySelector('[data-drawer-outcome]').textContent = p.outcome;
+            drawerBackdrop.querySelector('[data-drawer-audience]').textContent = p.audience;
+
+            var unitsWrap = drawerBackdrop.querySelector('[data-drawer-units]');
+            if (p.units && p.units.length > 0) {
+                unitsWrap.innerHTML =
+                    '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">' +
+                    '<h3 class="mono" style="color:var(--ink-muted)">Unit Kompetensi SKKNI</h3>' +
+                    '<span class="mono" style="color:var(--ink-muted)">' + p.units.length + ' unit / ' + esc(p.unitGroup) + '</span></div>' +
+                    '<div class="unit-list">' + p.units.map(function (u) {
+                        return '<div class="unit-list__row"><div class="unit-list__left"><code class="unit-list__code">' +
+                            esc(u.code) + '</code><span>' + esc(u.title) + '</span></div><span class="mono" style="color:var(--ink-muted);font-size:10.5px">' +
+                            esc(u.type) + '</span></div>';
+                    }).join('') + '</div>';
+            } else {
+                unitsWrap.innerHTML =
+                    '<div class="curriculum-box"><h3 class="mono" style="color:var(--ink-muted);margin-bottom:4px">Status Sertifikasi · Non-BNSP</h3>' +
+                    '<p style="font-size:13px;color:var(--ink-soft)">Program ini adalah pelatihan teknis mandiri. Peserta menerima sertifikat penyelesaian pelatihan dari PT Dharma Masagi Indonesia.</p></div>';
+            }
+
+            drawerBackdrop.querySelector('[data-drawer-curr-count]').textContent = String((p.curriculum || []).length);
+            drawerBackdrop.querySelector('[data-drawer-curriculum]').innerHTML = (p.curriculum || []).map(function (day) {
+                var items = (day.items || []).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('');
+                return '<div class="curriculum-box"><h4 style="font-size:13px;margin-bottom:6px">' + esc(day.day) +
+                    '</h4><ul style="margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-soft)">' + items + '</ul></div>';
+            }).join('');
+
+            var batchesBox = drawerBackdrop.querySelector('[data-drawer-batches]');
+            if (p.batches && p.batches.length > 0) {
+                batchesBox.innerHTML = p.batches.map(function (b, idx) {
+                    return '<label class="batch-option ' + (idx === 0 ? 'is-selected' : '') + '" data-batch-choice="' + idx + '">' +
+                        '<div style="display:flex;align-items:center;gap:12px">' +
+                        '<input type="radio" name="drawerBatchPick" value="' + idx + '"' + (idx === 0 ? ' checked' : '') + ' style="width:auto;height:auto;accent-color:var(--accent)">' +
+                        '<div><div style="font-weight:600;color:var(--ink)">' + esc(b.label) + '</div>' +
+                        '<div style="font-size:12px;color:var(--ink-muted)">' + esc(b.mode) + ' · ' + esc(b.place) + '</div></div></div>' +
+                        '<span class="mono tabular" style="color:' + (b.seats > 0 ? 'var(--ok)' : 'var(--danger)') + '">' + b.seats + ' kursi</span></label>';
+                }).join('');
+                batchesBox.querySelectorAll('input[name="drawerBatchPick"]').forEach(function (radio) {
+                    radio.addEventListener('change', function () {
+                        currentBatchIndex = Number(radio.value || 0);
+                        batchesBox.querySelectorAll('.batch-option').forEach(function (lbl) {
+                            lbl.classList.toggle('is-selected', Number(lbl.getAttribute('data-batch-choice')) === currentBatchIndex);
+                        });
+                    });
+                });
+            } else {
+                batchesBox.innerHTML = '<p style="font-size:12px;color:var(--ink-muted)">Jadwal batch terbaru sedang disiapkan oleh admisi TUK.</p>';
+            }
+
+            drawerBackdrop.classList.add('is-open');
+            document.body.style.overflow = 'hidden';
+        };
+
+        var openRegisterModal = function () {
+            if (!currentProgram) return;
+            var p = currentProgram;
+            closeDrawer();
+
+            regBackdrop.querySelector('[data-reg-subtitle]').textContent = p.title + ' / ' + p.schemeLabel;
+            regBackdrop.querySelector('[data-reg-program-id]').value = p.id;
+            var batchSel = regBackdrop.querySelector('[data-reg-batch]');
+            if (p.batches && p.batches.length > 0) {
+                batchSel.innerHTML = p.batches.map(function (b, idx) {
+                    return '<option value="' + idx + '"' + (idx === currentBatchIndex ? ' selected' : '') + '>' +
+                        esc(b.label) + ' · ' + esc(b.place) + ' (' + b.seats + ' kursi)</option>';
+                }).join('');
+            } else {
+                batchSel.innerHTML = '<option value="0">Jadwal menyusul</option>';
+            }
+
+            var feeLines = p.scheme === 'bnsp'
+                ? '<div style="display:flex;justify-content:space-between;color:var(--ink-soft)"><span>Biaya uji kompetensi</span><span>' + rp(p.feeUji) + '</span></div>' +
+                  '<div style="display:flex;justify-content:space-between;color:var(--ink-soft)"><span>Biaya pelatihan</span><span>' + rp(p.feeLatih) + '</span></div>'
+                : '<div style="display:flex;justify-content:space-between;color:var(--ink-soft)"><span>Biaya pelatihan</span><span>' + rp(p.feeLatih) + '</span></div>' +
+                  '<div style="display:flex;justify-content:space-between;color:var(--ink-soft)"><span>Biaya uji kompetensi</span><span>Tidak termasuk</span></div>';
+            regBackdrop.querySelector('[data-reg-fees]').innerHTML = feeLines +
+                '<div style="display:flex;justify-content:space-between;font-weight:700;color:var(--ink);padding-top:6px;border-top:1px solid var(--line)"><span>Total</span><span>' + rp(p.price) + '</span></div>';
+
+            regBackdrop.classList.add('is-open');
+            document.body.style.overflow = 'hidden';
+        };
+
+        document.querySelectorAll('[data-open-syllabus]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                openDrawer(btn.getAttribute('data-open-syllabus'));
+            });
+        });
+
+        var drawerRegBtn = drawerBackdrop.querySelector('[data-drawer-register]');
+        if (drawerRegBtn) drawerRegBtn.addEventListener('click', openRegisterModal);
+
+        drawerBackdrop.querySelectorAll('[data-close-drawer]').forEach(function (el) { el.addEventListener('click', closeDrawer); });
+        drawerBackdrop.addEventListener('click', function (e) { if (e.target === drawerBackdrop) closeDrawer(); });
+        regBackdrop.querySelectorAll('[data-close-reg]').forEach(function (el) { el.addEventListener('click', closeReg); });
+        regBackdrop.addEventListener('click', function (e) { if (e.target === regBackdrop) closeReg(); });
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                if (regBackdrop.classList.contains('is-open')) closeReg();
+                else if (drawerBackdrop.classList.contains('is-open')) closeDrawer();
+            }
+        });
+    }
+})();
 </script>
 </body>
 </html>
