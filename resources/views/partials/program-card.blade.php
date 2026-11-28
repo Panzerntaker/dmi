@@ -38,38 +38,40 @@
         @endif
     </p>
 
-    @if ($nextBatch !== null)
-        <div class="program__batch">
-            <div>
-                <span class="program__batch-k">Batch terdekat</span>
-                <span class="program__batch-v">{{ $nextBatch->label }}</span>
-                <span class="program__batch-place">{{ $nextBatch->place }}</span>
+    <div class="program__bottom">
+        @if ($nextBatch !== null)
+            <div class="program__batch">
+                <div>
+                    <span class="program__batch-k">Batch terdekat</span>
+                    <span class="program__batch-v">{{ $nextBatch->label }}</span>
+                    <span class="program__batch-place">{{ $nextBatch->place }}</span>
+                </div>
+                <div>
+                    <span class="program__batch-k">Kuota kursi</span>
+                    <span class="program__batch-v tabular {{ $lowSeats ? 'program__batch-v--warn' : 'program__batch-v--ok' }}">
+                        {{ (int) $nextBatch->seats > 0 ? 'Tersisa '.$nextBatch->seats.' kursi' : 'Penuh' }}
+                    </span>
+                    <span class="program__batch-place">
+                        {{ $program->scheme === 'bnsp' ? 'Online + Uji TUK' : 'Online live' }}
+                    </span>
+                </div>
             </div>
-            <div>
-                <span class="program__batch-k">Kuota kursi</span>
-                <span class="program__batch-v tabular {{ $lowSeats ? 'program__batch-v--warn' : 'program__batch-v--ok' }}">
-                    {{ (int) $nextBatch->seats > 0 ? 'Tersisa '.$nextBatch->seats.' kursi' : 'Penuh' }}
-                </span>
-                <span class="program__batch-place">
-                    {{ $program->scheme === 'bnsp' ? 'Online + Uji TUK' : 'Online live' }}
-                </span>
-            </div>
-        </div>
-    @endif
-
-    <div class="program__foot">
-        <div>
-            <span class="program__price tabular">Rp {{ number_format((int) $program->price, 0, ',', '.') }}</span>
-            <span class="program__per">per peserta</span>
-        </div>
-        @if (! empty($liveDrawer))
-            <button type="button" class="btn btn--soft btn--sm" data-open-syllabus="{{ $program->id }}">
-                Lihat Silabus
-            </button>
-        @else
-            <a class="btn btn--soft btn--sm" href="{{ route('program', ['program' => $program->id]) }}">
-                Lihat Silabus
-            </a>
         @endif
+
+        <div class="program__foot">
+            <div>
+                <span class="program__price tabular">Rp {{ number_format((int) $program->price, 0, ',', '.') }}</span>
+                <span class="program__per">per peserta</span>
+            </div>
+            @if (! empty($liveDrawer))
+                <button type="button" class="btn btn--soft btn--sm" data-open-syllabus="{{ $program->id }}">
+                    Lihat Silabus
+                </button>
+            @else
+                <a class="btn btn--soft btn--sm" href="{{ route('program', ['program' => $program->id]) }}">
+                    Lihat Silabus
+                </a>
+            @endif
+        </div>
     </div>
 </article>

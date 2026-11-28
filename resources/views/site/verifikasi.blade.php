@@ -3,98 +3,237 @@
 @section('title', 'Verifikasi Sertifikat · TUK-2121-067')
 
 @section('content')
+@php
+    $dmi = config('dmi');
+@endphp
 <section class="section section--plain">
     <div class="wrap">
-        <div class="section__head section__head--catalog">
-            <div class="section__head-copy">
-                <span class="mono">03 &middot; Verifikasi Sertifikat BNSP</span>
-                <h2>Periksa keaslian sertifikat kompetensi</h2>
-                <p>Masukkan ID sertifikat seperti yang tercetak pada lembar sertifikat. Pemeriksaan bersifat publik, tanpa akun, dan menyertakan cap integritas SHA-256.</p>
+        <div class="verify-shell">
+            <div class="section__head section__head--catalog">
+                <div class="section__head-copy">
+                    <span class="mono">03 &middot; Verifikasi Sertifikat BNSP</span>
+                    <h2>Periksa keaslian sertifikat kompetensi</h2>
+                    <p>Masukkan ID sertifikat seperti yang tercetak pada lembar sertifikat. Pemeriksaan bersifat publik, tanpa akun, dan menyertakan pratinjau WebP serta cap integritas SHA-256.</p>
+                </div>
+                <div class="section__right">
+                    <span class="section__right-label">Lembaga Penerbit</span>
+                    <span class="section__right-value">{{ $dmi['tuk'] }}</span>
+                </div>
             </div>
-            <div class="section__right">
-                <span class="section__right-label">Lembaga Penerbit</span>
-                <span class="section__right-value">{{ config('dmi.tuk') }}</span>
+
+            <form class="verify-form" method="GET" action="{{ route('verifikasi') }}" style="margin-bottom:14px">
+                <input
+                    type="text"
+                    name="cert"
+                    value="{{ $raw }}"
+                    placeholder="DMI-BNSP-2026-BI-0042"
+                    aria-label="ID Sertifikat"
+                    autocomplete="off"
+                    spellcheck="false"
+                    required
+                >
+                <button class="btn btn--accent btn--lg" type="submit">Verifikasi</button>
+            </form>
+
+            <div class="sample-ids" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:24px">
+                <span style="font-size:12px;color:var(--ink-muted)">Coba contoh:</span>
+                @foreach ($samples as $sample)
+                    <a class="sample-id" href="{{ route('verifikasi', ['cert' => $sample]) }}" style="width:auto;height:32px;padding:0 12px;font-size:11.5px">
+                        <span>{{ $sample }}</span>
+                    </a>
+                @endforeach
             </div>
+
+            @if (! $searched)
+                <div class="spec-card">
+                    <div class="spec-card__label">Format ID Sertifikat</div>
+                    <code class="spec-card__format">DMI-BNSP-YYYY-XX-NNNN</code>
+                    <p style="font-size:13.5px;color:var(--ink-soft)">
+                        Pilih salah satu ID contoh di atas atau ketik nomor sertifikat pada kolom pencarian untuk menampilkan pratinjau sertifikat resmi serta cap integritas SHA-256.
+                    </p>
+                </div>
+            @elseif ($certificate === null)
+                @php($validFormat = preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}$/', $raw) === 1)
+                <div class="alert alert--error" role="status">
+                    <strong>Sertifikat tidak ditemukan ({{ $raw }})</strong>
+                    @if (! $validFormat)
+                        Format yang berlaku adalah <code>DMI-BNSP-TAHUN-KODE-NOMOR</code>, contoh <code>DMI-BNSP-2026-BI-0042</code>.
+                    @else
+                        Format ID sesuai, namun belum terdaftar pada basis data {{ $dmi['tuk'] }}. Hubungi admisi untuk konfirmasi.
+                    @endif
+                </div>
+            @else
+                {{-- Kartu Verifikasi Digital WebP (identik OG VerifyModal.tsx) --}}
+                <div
+                    id="verifikasi-webp-panel"
+                    class="verify-result-card {{ $certificate->status === 'revoked' ? 'verify-result-card--revoked' : '' }} is-hidden"
+                    data-page-cert='{!! json_encode([
+                        'certId' => $certificate->cert_id,
+                        'holder' => $certificate->holder,
+                        'scheme' => $certificate->scheme,
+                        'unitGroup' => $certificate->unit_group,
+                        'issued' => $certificate->issued?->format('Y-m-d'),
+                        'issuedLabel' => $certificate->issued_label ?: $certificate->issued?->format('Y-m-d'),
+                        'validLabel' => $certificate->valid_label,
+                        'assessor' => $certificate->assessor,
+                        'regBnsp' => $certificate->reg_bnsp,
+                        'tuk' => $certificate->tuk,
+                        'lsp' => $certificate->lsp,
+                        'status' => $certificate->status,
+                    ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!}'
+                    style="margin-bottom:20px"
+                >
+                    <div class="verify-result-card__head">
+                        <span style="font-size:12.5px;font-weight:600;color:{{ $certificate->status === 'revoked' ? 'var(--danger)' : 'var(--ok)' }}">
+                            {{ $certificate->status === 'revoked' ? 'Sertifikat Dicabut (Revoked)' : 'Terverifikasi / Sertifikat BNSP Valid' }}
+                        </span>
+                        <span class="mono" style="color:var(--ink);font-size:12px">{{ $certificate->cert_id }}</span>
+                    </div>
+
+                    <div class="verify-result-card__body">
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+                            <span class="mono" style="color:var(--ink-muted);font-size:10.5px">
+                                Pratinjau Sertifikat Digital
+                                <span data-page-webp-meta style="color:var(--accent-strong);margin-left:6px"></span>
+                            </span>
+                            <div style="display:flex;flex-wrap:wrap;gap:8px">
+                                <button type="button" class="btn btn--soft btn--sm" data-page-zoom>Perbesar</button>
+                                <button type="button" class="btn btn--sm" data-page-download>Simpan WebP</button>
+                                <button type="button" class="btn btn--ghost btn--sm" data-print-certificate>Cetak Sertifikat</button>
+                            </div>
+                        </div>
+
+                        <div class="webp-frame">
+                            <button type="button" class="webp-frame__btn" data-page-zoom aria-label="Perbesar pratinjau sertifikat">
+                                <img data-page-webp-img src="" alt="Sertifikat Kompetensi {{ $certificate->cert_id }} atas nama {{ $certificate->holder }}">
+                            </button>
+                        </div>
+
+                        <div>
+                            <div style="font-family:var(--font-display);font-size:19px;font-weight:700;color:var(--ink)">{{ $certificate->holder }}</div>
+                            <div style="font-size:14px;font-weight:500;color:var(--accent-strong)">{{ $certificate->scheme }}</div>
+                        </div>
+
+                        <dl class="verify-dl">
+                            <div>
+                                <dt>Skema / Grup Unit</dt>
+                                <dd>{{ $certificate->scheme }} / {{ $certificate->unit_group ?: '—' }}</dd>
+                            </div>
+                            <div>
+                                <dt>Asesor</dt>
+                                <dd>{{ $certificate->assessor }}</dd>
+                            </div>
+                            <div>
+                                <dt>No. Registrasi BNSP</dt>
+                                <dd style="font-family:var(--font-mono)">{{ $certificate->reg_bnsp }}</dd>
+                            </div>
+                            <div>
+                                <dt>Masa Berlaku</dt>
+                                <dd>{{ $certificate->issued_label ?: $certificate->issued?->format('Y-m-d') }} s/d {{ $certificate->valid_label }}</dd>
+                            </div>
+                            <div>
+                                <dt>Lembaga</dt>
+                                <dd>{{ $certificate->tuk }}</dd>
+                            </div>
+                            <div>
+                                <dt>Induk LSP</dt>
+                                <dd>{{ $certificate->lsp }}</dd>
+                            </div>
+                        </dl>
+
+                        <div class="curriculum-box">
+                            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+                                <span class="mono" style="color:var(--ink-muted);font-size:10.5px">Cap Integritas / SHA-256</span>
+                                <button type="button" class="btn btn--ghost btn--sm" data-copy="{{ $digest }}" style="height:28px;font-size:11px">
+                                    <span data-copy-label>Salin</span>
+                                </button>
+                            </div>
+                            <div style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink);word-break:break-all">{{ $digest }}</div>
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Pratinjau Diploma HTML Autentik (SSR / Cetak / Fallback tanpa JS) --}}
+                <article class="cert" id="kartu-sertifikat">
+                    @if ($certificate->status === 'active')
+                        <span class="cert__stamp">● TERVERIFIKASI — SERTIFIKAT AKTIF</span>
+                    @else
+                        <span class="cert__stamp cert__stamp--revoked">● SERTIFIKAT DICABUT (REVOKED)</span>
+                    @endif
+
+                    <div class="cert__banner">
+                        <div class="cert__brand">
+                            <img src="{{ asset('images/dmi-brand-mark.png') }}" alt="{{ $dmi['name'] }}">
+                            <div>
+                                <div class="cert__brand-title">PT DHARMA MASAGI INDONESIA</div>
+                                <div class="cert__brand-sub">{{ $certificate->tuk }}</div>
+                                <div class="cert__brand-lsp">Induk Sertifikasi: {{ $certificate->lsp }}</div>
+                            </div>
+                        </div>
+                        <div class="cert__id-pill">
+                            <span>{{ $certificate->status === 'revoked' ? 'STATUS: DICABUT (REVOKED)' : 'NOMOR SERTIFIKAT RESMI' }}</span>
+                            <strong>{{ $certificate->cert_id }}</strong>
+                        </div>
+                    </div>
+
+                    <div class="cert__center">
+                        <span class="mono">Pengakuan Kompetensi Profesi &middot; SKKNI</span>
+                        <h3>SERTIFIKAT KOMPETENSI</h3>
+                        <div class="cert__rule" aria-hidden="true"></div>
+                        <p style="font-size:13.5px;color:#42526b;max-width:56ch;margin:0 auto">
+                            Diberikan sebagai pengakuan resmi atas pencapaian Standar Kompetensi Kerja Nasional Indonesia (SKKNI) kepada:
+                        </p>
+
+                        <div class="cert__holder">{{ $certificate->holder }}</div>
+
+                        <div class="cert__scheme-panel">
+                            <span class="mono" style="color:#647082;font-size:10px">Dinyatakan kompeten pada skema sertifikasi okupasi</span>
+                            <strong>{{ $certificate->scheme }}</strong>
+                            <div class="cert__scheme-meta">
+                                Grup Unit: {{ $certificate->unit_group ?: '—' }} &nbsp;&middot;&nbsp;
+                                Berlaku: {{ $certificate->issued_label ?: $certificate->issued?->format('Y-m-d') }} s/d {{ $certificate->valid_label }} &nbsp;&middot;&nbsp;
+                                Reg. Asesor: {{ $certificate->reg_bnsp }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cert__sigs">
+                        <div>
+                            <div class="cert__sig-role">Penanggung Jawab {{ $dmi['tuk'] }}</div>
+                            <div class="cert__sig-name">{{ $dmi['leader'] }}</div>
+                            <div class="cert__sig-sub">Direktur Utama &middot; PT Dharma Masagi Indonesia</div>
+                        </div>
+
+                        <div class="cert__seal" aria-hidden="true">
+                            {{ $dmi['tuk'] }}<br>
+                            {{ $certificate->status === 'revoked' ? 'DICABUT' : 'TERVERIFIKASI' }}<br>
+                            SHA-256 SEAL
+                        </div>
+
+                        <div>
+                            <div class="cert__sig-role">Kota Bekasi, {{ $certificate->issued_label ?: $certificate->issued?->format('Y-m-d') }} &middot; Asesor Kompetensi</div>
+                            <div class="cert__sig-name">{{ $certificate->assessor }}</div>
+                            <div class="cert__sig-sub">No. Reg. BNSP: {{ $certificate->reg_bnsp }}</div>
+                        </div>
+                    </div>
+
+                    <div class="cert__integrity">
+                        <span class="mono">cap integritas sha-256</span>
+                        <code>{{ $digest }}</code>
+                    </div>
+
+                    <div class="cert__actions">
+                        <button class="btn" type="button" data-print-certificate>Cetak Sertifikat</button>
+                        <button class="btn btn--ghost" type="button" data-copy="{{ $digest }}">
+                            <span data-copy-label>Salin Hash</span>
+                        </button>
+                        <a class="btn btn--ghost" href="{{ route('verifikasi') }}">Cari ID Lain</a>
+                    </div>
+                </article>
+            @endif
         </div>
-
-        <form class="verify-form" method="GET" action="{{ route('verifikasi') }}" style="margin-bottom:16px">
-            <input
-                type="text"
-                name="cert"
-                value="{{ $raw }}"
-                placeholder="DMI-BNSP-2026-BI-0042"
-                aria-label="ID Sertifikat"
-                autocomplete="off"
-                spellcheck="false"
-                required
-            >
-            <button class="btn btn--accent btn--lg" type="submit">Verifikasi</button>
-        </form>
-
-        <div class="sample-ids" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:28px">
-            <span style="font-size:12px;color:var(--ink-muted)">Coba contoh:</span>
-            @foreach ($samples as $sample)
-                <a class="sample-id" href="{{ route('verifikasi', ['cert' => $sample]) }}" style="width:auto;height:34px;padding:0 12px">
-                    <span>{{ $sample }}</span>
-                </a>
-            @endforeach
-        </div>
-
-        @if (! $searched)
-            <div class="spec-card" style="max-width:680px">
-                <div class="spec-card__label">Format ID Sertifikat</div>
-                <code class="spec-card__format">DMI-BNSP-YYYY-XX-NNNN</code>
-                <p style="font-size:13.5px;color:var(--ink-soft)">
-                    Pilih salah satu ID contoh di atas atau ketik nomor sertifikat pada kolom pencarian untuk menampilkan pratinjau sertifikat serta cap integritas SHA-256.
-                </p>
-            </div>
-        @elseif ($certificate === null)
-            @php($validFormat = preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}$/', $raw) === 1)
-            <div class="alert alert--error" role="status">
-                <strong>Sertifikat tidak ditemukan ({{ $raw }})</strong>
-                @if (! $validFormat)
-                    Format yang berlaku adalah <code>DMI-BNSP-TAHUN-KODE-NOMOR</code>, contoh <code>DMI-BNSP-2026-BI-0042</code>.
-                @else
-                    Format ID sesuai, namun belum terdaftar pada basis data {{ config('dmi.tuk') }}. Hubungi admisi untuk konfirmasi.
-                @endif
-            </div>
-        @else
-            <article class="cert" id="kartu-sertifikat">
-                <div class="cert__seal" aria-hidden="true">BNSP<br>TUK 067</div>
-
-                @if ($certificate->status === 'active')
-                    <span class="cert__stamp">● TERVERIFIKASI — SERTIFIKAT AKTIF</span>
-                @else
-                    <span class="cert__stamp cert__stamp--revoked">● SERTIFIKAT DICABUT (REVOKED)</span>
-                @endif
-
-                <p class="mono">Sertifikat Kompetensi Kerja · {{ $certificate->cert_id }}</p>
-                <h3>{{ $certificate->holder }}</h3>
-                <p style="font-size:15px;color:var(--ink-soft)">{{ $certificate->scheme }}</p>
-
-                <div class="cert__rows">
-                    <div><span>Nomor Registrasi BNSP</span><strong style="font-family:var(--font-mono)">{{ $certificate->reg_bnsp }}</strong></div>
-                    <div><span>Kelompok Unit SKKNI</span><strong style="font-family:var(--font-mono)">{{ $certificate->unit_group ?: '—' }}</strong></div>
-                    <div><span>Asesor Kompetensi</span><strong>{{ $certificate->assessor }}</strong></div>
-                    <div><span>Tanggal Terbit</span><strong>{{ $certificate->issued_label ?: $certificate->issued->format('Y-m-d') }}</strong></div>
-                    <div><span>Masa Berlaku</span><strong>{{ $certificate->valid_label }}</strong></div>
-                    <div><span>Lembaga</span><strong>{{ $certificate->tuk }} · {{ $certificate->lsp }}</strong></div>
-                </div>
-
-                <div class="cert__integrity">
-                    <span class="mono">cap integritas sha-256</span>
-                    <code>{{ $digest }}</code>
-                </div>
-
-                <div class="cert__actions">
-                    <button class="btn" type="button" data-print-certificate>Cetak Sertifikat</button>
-                    <button class="btn btn--ghost" type="button" data-copy="{{ $digest }}">
-                        <span data-copy-label>Salin Hash</span>
-                    </button>
-                    <a class="btn btn--ghost" href="{{ route('verifikasi') }}">Cari ID Lain</a>
-                </div>
-            </article>
-        @endif
     </div>
 </section>
+
+@include('partials.verify-modal')
 @endsection

@@ -151,4 +151,17 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString('Business Intelligence Analyst', $html);
         $this->assertStringNotContainsString('Pelatihan Mandiri · Non-BNSP', $html);
     }
+
+    public function test_certificate_modal_and_webp_renderer_are_wired(): void
+    {
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('id="verifyModal"', $home);
+        $this->assertStringContainsString('data-open-verify="DMI-BNSP-2026-BI-0042"', $home);
+        $this->assertStringContainsString('/js/cert-renderer.js', $home);
+
+        $verif = $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042')->assertOk()->getContent();
+        $this->assertStringContainsString('id="verifikasi-webp-panel"', $verif);
+        $this->assertStringContainsString('SERTIFIKAT KOMPETENSI', $verif);
+        $this->assertStringContainsString('Direktur Utama', $verif);
+    }
 }

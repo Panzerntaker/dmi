@@ -38,10 +38,10 @@
                             <span>Jelajahi Skema &amp; Daftar</span>
                             <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
                         </a>
-                        <a class="btn btn--soft btn--lg" href="{{ route('verifikasi') }}">
+                        <button type="button" class="btn btn--soft btn--lg" data-open-verify="">
                             <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent-strong)" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
                             <span>Verifikasi Sertifikat</span>
-                        </a>
+                        </button>
                     </div>
                 </div>
 
@@ -194,10 +194,10 @@
                     <strong>{{ $dmi['lsp'] }}</strong>
                 </div>
                 <span class="v-divider" aria-hidden="true"></span>
-                <a class="btn" href="{{ route('verifikasi') }}">
+                <button type="button" class="btn" data-open-verify="">
                     <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
                     <span>Cek Sertifikat</span>
-                </a>
+                </button>
             </div>
         </div>
 
@@ -276,11 +276,11 @@
             </ol>
 
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:16px">
-                <a class="btn btn--lg" href="{{ route('verifikasi') }}">
+                <button type="button" class="btn btn--lg" data-open-verify="">
                     <svg class="icon icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
                     <span>Buka Verifikasi</span>
-                </a>
-                <span style="font-size:12px;color:var(--ink-muted)">Tanpa login. Siap cetak &amp; cap SHA-256.</span>
+                </button>
+                <span style="font-size:12px;color:var(--ink-muted)">Tanpa login. Pratinjau WebP ringan &amp; cap SHA-256.</span>
             </div>
         </div>
 
@@ -290,10 +290,10 @@
 
             <div class="sample-ids">
                 @foreach (['DMI-BNSP-2026-BI-0042', 'DMI-BNSP-2026-DS-0108'] as $sampleId)
-                    <a class="sample-id" href="{{ route('verifikasi', ['cert' => $sampleId]) }}">
+                    <button type="button" class="sample-id" data-open-verify="{{ $sampleId }}">
                         <span>{{ $sampleId }}</span>
                         <span class="sample-id__cta">Uji</span>
-                    </a>
+                    </button>
                 @endforeach
             </div>
 
@@ -302,7 +302,7 @@
                 <div><code>DS</code><span>Data Science</span></div>
             </div>
             <p style="font-size:11.5px;line-height:1.55;color:var(--ink-muted)">
-                Klik salah satu ID untuk langsung membuka halaman verifikasi beserta pratinjau sertifikat dan cap SHA-256.
+                Klik salah satu ID untuk langsung membuka dialog verifikasi beserta pratinjau sertifikat WebP.
             </p>
         </div>
     </div>
@@ -440,4 +440,5 @@
 </section>
 
 @include('partials.catalog-modals', ['programs' => $programs])
+@include('partials.verify-modal')
 @endsection

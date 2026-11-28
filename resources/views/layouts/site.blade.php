@@ -155,6 +155,7 @@
     </div>
 </footer>
 
+<script src="{{ asset('js/cert-renderer.js') }}" defer></script>
 <script>
 (function () {
     // 1. Toggle tema gelap / terang
@@ -435,6 +436,180 @@
             if (e.key === 'Escape') {
                 if (regBackdrop.classList.contains('is-open')) closeReg();
                 else if (drawerBackdrop.classList.contains('is-open')) closeDrawer();
+            }
+        });
+    }
+
+    // 7. Verify Modal & WebP Certificate Preview + Lightbox
+    var verifyModal = document.getElementById('verifyModal');
+    var lightbox = document.getElementById('certLightbox');
+
+    var escHtml = function (s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    };
+
+    var openLightbox = function (certId, webp) {
+        if (!lightbox || !webp) return;
+        lightbox.querySelector('[data-lightbox-img]').setAttribute('src', webp.dataUrl);
+        lightbox.querySelector('[data-lightbox-meta]').textContent =
+            certId + ' · ' + webp.width + '×' + webp.height + 'px · ' + webp.mimeType + ' (' + webp.sizeKb + ' KB)';
+        var dl = lightbox.querySelector('[data-lightbox-download]');
+        dl.onclick = function () {
+            if (window.DmiCert) window.DmiCert.downloadWebp(certId, webp.dataUrl);
+        };
+        lightbox.classList.add('is-open');
+    };
+
+    if (lightbox) {
+        var closeLightbox = function () { lightbox.classList.remove('is-open'); };
+        lightbox.querySelector('[data-lightbox-close]').addEventListener('click', closeLightbox);
+        lightbox.addEventListener('click', function (e) { if (e.target === lightbox) closeLightbox(); });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && lightbox.classList.contains('is-open')) closeLightbox();
+        });
+    }
+
+    // Halaman standalone /verifikasi?cert=...
+    var pageWebpPanel = document.getElementById('verifikasi-webp-panel');
+    if (pageWebpPanel) {
+        var initPageWebp = function () {
+            if (!window.DmiCert) return;
+            var certData = {};
+            try { certData = JSON.parse(pageWebpPanel.getAttribute('data-page-cert') || '{}'); } catch (e) {}
+            window.DmiCert.renderToWebp(certData).then(function (webp) {
+                if (!webp) return;
+                pageWebpPanel.querySelector('[data-page-webp-img]').setAttribute('src', webp.dataUrl);
+                pageWebpPanel.querySelector('[data-page-webp-meta]').textContent = webp.mimeType + ' · ' + webp.sizeKb + ' KB';
+                pageWebpPanel.querySelectorAll('[data-page-zoom]').forEach(function (b) {
+                    b.addEventListener('click', function () { openLightbox(certData.certId, webp); });
+                });
+                pageWebpPanel.querySelector('[data-page-download]').addEventListener('click', function () {
+                    window.DmiCert.downloadWebp(certData.certId, webp.dataUrl);
+                });
+                pageWebpPanel.classList.remove('is-hidden');
+                var ssrCard = document.getElementById('kartu-sertifikat');
+                if (ssrCard) ssrCard.classList.add('cert--webp-ready');
+            });
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initPageWebp);
+        } else {
+            initPageWebp();
+        }
+    }
+
+    if (verifyModal) {
+        var vInput = verifyModal.querySelector('[data-verify-modal-input]');
+        var vForm = verifyModal.querySelector('[data-verify-modal-form]');
+        var vResult = verifyModal.querySelector('[data-verify-modal-result]');
+        var vSubmit = verifyModal.querySelector('[data-verify-modal-submit]');
+
+        var closeVerify = function () {
+            verifyModal.classList.remove('is-open');
+            if (!lightbox || !lightbox.classList.contains('is-open')) document.body.style.overflow = '';
+        };
+
+        var renderNotFound = function (id) {
+            var wellFormed = /^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}$/.test(id);
+            vResult.innerHTML =
+                '<div class="alert alert--error" style="margin-bottom:0"><strong>' +
+                (wellFormed ? 'ID tidak terdaftar pada basis data TUK' : 'Format ID tidak dikenali') +
+                ' (' + escHtml(id) + ')</strong><p style="margin-top:4px;font-size:13px">' +
+                (wellFormed
+                    ? 'Format ID benar, namun tidak ada kredensial dengan nomor tersebut.'
+                    : 'Format yang berlaku adalah DMI-BNSP-TAHUN-KODE-NOMOR, contoh DMI-BNSP-2026-BI-0042.') +
+                '</p></div>';
+        };
+
+        var runLookup = function (rawId) {
+            var clean = String(rawId || '').trim().toUpperCase();
+            if (vInput) vInput.value = clean;
+            if (!clean) {
+                vResult.innerHTML = '<div style="padding:24px;text-align:center;border:1px dashed var(--line-strong);border-radius:var(--radius);font-size:13.5px;color:var(--ink-muted)">Masukkan ID sertifikat untuk memulai pemeriksaan.</div>';
+                return;
+            }
+            if (vSubmit) { vSubmit.disabled = true; vSubmit.textContent = 'Memeriksa...'; }
+            fetch('/api/certificates/' + encodeURIComponent(clean), { headers: { 'Accept': 'application/json' } })
+                .then(function (res) {
+                    if (!res.ok) throw new Error('Not found');
+                    return res.json();
+                })
+                .then(function (cert) {
+                    if (!window.DmiCert) return;
+                    return window.DmiCert.renderToWebp(cert).then(function (webp) {
+                        var isRevoked = cert.status === 'revoked';
+                        vResult.innerHTML =
+                            '<div class="verify-result-card ' + (isRevoked ? 'verify-result-card--revoked' : '') + '">' +
+                            '<div class="verify-result-card__head">' +
+                            '<span style="font-size:12px;font-weight:600;color:' + (isRevoked ? 'var(--danger)' : 'var(--ok)') + '">' +
+                            (isRevoked ? 'Sertifikat Dicabut (Revoked)' : 'Terverifikasi / Sertifikat BNSP Valid') + '</span>' +
+                            '<span class="mono" style="color:var(--ink);font-size:12px">' + escHtml(cert.certId) + '</span></div>' +
+                            '<div class="verify-result-card__body">' +
+                            '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">' +
+                            '<span class="mono" style="color:var(--ink-muted);font-size:10.5px">Pratinjau Sertifikat Digital <span style="color:var(--accent-strong);margin-left:6px">' +
+                            escHtml(webp.mimeType) + ' · ' + webp.sizeKb + ' KB</span></span>' +
+                            '<div style="display:flex;gap:8px">' +
+                            '<button type="button" class="btn btn--soft btn--sm" data-modal-zoom>Perbesar</button>' +
+                            '<button type="button" class="btn btn--sm" data-modal-dl>Simpan WebP</button>' +
+                            '<a class="btn btn--ghost btn--sm" href="/verifikasi?cert=' + encodeURIComponent(cert.certId) + '">Halaman Cetak</a>' +
+                            '</div></div>' +
+                            '<div class="webp-frame"><button type="button" class="webp-frame__btn" data-modal-zoom><img src="' + webp.dataUrl + '" alt="Sertifikat ' + escHtml(cert.certId) + '"></button></div>' +
+                            '<div><div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--ink)">' + escHtml(cert.holder) + '</div>' +
+                            '<div style="font-size:13.5px;font-weight:500;color:var(--accent-strong)">' + escHtml(cert.scheme) + '</div></div>' +
+                            '<dl class="verify-dl">' +
+                            '<div><dt>Skema / Grup Unit</dt><dd>' + escHtml(cert.scheme) + ' / ' + escHtml(cert.unitGroup) + '</dd></div>' +
+                            '<div><dt>Asesor</dt><dd>' + escHtml(cert.assessor) + '</dd></div>' +
+                            '<div><dt>No. Registrasi BNSP</dt><dd style="font-family:var(--font-mono)">' + escHtml(cert.regBnsp) + '</dd></div>' +
+                            '<div><dt>Masa Berlaku</dt><dd>' + escHtml(cert.issuedLabel) + ' s/d ' + escHtml(cert.validLabel) + '</dd></div>' +
+                            '</dl>' +
+                            '<div class="curriculum-box"><div style="font-family:var(--font-mono);font-size:10.5px;color:var(--ink-muted);margin-bottom:4px">CAP INTEGRITAS / SHA-256</div>' +
+                            '<div style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink);word-break:break-all">' + escHtml(webp.groupedDigest) + '</div></div>' +
+                            '</div></div>';
+
+                        vResult.querySelectorAll('[data-modal-zoom]').forEach(function (btn) {
+                            btn.addEventListener('click', function () { openLightbox(cert.certId, webp); });
+                        });
+                        vResult.querySelector('[data-modal-dl]').addEventListener('click', function () {
+                            window.DmiCert.downloadWebp(cert.certId, webp.dataUrl);
+                        });
+                    });
+                })
+                .catch(function () {
+                    renderNotFound(clean);
+                })
+                .finally(function () {
+                    if (vSubmit) { vSubmit.disabled = false; vSubmit.textContent = 'Verifikasi'; }
+                });
+        };
+
+        document.querySelectorAll('[data-open-verify]').forEach(function (trigger) {
+            trigger.addEventListener('click', function () {
+                var preset = trigger.getAttribute('data-open-verify') || '';
+                verifyModal.classList.add('is-open');
+                document.body.style.overflow = 'hidden';
+                runLookup(preset);
+                if (!preset && vInput) vInput.focus();
+            });
+        });
+
+        if (vForm) {
+            vForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                runLookup(vInput ? vInput.value : '');
+            });
+        }
+
+        verifyModal.querySelectorAll('[data-close-verify]').forEach(function (el) {
+            el.addEventListener('click', closeVerify);
+        });
+        verifyModal.addEventListener('click', function (e) {
+            if (e.target === verifyModal) closeVerify();
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && verifyModal.classList.contains('is-open') && (!lightbox || !lightbox.classList.contains('is-open'))) {
+                closeVerify();
             }
         });
     }
