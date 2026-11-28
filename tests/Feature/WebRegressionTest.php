@@ -164,4 +164,80 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString('SERTIFIKAT KOMPETENSI', $verif);
         $this->assertStringContainsString('Direktur Utama', $verif);
     }
+
+    public function test_member_can_register_login_and_manage_own_registrations_on_web(): void
+    {
+        $batch = ProgramBatch::query()
+            ->where('program_id', 'bi-analyst')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->firstOrFail();
+        $batch->forceFill(['seats' => 3])->save();
+
+        // Daftar akun peserta baru lewat web -> otomatis login dan diarahkan ke /akun.
+        $this->post('/daftar-akun', [
+            'name' => 'Peserta Baru',
+            'email' => 'peserta.web@example.com',
+            'password' => 'SandiPeserta!123',
+            'password_confirmation' => 'SandiPeserta!123',
+        ])->assertRedirect('/akun');
+
+        $this->assertAuthenticated();
+        $this->get('/admin')->assertForbidden();
+
+        // Logout lalu login kembali lewat /masuk.
+        $this->post('/keluar')->assertRedirect('/');
+        $this->assertGuest();
+
+        $this->post('/masuk', [
+            'email' => 'peserta.web@example.com',
+            'password' => 'SandiPeserta!123',
+        ])->assertRedirect('/akun');
+
+        // Daftar program saat login -> tertaut ke user_uid dan tampil di /akun.
+        $this->post('/daftar', [
+            'programId' => 'bi-analyst',
+            'batchIndex' => 0,
+            'name' => 'Peserta Baru',
+            'email' => 'peserta.web@example.com',
+            'phone' => '081234567899',
+            'affiliation' => 'Umum',
+            'consent' => '1',
+        ])->assertRedirect();
+
+        $registration = Registration::query()->firstOrFail();
+        $this->assertSame(2, (int) $batch->fresh()->seats);
+
+        $portalHtml = $this->get('/akun')->assertOk()->getContent();
+        $this->assertStringContainsString($registration->reg_code, $portalHtml);
+        $this->assertStringContainsString('Batalkan pendaftaran', $portalHtml);
+
+        // Akun lain tidak boleh membatalkan pendaftaran milik peserta ini.
+        $other = User::factory()->create();
+        $this->actingAs($other)
+            ->patch('/akun/pendaftaran/'.$registration->reg_code.'/batal')
+            ->assertForbidden();
+
+        // Pemilik membatalkan -> status cancelled & kursi kembali ke 3.
+        $member = User::query()->where('email', 'peserta.web@example.com')->firstOrFail();
+        $this->actingAs($member)
+            ->patch('/akun/pendaftaran/'.$registration->reg_code.'/batal')
+            ->assertRedirect();
+
+        $this->assertSame('cancelled', $registration->fresh()->status);
+        $this->assertSame(3, (int) $batch->fresh()->seats);
+    }
+
+    public function test_admin_still_redirects_to_admin_panel_on_web_login(): void
+    {
+        $admin = User::factory()->admin()->create([
+            'email' => 'admin.login@example.com',
+            'password' => 'AdminPass!123',
+        ]);
+
+        $this->post('/masuk', [
+            'email' => $admin->email,
+            'password' => 'AdminPass!123',
+        ])->assertRedirect('/admin');
+    }
 }

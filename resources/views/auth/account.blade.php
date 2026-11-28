@@ -1,0 +1,90 @@
+@extends('layouts.site')
+
+@section('title', 'Portal Akun & Pendaftaran · TUK-2121-067')
+
+@section('content')
+<section class="section section--plain">
+    <div class="wrap" style="max-width:760px">
+        <div class="section__head" style="margin-bottom:24px;padding-bottom:18px">
+            <div>
+                <span class="mono">portal peserta &middot; {{ config('dmi.tuk') }}</span>
+                <h2 style="font-size:26px">Portal Akun &amp; Pendaftaran</h2>
+                <p style="font-size:13.5px;margin-top:4px">
+                    Kelola riwayat pendaftaran pelatihan dan akses admisi {{ config('dmi.tuk') }}.
+                </p>
+            </div>
+        </div>
+
+        @include('partials.flash')
+
+        <div class="panel" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin-bottom:18px">
+            <div style="min-width:0">
+                <div style="font-family:var(--font-display);font-size:17px;font-weight:700;color:var(--ink)">
+                    {{ $user->display_name ?: $user->email }}
+                </div>
+                <div style="font-size:13px;color:var(--ink-muted)">{{ $user->email }}</div>
+                <div class="mono" style="margin-top:6px;font-size:10.5px">
+                    {{ $isAdmin ? 'Administrator '.config('dmi.tuk') : 'Akun Peserta Terverifikasi' }}
+                </div>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+                @if ($isAdmin)
+                    <a class="btn" href="{{ route('admin.dashboard') }}">Buka Panel Admin TUK</a>
+                @endif
+                <form method="POST" action="{{ route('logout') }}">
+                    @csrf
+                    <button class="btn btn--ghost" type="submit">Keluar</button>
+                </form>
+            </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+            <h3 class="mono" style="color:var(--ink-muted)">Riwayat Pendaftaran Saya ({{ $registrations->count() }})</h3>
+            <a href="{{ route('home') }}#katalog" style="font-size:12.5px;font-weight:600;color:var(--accent-strong)">+ Daftar skema lain</a>
+        </div>
+
+        @if ($registrations->isEmpty())
+            <div class="empty">
+                <p style="font-weight:600;color:var(--ink)">Belum ada pendaftaran tertaut</p>
+                <p style="font-size:13.5px;color:var(--ink-soft);max-width:44ch;margin:6px auto 16px">
+                    Belum ada pendaftaran yang tertaut dengan akun ini. Pilih skema pada katalog untuk mendaftar.
+                </p>
+                <a class="btn btn--accent" href="{{ route('home') }}#katalog">Jelajahi Katalog</a>
+            </div>
+        @else
+            <div style="display:grid;gap:12px">
+                @foreach ($registrations as $reg)
+                    <article class="panel panel--sm" style="display:grid;gap:8px">
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+                            <code style="font-family:var(--font-mono);font-size:12.5px;font-weight:700;color:var(--accent-strong)">{{ $reg->reg_code }}</code>
+                            <span class="badge badge--{{ $reg->status }}">{{ $reg->status }}</span>
+                        </div>
+                        <div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--ink)">
+                            {{ $reg->program_title }}
+                        </div>
+                        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--ink-muted)">
+                            <span>{{ $reg->batch_label }} &middot; {{ $reg->batch_place }}</span>
+                            <strong class="tabular" style="color:var(--ink)">Rp {{ number_format((int) $reg->total_price, 0, ',', '.') }}</strong>
+                        </div>
+                        @if ($reg->admin_note)
+                            <p style="font-size:12.5px;color:var(--ink-soft);padding-top:8px;border-top:1px solid var(--line)">
+                                Catatan admisi: {{ $reg->admin_note }}
+                            </p>
+                        @endif
+                        @if ($reg->status === 'pending')
+                            <form method="POST" action="{{ route('account.cancel', ['regCode' => $reg->reg_code]) }}" style="padding-top:4px">
+                                @csrf
+                                @method('PATCH')
+                                <button type="submit" class="btn btn--ghost btn--sm" style="color:var(--danger);border-color:color-mix(in srgb, var(--danger) 35%, transparent)">
+                                    Batalkan pendaftaran
+                                </button>
+                            </form>
+                        @endif
+                    </article>
+                @endforeach
+            </div>
+        @endif
+    </div>
+</section>
+@endsection

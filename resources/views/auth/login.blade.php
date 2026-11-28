@@ -1,29 +1,63 @@
 @extends('layouts.site')
 
-@section('title', 'Masuk Admin · TUK-2121-067')
+@section('title', 'Masuk & Daftar Akun · TUK-2121-067')
 
 @section('content')
-<section class="section">
-    <div class="wrap" style="max-width:460px">
-        <div class="section__head">
+@php
+    $activeTab = old('_auth_tab', ($errors->has('name') || $errors->has('password_confirmation')) ? 'register' : ($initialTab ?? 'login'));
+@endphp
+<section class="section section--plain">
+    <div class="wrap" style="max-width:500px">
+        <div class="section__head" style="margin-bottom:24px;padding-bottom:18px">
             <div>
-                <span class="mono">panel admisi</span>
-                <h2>Masuk administrator</h2>
-                <p>Akun administrator TUK-2121-067. Peserta tidak memerlukan akun untuk mendaftar atau memverifikasi sertifikat.</p>
+                <span class="mono">portal akun &middot; {{ config('dmi.tuk') }}</span>
+                <h2 style="font-size:26px" data-auth-heading>
+                    {{ $activeTab === 'register' ? 'Daftar Akun Peserta' : 'Masuk Portal Dharma Masagi' }}
+                </h2>
+                <p style="font-size:13.5px;margin-top:4px">
+                    Gunakan email dan kata sandi untuk mengakses riwayat pendaftaran peserta atau Panel Admin.
+                </p>
             </div>
+        </div>
+
+        <div class="auth-tabs" role="tablist" aria-label="Pilih mode autentikasi">
+            <button
+                type="button"
+                role="tab"
+                data-auth-tab="login"
+                aria-selected="{{ $activeTab === 'login' ? 'true' : 'false' }}"
+                class="{{ $activeTab === 'login' ? 'is-active' : '' }}"
+            >
+                Masuk
+            </button>
+            <button
+                type="button"
+                role="tab"
+                data-auth-tab="register"
+                aria-selected="{{ $activeTab === 'register' ? 'true' : 'false' }}"
+                class="{{ $activeTab === 'register' ? 'is-active' : '' }}"
+            >
+                Daftar Akun
+            </button>
         </div>
 
         @include('partials.flash')
 
-        <form method="POST" action="{{ route('login') }}" class="panel">
+        <form
+            method="POST"
+            action="{{ route('login') }}"
+            class="panel {{ $activeTab === 'login' ? '' : 'is-hidden' }}"
+            data-auth-panel="login"
+        >
             @csrf
+            <input type="hidden" name="_auth_tab" value="login">
             <div class="field">
-                <label for="email">Email</label>
-                <input id="email" name="email" type="email" required autofocus autocomplete="username" value="{{ old('email') }}">
+                <label for="loginEmail">Email</label>
+                <input id="loginEmail" name="email" type="email" required autofocus autocomplete="username" placeholder="nama@email.com" value="{{ $activeTab === 'login' ? old('email') : '' }}">
             </div>
             <div class="field">
-                <label for="password">Kata sandi</label>
-                <input id="password" name="password" type="password" required autocomplete="current-password">
+                <label for="loginPassword">Kata sandi</label>
+                <input id="loginPassword" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan kata sandi">
             </div>
             <div class="field">
                 <label class="check">
@@ -31,12 +65,35 @@
                     <span>Ingat perangkat ini</span>
                 </label>
             </div>
-            <button class="btn" type="submit" style="width:100%">Masuk</button>
+            <button class="btn btn--accent btn--lg" type="submit" style="width:100%">Masuk</button>
         </form>
 
-        <p style="font-size:12px;color:var(--ink-muted);margin-top:14px">
-            Kredensial default dibuat saat seeder dijalankan dengan ADMIN_EMAIL dan ADMIN_PASSWORD pada berkas <code>.env</code>.
-        </p>
+        <form
+            method="POST"
+            action="{{ route('register.store') }}"
+            class="panel {{ $activeTab === 'register' ? '' : 'is-hidden' }}"
+            data-auth-panel="register"
+        >
+            @csrf
+            <input type="hidden" name="_auth_tab" value="register">
+            <div class="field">
+                <label for="regAccountName">Nama lengkap *</label>
+                <input id="regAccountName" name="name" type="text" required minlength="3" maxlength="120" autocomplete="name" placeholder="Nama lengkap sesuai identitas" value="{{ $activeTab === 'register' ? old('name') : '' }}">
+            </div>
+            <div class="field">
+                <label for="regAccountEmail">Email *</label>
+                <input id="regAccountEmail" name="email" type="email" required maxlength="160" autocomplete="email" placeholder="nama@email.com" value="{{ $activeTab === 'register' ? old('email') : '' }}">
+            </div>
+            <div class="field">
+                <label for="regAccountPassword">Kata sandi * <span style="font-weight:400;color:var(--ink-muted)">(min. 8 karakter)</span></label>
+                <input id="regAccountPassword" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="Minimal 8 karakter">
+            </div>
+            <div class="field">
+                <label for="regAccountPasswordConfirm">Konfirmasi kata sandi *</label>
+                <input id="regAccountPasswordConfirm" name="password_confirmation" type="password" required minlength="8" autocomplete="new-password" placeholder="Ulangi kata sandi">
+            </div>
+            <button class="btn btn--accent btn--lg" type="submit" style="width:100%">Buat Akun Peserta</button>
+        </form>
     </div>
 </section>
 @endsection

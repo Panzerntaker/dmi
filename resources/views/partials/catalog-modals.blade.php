@@ -106,13 +106,13 @@
 
             <div class="field" style="margin-bottom:0">
                 <label for="modalName">Nama lengkap *</label>
-                <input id="modalName" name="name" type="text" required minlength="3" maxlength="120" placeholder="Sesuai kartu identitas">
+                <input id="modalName" name="name" type="text" required minlength="3" maxlength="120" value="{{ auth()->user()?->display_name }}" placeholder="Sesuai kartu identitas">
             </div>
 
             <div class="field-row">
                 <div class="field" style="margin-bottom:0">
                     <label for="modalEmail">Email *</label>
-                    <input id="modalEmail" name="email" type="email" required maxlength="160" placeholder="nama@email.com">
+                    <input id="modalEmail" name="email" type="email" required maxlength="160" value="{{ auth()->user()?->email }}" placeholder="nama@email.com">
                 </div>
                 <div class="field" style="margin-bottom:0">
                     <label for="modalPhone">Nomor WhatsApp *</label>

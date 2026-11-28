@@ -33,9 +33,19 @@ Route::post('/daftar', [RegistrationController::class, 'store'])
 Route::middleware('guest')->group(function (): void {
     Route::get('/masuk', [AuthController::class, 'create'])->name('login');
     Route::post('/masuk', [AuthController::class, 'store'])->middleware('throttle:auth');
+    Route::get('/daftar-akun', [AuthController::class, 'createRegister'])->name('register');
+    Route::post('/daftar-akun', [AuthController::class, 'register'])
+        ->middleware('throttle:auth')
+        ->name('register.store');
 });
 
-Route::post('/keluar', [AuthController::class, 'destroy'])->middleware('auth')->name('logout');
+Route::middleware('auth')->group(function (): void {
+    Route::post('/keluar', [AuthController::class, 'destroy'])->name('logout');
+    Route::get('/akun', [AuthController::class, 'portal'])->name('account');
+    Route::patch('/akun/pendaftaran/{regCode}/batal', [AuthController::class, 'cancelRegistration'])
+        ->where('regCode', '[A-Za-z0-9\-]+')
+        ->name('account.cancel');
+});
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group(function (): void {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');

@@ -127,12 +127,12 @@
 
                         <div class="field">
                             <label for="regName">Nama lengkap *</label>
-                            <input id="regName" name="name" type="text" required minlength="3" maxlength="120" value="{{ old('name') }}">
+                            <input id="regName" name="name" type="text" required minlength="3" maxlength="120" value="{{ old('name', auth()->user()?->display_name) }}">
                         </div>
 
                         <div class="field">
                             <label for="regEmail">Email *</label>
-                            <input id="regEmail" name="email" type="email" required maxlength="160" value="{{ old('email') }}">
+                            <input id="regEmail" name="email" type="email" required maxlength="160" value="{{ old('email', auth()->user()?->email) }}">
                         </div>
 
                         <div class="field">
