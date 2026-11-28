@@ -95,7 +95,19 @@ body {
   font-family: var(--font-body);
   font-size: 16px;
   line-height: 1.6;
-  transition: background-color 180ms ease, color 180ms ease;
+  transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1), color 200ms ease;
+}
+
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition: background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+              color 220ms ease,
+              border-color 280ms ease,
+              box-shadow 280ms ease,
+              fill 220ms ease,
+              stroke 220ms ease !important;
 }
 
 body ::selection { background: var(--accent); color: #fff; }
@@ -2363,7 +2375,6 @@ html.dark .admin-btn-accent:hover { background: #ff8a4f; }
 .admin-main {
   flex: 1;
   width: 100%;
-  max-width: 1280px;
   padding: 28px 32px 60px;
 }
 
@@ -2611,6 +2622,11 @@ html.dark .admin-filter-btn.is-active {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+@media (min-width: 1536px) {
+  .admin-program-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .admin-program-card {

@@ -107,18 +107,6 @@
                     <span>Ekspor CSV Pendaftaran</span>
                 </a>
             </div>
-
-            <div class="admin-db-footnote">
-                <div class="admin-db-footnote__title">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-ink);" aria-hidden="true">
-                        <ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>
-                    </svg>
-                    <span>Siap Deploy 1GB VPS &amp; MySQL</span>
-                </div>
-                <p>
-                    Skema tabel MySQL 8 / MariaDB siap pakai tersedia di proyek (<code>database/mysql-schema.sql</code>) dengan frontend ringan dan total pemasukan lunas <strong>Rp {{ number_format($revenue, 0, ',', '.') }}</strong>.
-                </p>
-            </div>
         </div>
     </div>
 @endsection

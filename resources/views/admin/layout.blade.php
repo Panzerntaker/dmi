@@ -171,9 +171,16 @@
 
 <script>
     (function () {
+        var timer = null;
         document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                var isDark = document.documentElement.classList.toggle('dark');
+                var root = document.documentElement;
+                root.classList.add('theme-transitioning');
+                clearTimeout(timer);
+                timer = setTimeout(function () {
+                    root.classList.remove('theme-transitioning');
+                }, 320);
+                var isDark = root.classList.toggle('dark');
                 try { localStorage.setItem('dmi_theme', isDark ? 'dark' : 'light'); } catch (e) {}
             });
         });
