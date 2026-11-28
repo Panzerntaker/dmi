@@ -8,41 +8,54 @@
         $pf = $prefill ?? [
             'holder' => '',
             'scheme' => 'Business Intelligence Analyst',
-            'unitGroup' => 'J.62DMI00',
+            'unitGroup' => 'J.620100',
             'issued' => now()->toDateString(),
-            'regBnsp' => 'MET.000.002121.2023',
+            'regBnsp' => 'MET.000.004921 2022',
         ];
         $defaultAssessor = old('assessor', $assessorOptions[0] ?? 'Yulianawati, SE., M.Pd., C.DMP., Gr.');
     @endphp
 
     <div class="admin-cert-grid">
-        <form method="POST" action="{{ route('admin.certificates.store') }}" class="admin-panel" id="certIssueForm">
+        <form method="POST" action="{{ route('admin.certificates.store') }}" class="admin-panel" id="certIssueForm" style="padding: 20px;">
             @csrf
-            <div class="admin-panel__head">
-                <h2 style="display: inline-flex; align-items: center; gap: 8px;">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-ink);" aria-hidden="true">
-                        <circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>
-                    </svg>
-                    <span>Terbitkan Sertifikat BNSP Baru</span>
+
+            <div style="margin-bottom: 16px;">
+                <h2 style="font-size: 14px; font-weight: 700; color: var(--ink); margin: 0;">
+                    Terbitkan Sertifikat BNSP Baru
                 </h2>
-                <span class="badge" id="certIdModeBadge">Auto</span>
+                <p class="muted" style="font-size: 12px; margin-top: 2px;">
+                    Sertifikat langsung dapat diverifikasi pada portal publik beserta cap SHA-256.
+                </p>
             </div>
 
-            <div class="admin-panel__body" style="display: grid; gap: 14px;">
+            <div style="display: grid; gap: 12px; font-size: 12px;">
                 <div>
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px;">
-                        <label for="cId" style="margin: 0; font-size: 12px;">Nomor Sertifikat (certId)</label>
-                        <button type="button" id="cIdAutoBtn" class="admin-pill-btn" style="height: 26px; padding: 0 10px; font-size: 11px;">
-                            Auto
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px;">
+                        <label for="cId" style="margin: 0; font-size: 12px; font-weight: 500;">ID Sertifikat (DMI-BNSP-YYYY-XX-NNNN)</label>
+                        <span id="certIdModeBadge" class="mono" style="font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent-ink);">
+                            Otomatis
+                        </span>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <input id="cId" name="certId" type="text" required class="mono" style="text-transform: uppercase; flex: 1;"
+                               value="{{ old('certId', $suggestedCertId ?? '') }}"
+                               placeholder="DMI-BNSP-2026-BI-0001">
+                        <button type="button" id="cIdAutoBtn" class="admin-pill-btn" style="height: 40px; padding: 0 12px; flex-shrink: 0;">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+                                <path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+                                <path d="M8 16H3v5"/>
+                            </svg>
+                            <span>Auto</span>
                         </button>
                     </div>
-                    <input id="cId" name="certId" type="text" required class="mono"
-                           value="{{ old('certId', $suggestedCertId ?? '') }}"
-                           placeholder="DMI-BNSP-2026-BI-0001">
+                    <p class="muted" style="margin-top: 4px; font-size: 11px;">
+                        Otomatis mengikuti kode skema &amp; tahun terbit (tetap bisa diubah manual).
+                    </p>
                 </div>
 
                 <div>
-                    <label for="cHolder" style="font-size: 12px;">Nama Lengkap Pemegang (sesuai KTP) <span class="req">*</span></label>
+                    <label for="cHolder" style="font-size: 12px; font-weight: 500;">Nama Pemegang Sertifikat</label>
                     <input id="cHolder" name="holder" type="text" required
                            value="{{ old('holder', $pf['holder']) }}"
                            placeholder="Nama lengkap sesuai KTP">
@@ -50,7 +63,7 @@
 
                 <div class="admin-form-grid-2">
                     <div>
-                        <label for="cScheme" style="font-size: 12px;">Skema Kompetensi <span class="req">*</span></label>
+                        <label for="cScheme" style="font-size: 12px; font-weight: 500;">Skema Kompetensi</label>
                         <input id="cScheme" name="scheme" type="text" required list="certSchemeSuggestions"
                                value="{{ old('scheme', $pf['scheme']) }}">
                         <datalist id="certSchemeSuggestions">
@@ -62,7 +75,7 @@
                         </datalist>
                     </div>
                     <div>
-                        <label for="cGroup" style="font-size: 12px;">Grup Unit SKKNI</label>
+                        <label for="cGroup" style="font-size: 12px; font-weight: 500;">Grup Unit SKKNI</label>
                         <input id="cGroup" name="unitGroup" type="text" class="mono"
                                value="{{ old('unitGroup', $pf['unitGroup']) }}">
                     </div>
@@ -70,23 +83,27 @@
 
                 <div class="admin-form-grid-2">
                     <div>
-                        <label for="cIssued" style="font-size: 12px;">Tanggal Terbit (Berlaku 3 Thn) <span class="req">*</span></label>
+                        <label for="cIssued" style="font-size: 12px; font-weight: 500;">Tanggal Terbit (Berlaku 3 Thn)</label>
                         <input id="cIssued" name="issued" type="date" required
                                value="{{ old('issued', $pf['issued']) }}">
                     </div>
                     <div>
-                        <label for="cRegBnsp" style="font-size: 12px;">No. Registrasi Asesor BNSP <span class="req">*</span></label>
+                        <label for="cRegBnsp" style="font-size: 12px; font-weight: 500;">No. Registrasi Asesor BNSP</label>
                         <input id="cRegBnsp" name="regBnsp" type="text" required class="mono"
                                value="{{ old('regBnsp', $pf['regBnsp']) }}">
                     </div>
                 </div>
 
                 <div>
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px;">
-                        <label for="cAssessorSelect" style="margin: 0; font-size: 12px;">Asesor Penguji <span class="req">*</span></label>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px;">
+                        <label for="cAssessorSelect" style="margin: 0; font-size: 12px; font-weight: 500;">Asesor Penguji</label>
                         <button type="button" id="cAssessorAddToggle"
-                                style="background: transparent; border: 0; padding: 0; font-size: 11px; font-weight: 700; color: var(--accent-ink); cursor: pointer;">
-                            + Tambah Custom
+                                style="background: transparent; border: 0; padding: 0; font-size: 11px; font-weight: 600; color: var(--accent-ink); cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+                                <line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>
+                            </svg>
+                            <span>Tambah Custom</span>
                         </button>
                     </div>
 
@@ -110,16 +127,16 @@
                     </div>
                 </div>
 
-                <div class="admin-digest-box" id="cDigestPreviewBox">
+                <div class="admin-digest-box" id="cDigestPreviewBox" style="display: {{ trim((string) old('holder', $pf['holder'])) !== '' ? 'block' : 'none' }};">
                     <div class="admin-digest-box__label" id="cDigestLabel">
                         Pratinjau Cap SHA-256
                     </div>
                     <div class="admin-digest-box__hash" id="cDigestValue">
-                        Isi nama pemegang dan skema untuk melihat cap SHA-256 sertifikat...
+                        Isi nama pemegang untuk melihat pratinjau cap SHA-256...
                     </div>
                 </div>
 
-                <button type="submit" class="admin-btn-accent" style="width: 100%; height: 42px;">
+                <button type="submit" class="admin-btn-accent" style="width: 100%; height: 44px; margin-top: 4px;">
                     Terbitkan Sertifikat &amp; Simpan
                 </button>
             </div>
@@ -128,10 +145,6 @@
         <div class="admin-panel">
             <div class="admin-panel__head">
                 <h2>Registri Sertifikat ({{ $certificates->total() }})</h2>
-                <form method="GET" action="{{ route('admin.certificates') }}" class="admin-search">
-                    <input type="search" name="q" value="{{ $q }}" placeholder="Cari ID, pemegang, skema..." style="width: 210px; height: 34px;">
-                    <button type="submit" class="admin-btn-navy" style="height: 34px;">Cari</button>
-                </form>
             </div>
 
             <div class="admin-divider-list">
@@ -154,49 +167,44 @@
                     @endphp
                     <div class="admin-divider-item" style="display: grid; gap: 6px;">
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-                            <code class="mono" style="font-weight: 700; color: var(--accent-ink);">{{ $c->cert_id }}</code>
-                            <span class="badge badge--{{ $c->status }}">
+                            <code class="mono" style="font-weight: 700; color: var(--accent-ink); font-size: 12px;">{{ $c->cert_id }}</code>
+                            <span class="mono admin-cert-status {{ $c->status === 'active' ? 'is-active' : 'is-revoked' }}">
                                 {{ $c->status === 'active' ? 'Aktif' : 'Dicabut' }}
                             </span>
                         </div>
 
-                        <div style="font-size: 14px; font-weight: 700; color: var(--ink);">{{ $c->holder }}</div>
+                        <div style="font-size: 14px; font-weight: 600; color: var(--ink);">{{ $c->holder }}</div>
 
-                        <div class="muted" style="font-size: 12px;">
+                        <div style="font-size: 12px; color: var(--ink-soft);">
                             {{ $c->scheme }}
                             @if($c->unit_group) ({{ $c->unit_group }})@endif
                             &middot; {{ $c->issued_label }} s/d {{ $c->valid_label }}
                         </div>
 
-                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 6px;">
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 6px;">
                             <button type="button"
                                     class="admin-btn-navy"
-                                    style="height: 32px; padding: 0 11px; font-size: 11.5px;"
+                                    style="height: 32px; padding: 0 12px; font-size: 11.5px;"
                                     data-cert-download='@json($certPayload)'>
-                                Unduh WebP
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>
+                                </svg>
+                                <span>Unduh WebP</span>
                             </button>
 
                             <button type="button"
                                     class="admin-pill-btn"
-                                    style="height: 32px; padding: 0 11px; font-size: 11.5px;"
+                                    style="height: 32px; padding: 0 12px; font-size: 11.5px;"
                                     data-cert-preview='@json($certPayload)'>
                                 Pratinjau Verifikasi (WebP)
                             </button>
-
-                            <a href="{{ route('verifikasi', ['id' => $c->cert_id]) }}"
-                               target="_blank"
-                               rel="noopener"
-                               class="admin-pill-btn"
-                               style="height: 32px; padding: 0 10px; font-size: 11.5px;">
-                                Buka Halaman Publik
-                            </a>
 
                             <form method="POST" action="{{ route('admin.certificates.update', $c->cert_id) }}" style="margin-left: auto;">
                                 @csrf
                                 @method('PATCH')
                                 <input type="hidden" name="status" value="{{ $c->status === 'active' ? 'revoked' : 'active' }}">
                                 <button type="submit"
-                                        style="background: transparent; border: 0; padding: 4px 6px; font-size: 11.5px; font-weight: 600; color: var(--ink-muted); cursor: pointer;">
+                                        style="background: transparent; border: 0; padding: 4px 2px; font-size: 11.5px; font-weight: 500; color: var(--ink-muted); cursor: pointer;">
                                     {{ $c->status === 'active' ? 'Cabut Sertifikat' : 'Aktifkan Kembali' }}
                                 </button>
                             </form>
@@ -204,7 +212,7 @@
                     </div>
                 @empty
                     <div class="muted" style="padding: 36px; text-align: center;">
-                        Belum ada sertifikat yang tercatat pada filter ini.
+                        Belum ada sertifikat yang tercatat.
                     </div>
                 @endforelse
             </div>
@@ -274,6 +282,7 @@
             var cCustomInput = document.getElementById('cCustomAssessorInput');
             var cCustomSave = document.getElementById('cCustomAssessorSave');
             var cCustomCancel = document.getElementById('cCustomAssessorCancel');
+            var digestBox = document.getElementById('cDigestPreviewBox');
             var digestLabel = document.getElementById('cDigestLabel');
             var digestValue = document.getElementById('cDigestValue');
 
@@ -297,22 +306,23 @@
                 var seq = String(nextSeq).padStart(4, '0');
                 cId.value = 'DMI-BNSP-' + yr + '-' + code + '-' + seq;
                 isManualId = false;
-                if (cIdModeBadge) cIdModeBadge.textContent = 'Auto';
+                if (cIdModeBadge) cIdModeBadge.textContent = 'Otomatis';
                 updateDigestPreview();
             }
 
             function updateDigestPreview() {
                 if (!window.DmiCert || !window.DmiCert.computeDigest) return;
+                if (!cHolder.value.trim()) {
+                    if (digestBox) digestBox.style.display = 'none';
+                    return;
+                }
+                if (digestBox) digestBox.style.display = 'block';
                 var issuedIso = cIssued.value;
                 var validIso = addYears(issuedIso, 3);
                 var issuedLbl = fmtIndo(issuedIso);
                 var validLbl = fmtIndo(validIso);
                 if (digestLabel) {
                     digestLabel.textContent = 'Pratinjau Cap SHA-256 (' + issuedLbl + ' s/d ' + validLbl + ')';
-                }
-                if (!cHolder.value.trim()) {
-                    digestValue.textContent = 'Isi nama pemegang untuk melihat pratinjau cap SHA-256...';
-                    return;
                 }
                 window.DmiCert.computeDigest({
                     certId: cId.value.trim(),
@@ -395,7 +405,6 @@
                 });
             }
 
-            // Modal WebP Preview & Direct Download
             var modal = document.getElementById('adminCertModal');
             var modalTitle = document.getElementById('adminCertModalTitle');
             var modalImg = document.getElementById('adminCertModalImg');

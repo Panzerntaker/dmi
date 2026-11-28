@@ -466,12 +466,15 @@ class AdminController extends Controller
             'outcome' => ['required', 'string', 'max:2000'],
             'delivery' => ['required', 'string', 'max:400'],
             'active' => ['nullable', 'boolean'],
+            'batch_label' => ['nullable', 'string', 'max:120'],
+            'batch_place' => ['nullable', 'string', 'max:120'],
+            'batch_seats' => ['nullable', 'integer', 'min:0', 'max:1000'],
         ]);
 
         $schemeLabel = $data['scheme'] === 'bnsp' ? 'Sertifikasi BNSP (SKKNI)' : 'Pelatihan Mandiri';
         $catLabel = ['data' => 'Data & BI', 'rpl' => 'Rekayasa Perangkat Lunak', 'bisnis' => 'Bisnis & Manajemen'][$data['cat']];
 
-        Program::create([
+        $program = Program::create([
             'id' => $data['id'],
             'reg_code' => strtoupper($data['reg_code']),
             'title' => $data['title'],
@@ -493,6 +496,16 @@ class AdminController extends Controller
             'curriculum_json' => [],
             'active' => (bool) ($data['active'] ?? false),
         ]);
+
+        if (! empty($data['batch_label']) && ! empty($data['batch_place'])) {
+            $program->batches()->create([
+                'label' => trim((string) $data['batch_label']),
+                'mode' => 'offline',
+                'place' => trim((string) $data['batch_place']),
+                'seats' => (int) ($data['batch_seats'] ?? 15),
+                'sort_order' => 0,
+            ]);
+        }
 
         return redirect()
             ->route('admin.programs')
@@ -519,6 +532,9 @@ class AdminController extends Controller
                 'outcome' => ['required', 'string', 'max:2000'],
                 'delivery' => ['required', 'string', 'max:400'],
                 'active' => ['nullable', 'boolean'],
+                'batch_label' => ['nullable', 'string', 'max:120'],
+                'batch_place' => ['nullable', 'string', 'max:120'],
+                'batch_seats' => ['nullable', 'integer', 'min:0', 'max:1000'],
             ]);
 
             $program->fill([
@@ -538,6 +554,20 @@ class AdminController extends Controller
                 'delivery' => $data['delivery'],
                 'active' => (bool) ($data['active'] ?? false),
             ])->save();
+
+            if (! empty($data['batch_label']) && ! empty($data['batch_place'])) {
+                $firstBatch = $program->batches()->first();
+                $batchPayload = [
+                    'label' => trim((string) $data['batch_label']),
+                    'place' => trim((string) $data['batch_place']),
+                    'seats' => (int) ($data['batch_seats'] ?? 15),
+                ];
+                if ($firstBatch !== null) {
+                    $firstBatch->fill($batchPayload)->save();
+                } else {
+                    $program->batches()->create($batchPayload + ['mode' => 'offline', 'sort_order' => 0]);
+                }
+            }
 
             return back()->with('status', 'Program '.$program->title.' diperbarui.');
         }

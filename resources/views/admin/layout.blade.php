@@ -28,28 +28,25 @@
     $navCounts = $adminNavCounts ?? ['pending' => 0, 'inquiries' => 0];
 @endphp
 
-<div class="admin-shell">
-    <div class="admin-backdrop" id="adminSidebarBackdrop"></div>
-
-    <aside class="admin-side" id="adminSidebar" aria-label="Navigasi panel admin">
+<div class="admin-shell" data-testid="admin-panel-root">
+    <aside class="admin-side" aria-label="Navigasi Panel Admin">
         <div class="admin-side__brand">
             <a href="{{ route('admin.dashboard') }}" class="admin-side__brand-left">
-                <span class="admin-side__brand-mark">
-                    <img src="{{ asset('images/dmi-brand-mark.png') }}" alt="Logo {{ config('dmi.short') }}">
-                </span>
-                <span>
+                <img src="{{ asset('images/dmi-brand-mark.png') }}" alt="Dharma Masagi" class="admin-side__brand-logo">
+                <div style="min-width: 0;">
                     <b>Admin TUK</b>
                     <small>{{ config('dmi.tuk') }}</small>
-                </span>
+                </div>
             </a>
-            <button type="button" class="admin-side__close" id="adminSidebarClose" aria-label="Tutup menu admin">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+            <a href="{{ route('home') }}" class="admin-side__mobile-exit">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
                 </svg>
-            </button>
+                <span>Situs</span>
+            </a>
         </div>
 
-        <nav class="admin-nav">
+        <nav class="admin-nav" aria-label="Navigasi Panel Admin">
             <a href="{{ route('admin.dashboard') }}"
                class="admin-nav__link {{ request()->routeIs('admin.dashboard') ? 'is-active' : '' }}">
                 <span class="admin-nav__label">
@@ -112,24 +109,19 @@
         </nav>
 
         <div class="admin-side__foot">
-            <div class="admin-side__user">
-                <div class="admin-side__user-email" title="{{ auth()->user()?->email }}">{{ auth()->user()?->email }}</div>
-                <div class="admin-side__live">
-                    <span class="admin-side__dot"></span>
-                    <span>DATABASE LIVE</span>
-                </div>
-            </div>
+            <div class="admin-side__user-email" title="{{ auth()->user()?->email }}">{{ auth()->user()?->email }}</div>
+            <div class="admin-side__live">Database Live</div>
 
             <div class="admin-side__actions">
                 <a href="{{ route('home') }}" class="admin-pill-btn admin-pill-btn--full">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                        <path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
                     </svg>
                     <span>Situs Publik</span>
                 </a>
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf
-                    <button type="submit" class="admin-pill-btn" style="width: 36px; padding: 0;" title="Keluar" aria-label="Keluar dari akun admin">
+                    <button type="submit" class="admin-pill-btn admin-pill-btn--logout" title="Keluar" aria-label="Keluar dari akun admin">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>
                         </svg>
@@ -142,17 +134,13 @@
     <div class="admin-workspace">
         <header class="admin-topbar">
             <div class="admin-topbar__left">
-                <button type="button" class="admin-topbar__menu-btn" id="adminSidebarOpen" aria-label="Buka menu navigasi admin">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>
-                    </svg>
-                </button>
                 <span class="admin-topbar__crumb">Panel Admin</span>
-                <span class="admin-topbar__crumb">/</span>
-                <span class="admin-topbar__title">@yield('tab_label', 'Ringkasan')</span>
+                <span class="admin-topbar__sep">/</span>
+                <h1 class="admin-topbar__title">@yield('tab_label', 'Ringkasan')</h1>
             </div>
 
             <div class="admin-topbar__right">
+                <span class="admin-topbar__status">Sesi Aktif (Database Live)</span>
                 <button type="button" class="admin-icon-btn" data-theme-toggle title="Ubah Mode Gelap/Terang" aria-label="Ubah Mode Gelap/Terang">
                     <svg class="admin-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
@@ -163,9 +151,9 @@
                         <path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
                     </svg>
                 </button>
-                <a href="{{ route('home') }}" class="admin-pill-btn">
+                <a href="{{ route('home') }}" class="admin-pill-btn admin-topbar__back">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                        <path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
                     </svg>
                     <span>Kembali ke Situs</span>
                 </a>
@@ -189,21 +177,6 @@
                 try { localStorage.setItem('dmi_theme', isDark ? 'dark' : 'light'); } catch (e) {}
             });
         });
-
-        var sidebar = document.getElementById('adminSidebar');
-        var backdrop = document.getElementById('adminSidebarBackdrop');
-        var openBtn = document.getElementById('adminSidebarOpen');
-        var closeBtn = document.getElementById('adminSidebarClose');
-
-        function setSidebar(open) {
-            if (!sidebar || !backdrop) return;
-            sidebar.classList.toggle('is-open', open);
-            backdrop.classList.toggle('is-open', open);
-        }
-
-        if (openBtn) openBtn.addEventListener('click', function () { setSidebar(true); });
-        if (closeBtn) closeBtn.addEventListener('click', function () { setSidebar(false); });
-        if (backdrop) backdrop.addEventListener('click', function () { setSidebar(false); });
     })();
 </script>
 @stack('scripts')

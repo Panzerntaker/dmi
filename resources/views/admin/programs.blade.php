@@ -4,153 +4,192 @@
 @section('tab_label', 'Katalog & Batch')
 
 @section('admin_content')
-    <div class="admin-toolbar" style="margin-bottom: 14px;">
+    @php
+        $openCreateOnLoad = request()->boolean('new') || ($errors->any() && old('_form') === 'create');
+    @endphp
+
+    <div class="admin-toolbar" style="margin-bottom: 16px;">
         <div>
-            <h1 style="font-size: 20px; font-weight: 800; letter-spacing: -0.02em; margin: 0;">
-                Katalog Program &amp; Kuota Batch ({{ $programs->count() }})
-            </h1>
-            <p class="muted" style="font-size: 12.5px; margin-top: 3px;">
-                Kelola skema BNSP dan pelatihan mandiri, rincian tarif, serta pantau sisa kursi tiap batch.
+            <h2 style="font-size: 16px; font-weight: 700; color: var(--ink); margin: 0;">
+                Manajemen Skema, Biaya &amp; Kuota Batch
+            </h2>
+            <p class="muted" style="font-size: 12px; margin-top: 2px;">
+                Perubahan harga, jadwal batch, atau status aktif langsung tampil pada katalog publik.
             </p>
         </div>
+
+        <button type="button" id="toggleNewProgramBtn" class="admin-btn-accent" style="height: 40px; padding: 0 16px;">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14"/><path d="M12 5v14"/>
+            </svg>
+            <span>Tambah Program</span>
+        </button>
     </div>
 
-    <details class="program-editor" id="new-program-panel" style="margin-bottom: 22px;" @if($errors->any() && old('_form') === 'create') open @endif>
-        <summary>
-            <span>+ Tambah Program Baru</span>
-            <span class="mono muted" style="font-size: 10.5px;">Buka formulir program &rarr;</span>
-        </summary>
-        <form method="POST" action="{{ route('admin.programs.store') }}" class="program-editor__body">
-            @csrf
-            <input type="hidden" name="_form" value="create">
-            <div class="program-editor__grid">
-                <div>
-                    <label for="new-id">Slug ID Program <span class="req">*</span></label>
-                    <input id="new-id" name="id" required pattern="[a-z0-9][a-z0-9\-]*"
-                           value="{{ old('id') }}" placeholder="contoh: data-engineer-bnsp">
-                </div>
-                <div>
-                    <label for="new-reg-code">Kode Registrasi <span class="req">*</span></label>
-                    <input id="new-reg-code" name="reg_code" required maxlength="6"
-                           value="{{ old('reg_code') }}" placeholder="contoh: DE">
-                </div>
-                <div>
-                    <label for="new-title">Judul Program <span class="req">*</span></label>
-                    <input id="new-title" name="title" required value="{{ old('title') }}" placeholder="contoh: Data Engineer Associate">
-                </div>
-                <div>
-                    <label for="new-scheme">Skema <span class="req">*</span></label>
-                    <select id="new-scheme" name="scheme" required>
-                        <option value="bnsp" @selected(old('scheme') === 'bnsp')>Sertifikasi BNSP (SKKNI)</option>
-                        <option value="mandiri" @selected(old('scheme') === 'mandiri')>Pelatihan Mandiri</option>
-                    </select>
-                </div>
-                <div>
-                    <label for="new-cat">Kategori <span class="req">*</span></label>
-                    <select id="new-cat" name="cat" required>
-                        <option value="data" @selected(old('cat') === 'data')>Data &amp; BI</option>
-                        <option value="rpl" @selected(old('cat') === 'rpl')>Rekayasa Perangkat Lunak</option>
-                        <option value="bisnis" @selected(old('cat') === 'bisnis')>Bisnis &amp; Manajemen</option>
-                    </select>
-                </div>
-                <div>
-                    <label for="new-jp">Durasi (JP) <span class="req">*</span></label>
-                    <input id="new-jp" name="jp" type="number" min="1" max="1000" required value="{{ old('jp', 40) }}">
-                </div>
-                <div>
-                    <label for="new-price">Total Biaya (IDR) <span class="req">*</span></label>
-                    <input id="new-price" name="price" type="number" min="0" required value="{{ old('price', 3000000) }}">
-                </div>
-                <div>
-                    <label for="new-fee-uji">Tarif Uji Kompetensi (IDR)</label>
-                    <input id="new-fee-uji" name="fee_uji" type="number" min="0" value="{{ old('fee_uji', 1500000) }}">
-                </div>
-                <div>
-                    <label for="new-fee-latih">Tarif Pelatihan (IDR)</label>
-                    <input id="new-fee-latih" name="fee_latih" type="number" min="0" value="{{ old('fee_latih', 1500000) }}">
-                </div>
-                <div>
-                    <label for="new-unit-group">Grup Unit SKKNI</label>
-                    <input id="new-unit-group" name="unit_group" value="{{ old('unit_group') }}" placeholder="contoh: J.62DMI00">
-                </div>
-                <div style="grid-column: span 2;">
-                    <label for="new-delivery">Metode Pelaksanaan <span class="req">*</span></label>
-                    <input id="new-delivery" name="delivery" required
-                           value="{{ old('delivery', 'Tatap muka di TUK Bekasi / Live online instruktur') }}">
-                </div>
+    <form method="POST"
+          action="{{ route('admin.programs.store') }}"
+          id="programEditorPanel"
+          class="program-editor admin-panel"
+          style="display: {{ $openCreateOnLoad ? 'block' : 'none' }}; padding: 20px; margin-bottom: 18px;"
+          data-store-url="{{ route('admin.programs.store') }}">
+        @csrf
+        <input type="hidden" name="_method" id="programFormMethod" value="POST">
+        <input type="hidden" name="_form" id="programFormMode" value="create">
+        <input type="hidden" name="full" id="programFormFull" value="1">
+        <input type="hidden" name="active" value="1">
+
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
+            <h3 id="programEditorHeading" style="font-size: 14px; font-weight: 700; color: var(--ink); margin: 0;">
+                Tambah Program Baru
+            </h3>
+            <button type="button" id="closeProgramEditorBtn"
+                    style="background: transparent; border: 0; font-size: 12px; color: var(--ink-muted); cursor: pointer;">
+                Tutup
+            </button>
+        </div>
+
+        <div class="program-editor__grid" style="font-size: 12px;">
+            <div style="grid-column: span 2;">
+                <label for="pfTitle">Judul Program</label>
+                <input id="pfTitle" name="title" type="text" required minlength="3"
+                       value="{{ old('title') }}" placeholder="Contoh: Junior Network Administrator">
+            </div>
+            <div>
+                <label for="pfRegCode">Kode Reg (2-4 huruf)</label>
+                <input id="pfRegCode" name="reg_code" type="text" required maxlength="6" class="mono"
+                       style="text-transform: uppercase;" value="{{ old('reg_code', 'CL') }}">
             </div>
 
-            <div class="grid-2" style="margin-top: 14px; gap: 14px;">
-                <div>
-                    <label for="new-audience">Target Peserta <span class="req">*</span></label>
-                    <textarea id="new-audience" name="audience" rows="2" required>{{ old('audience', 'Profesional TI, analis data, dan lulusan Vokasi/S1.') }}</textarea>
-                </div>
-                <div>
-                    <label for="new-outcome">Capaian Kompetensi <span class="req">*</span></label>
-                    <textarea id="new-outcome" name="outcome" rows="2" required>{{ old('outcome', 'Mampu merancang solusi kerja terstandar SKKNI BNSP.') }}</textarea>
-                </div>
+            <div id="pfIdWrap">
+                <label for="pfId">Slug ID (unik)</label>
+                <input id="pfId" name="id" type="text" required pattern="[a-z0-9][a-z0-9\-]*" class="mono"
+                       value="{{ old('id') }}" placeholder="junior-network-admin">
+            </div>
+            <div>
+                <label for="pfScheme">Skema</label>
+                <select id="pfScheme" name="scheme" required>
+                    <option value="bnsp" @selected(old('scheme') === 'bnsp')>Sertifikasi BNSP (SKKNI)</option>
+                    <option value="mandiri" @selected(old('scheme') === 'mandiri')>Pelatihan Mandiri</option>
+                </select>
+            </div>
+            <div>
+                <label for="pfCat">Kategori</label>
+                <select id="pfCat" name="cat" required>
+                    <option value="data" @selected(old('cat') === 'data')>Data &amp; BI</option>
+                    <option value="rpl" @selected(old('cat') === 'rpl')>Rekayasa Perangkat Lunak</option>
+                    <option value="bisnis" @selected(old('cat') === 'bisnis')>Manajemen &amp; Bisnis</option>
+                </select>
             </div>
 
-            <div class="program-editor__actions">
-                <label class="inline-check" style="margin-right: auto;">
-                    <input type="checkbox" name="active" value="1" checked>
-                    <span>Langsung tayangkan di katalog publik</span>
-                </label>
-                <button type="submit" class="admin-btn-accent">Simpan Program Baru</button>
+            <div>
+                <label for="pfJp">Durasi (JP)</label>
+                <input id="pfJp" name="jp" type="number" min="1" max="1000" required value="{{ old('jp', 16) }}">
             </div>
-        </form>
-    </details>
+            <div>
+                <label for="pfFeeUji">Biaya Uji BNSP (IDR)</label>
+                <input id="pfFeeUji" name="fee_uji" type="number" min="0" value="{{ old('fee_uji', 400000) }}">
+            </div>
+            <div>
+                <label for="pfFeeLatih">Biaya Pelatihan (IDR)</label>
+                <input id="pfFeeLatih" name="fee_latih" type="number" min="0" value="{{ old('fee_latih', 150000) }}">
+            </div>
+
+            <div>
+                <label for="pfPrice">Total Biaya Publik (IDR)</label>
+                <input id="pfPrice" name="price" type="number" min="0" required value="{{ old('price', 550000) }}">
+            </div>
+            <div>
+                <label for="pfUnitGroup">Grup Unit SKKNI</label>
+                <input id="pfUnitGroup" name="unit_group" type="text" class="mono" value="{{ old('unit_group', 'J.620600') }}" placeholder="J.620600">
+            </div>
+            <div>
+                <label for="pfDelivery">Metode Pelaksanaan</label>
+                <input id="pfDelivery" name="delivery" type="text" required value="{{ old('delivery', 'Tatap muka di TUK Bekasi / Zoom') }}">
+            </div>
+
+            <div>
+                <label for="pfBatchLabel">Jadwal Batch Terdekat</label>
+                <input id="pfBatchLabel" name="batch_label" type="text" value="{{ old('batch_label', '14-15 Feb 2027') }}">
+            </div>
+            <div>
+                <label for="pfBatchPlace">Lokasi Batch</label>
+                <input id="pfBatchPlace" name="batch_place" type="text" value="{{ old('batch_place', 'Lab TUK Bantargebang') }}">
+            </div>
+            <div>
+                <label for="pfBatchSeats">Sisa Kursi</label>
+                <input id="pfBatchSeats" name="batch_seats" type="number" min="0" value="{{ old('batch_seats', 15) }}">
+            </div>
+
+            <div style="grid-column: span 3;">
+                <label for="pfAudience">Target Peserta</label>
+                <input id="pfAudience" name="audience" type="text" required value="{{ old('audience', 'Profesional TI, analis data, dan lulusan Vokasi/S1.') }}">
+            </div>
+
+            <div style="grid-column: span 3;">
+                <label for="pfOutcome">Ringkasan Capaian Peserta</label>
+                <textarea id="pfOutcome" name="outcome" rows="2" required>{{ old('outcome', 'Mampu merancang solusi kerja terstandar SKKNI BNSP.') }}</textarea>
+            </div>
+        </div>
+
+        <div class="program-editor__actions" style="justify-content: space-between; margin-top: 16px;">
+            <div style="font-size: 12px; color: var(--ink-soft);">
+                Total Biaya Publik: <strong id="pfTotalPreview" style="font-size: 14px; color: var(--ink);">Rp 550.000</strong>
+            </div>
+            <button type="submit" id="pfSubmitBtn" class="admin-btn-accent" style="height: 40px; padding: 0 20px;">
+                Simpan Program Baru
+            </button>
+        </div>
+    </form>
 
     <div class="admin-program-grid">
         @foreach($programs as $p)
+            @php
+                $firstBatch = $p->batches->first();
+                $editPayload = [
+                    'id' => $p->id,
+                    'reg_code' => $p->reg_code,
+                    'title' => $p->title,
+                    'scheme' => $p->scheme,
+                    'cat' => $p->cat,
+                    'price' => (int) $p->price,
+                    'fee_uji' => (int) $p->fee_uji,
+                    'fee_latih' => (int) $p->fee_latih,
+                    'jp' => (int) $p->jp,
+                    'unit_group' => (string) $p->unit_group,
+                    'delivery' => (string) $p->delivery,
+                    'audience' => (string) $p->audience,
+                    'outcome' => (string) $p->outcome,
+                    'batch_label' => (string) ($firstBatch?->label ?? ''),
+                    'batch_place' => (string) ($firstBatch?->place ?? ''),
+                    'batch_seats' => (int) ($firstBatch?->seats ?? 15),
+                    'update_url' => route('admin.programs.update', $p->id),
+                ];
+            @endphp
+
             <article class="admin-program-card">
-                <div class="admin-program-card__meta">
-                    <div class="admin-program-card__tags">
-                        <span class="mono" style="font-weight: 700; color: var(--ink);">{{ $p->reg_code }}</span>
-                        <span>&middot;</span>
-                        <span style="text-transform: uppercase; font-weight: 700; color: {{ $p->scheme === 'bnsp' ? 'var(--accent-ink)' : 'inherit' }};">
-                            {{ $p->scheme }}
+                <div class="admin-program-card__head">
+                    <div style="min-width: 0;">
+                        <div class="admin-program-card__kicker">
+                            {{ $p->reg_code }} &middot; {{ strtoupper($p->scheme) }} &middot; {{ strtoupper($p->cat_label) }}
+                        </div>
+                        <h3 class="admin-program-card__title">{{ $p->title }}</h3>
+                    </div>
+                    <div class="admin-program-card__price">
+                        Rp {{ number_format($p->price, 0, ',', '.') }}
+                    </div>
+                </div>
+
+                @if($firstBatch)
+                    <div class="admin-program-card__batch">
+                        <span>{{ $firstBatch->label }} &middot; {{ $firstBatch->place }}</span>
+                        <span class="admin-program-card__seats {{ $firstBatch->seats === 0 ? 'is-full' : ($firstBatch->seats <= 3 ? 'is-low' : '') }}">
+                            {{ $firstBatch->seats }} kursi
                         </span>
-                        <span>&middot;</span>
-                        <span>{{ $p->cat_label }}</span>
-                    </div>
-                    <span class="badge {{ $p->active ? 'badge--active' : 'badge--off' }}">
-                        {{ $p->active ? 'Aktif di Katalog' : 'Nonaktif' }}
-                    </span>
-                </div>
-
-                <div>
-                    <h3 class="admin-program-card__title">{{ $p->title }}</h3>
-                    <div class="mono muted" style="font-size: 11px;">
-                        {{ $p->id }}@if($p->unit_group) &middot; {{ $p->unit_group }}@endif
-                    </div>
-                </div>
-
-                <div class="admin-program-card__price">
-                    <div>
-                        <strong>Rp {{ number_format($p->price, 0, ',', '.') }}</strong>
-                        <span class="muted" style="font-size: 11.5px; display: block;">
-                            Pelatihan Rp {{ number_format($p->fee_latih, 0, ',', '.') }} + Uji Rp {{ number_format($p->fee_uji, 0, ',', '.') }}
-                        </span>
-                    </div>
-                    <span class="mono muted" style="font-size: 11.5px; font-weight: 600;">{{ $p->jp }} JP</span>
-                </div>
-
-                @if($p->batches->isNotEmpty())
-                    <div class="admin-batch-list">
-                        @foreach($p->batches as $b)
-                            <div class="admin-batch-row">
-                                <span>{{ $b->label }} &middot; {{ $b->place }}</span>
-                                <span class="admin-batch-row__seats {{ $b->seats === 0 ? 'admin-batch-row__seats--full' : ($b->seats <= 3 ? 'admin-batch-row__seats--low' : '') }}">
-                                    {{ $b->seats }} kursi
-                                </span>
-                            </div>
-                        @endforeach
                     </div>
                 @else
-                    <div class="admin-batch-row">
-                        <span class="muted">Belum ada jadwal batch aktif</span>
-                        <span class="mono muted">0 batch</span>
+                    <div class="admin-program-card__batch">
+                        <span class="muted">Belum ada batch aktif</span>
+                        <span class="mono muted">0 kursi</span>
                     </div>
                 @endif
 
@@ -158,112 +197,180 @@
                     <form method="POST" action="{{ route('admin.programs.toggle', $p->id) }}">
                         @csrf
                         @method('PATCH')
-                        <button type="submit" class="admin-pill-btn">
-                            {{ $p->active ? 'Nonaktifkan' : 'Aktifkan' }}
+                        <button type="submit"
+                                class="admin-program-toggle {{ $p->active ? 'is-active' : '' }}"
+                                aria-label="{{ $p->active ? 'Nonaktifkan '.$p->title : 'Aktifkan '.$p->title }}">
+                            {{ $p->active ? 'Aktif di Katalog' : 'Nonaktif' }}
                         </button>
                     </form>
 
-                    <a href="{{ route('program', $p->id) }}" class="admin-pill-btn" target="_blank" rel="noopener">
-                        Lihat Publik
-                    </a>
-
-                    <form method="POST" action="{{ route('admin.programs.destroy', $p->id) }}"
-                          style="margin-left: auto;"
-                          onsubmit="return confirm('Hapus program {{ addslashes($p->title) }} dari katalog?');">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit" class="admin-pill-btn" title="Hapus program" aria-label="Hapus {{ $p->title }}" style="color: var(--danger);">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-                                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-                            </svg>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <button type="button"
+                                class="admin-pill-btn"
+                                style="height: 32px; padding: 0 12px; font-size: 12px;"
+                                data-edit-program='@json($editPayload)'>
+                            Edit
                         </button>
-                    </form>
+
+                        <form method="POST" action="{{ route('admin.programs.destroy', $p->id) }}"
+                              onsubmit="return confirm('Hapus program {{ addslashes($p->title) }}?');">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit"
+                                    class="admin-icon-btn"
+                                    style="width: 32px; height: 32px; background: transparent;"
+                                    aria-label="Hapus {{ $p->title }}"
+                                    title="Hapus {{ $p->title }}">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
+                                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+                                </svg>
+                            </button>
+                        </form>
+                    </div>
                 </div>
-
-                <details class="program-editor" id="edit-{{ $p->id }}" style="margin-top: 4px;">
-                    <summary>
-                        <span>Edit Rincian &amp; Tarif Program</span>
-                        <span class="mono muted" style="font-size: 10.5px;">Buka editor</span>
-                    </summary>
-
-                    <form method="POST" action="{{ route('admin.programs.update', $p->id) }}" class="program-editor__body">
-                        @csrf
-                        @method('PATCH')
-                        <input type="hidden" name="full" value="1">
-
-                        <div class="program-editor__grid">
-                            <div>
-                                <label for="title-{{ $p->id }}">Judul Program</label>
-                                <input id="title-{{ $p->id }}" name="title" required value="{{ $p->title }}">
-                            </div>
-                            <div>
-                                <label for="reg-code-{{ $p->id }}">Kode Reg</label>
-                                <input id="reg-code-{{ $p->id }}" name="reg_code" required maxlength="6" value="{{ $p->reg_code }}">
-                            </div>
-                            <div>
-                                <label for="scheme-{{ $p->id }}">Skema</label>
-                                <select id="scheme-{{ $p->id }}" name="scheme" required>
-                                    <option value="bnsp" @selected($p->scheme === 'bnsp')>Sertifikasi BNSP</option>
-                                    <option value="mandiri" @selected($p->scheme === 'mandiri')>Pelatihan Mandiri</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label for="cat-{{ $p->id }}">Kategori</label>
-                                <select id="cat-{{ $p->id }}" name="cat" required>
-                                    <option value="data" @selected($p->cat === 'data')>Data &amp; BI</option>
-                                    <option value="rpl" @selected($p->cat === 'rpl')>Rekayasa Perangkat Lunak</option>
-                                    <option value="bisnis" @selected($p->cat === 'bisnis')>Bisnis &amp; Manajemen</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label for="jp-{{ $p->id }}">Durasi (JP)</label>
-                                <input id="jp-{{ $p->id }}" name="jp" type="number" min="1" max="1000" required value="{{ $p->jp }}">
-                            </div>
-                            <div>
-                                <label for="unit-{{ $p->id }}">Grup Unit SKKNI</label>
-                                <input id="unit-{{ $p->id }}" name="unit_group" value="{{ $p->unit_group }}">
-                            </div>
-                            <div>
-                                <label for="price-{{ $p->id }}">Total Biaya (IDR)</label>
-                                <input id="price-{{ $p->id }}" name="price" type="number" min="0" required value="{{ $p->price }}">
-                            </div>
-                            <div>
-                                <label for="fee-uji-{{ $p->id }}">Tarif Uji (IDR)</label>
-                                <input id="fee-uji-{{ $p->id }}" name="fee_uji" type="number" min="0" value="{{ $p->fee_uji }}">
-                            </div>
-                            <div>
-                                <label for="fee-latih-{{ $p->id }}">Tarif Pelatihan (IDR)</label>
-                                <input id="fee-latih-{{ $p->id }}" name="fee_latih" type="number" min="0" value="{{ $p->fee_latih }}">
-                            </div>
-                        </div>
-
-                        <div style="margin-top: 14px;">
-                            <label for="delivery-{{ $p->id }}">Metode Pelaksanaan</label>
-                            <input id="delivery-{{ $p->id }}" name="delivery" required value="{{ $p->delivery }}">
-                        </div>
-
-                        <div class="grid-2" style="margin-top: 14px; gap: 14px;">
-                            <div>
-                                <label for="audience-{{ $p->id }}">Target Peserta</label>
-                                <textarea id="audience-{{ $p->id }}" name="audience" rows="2" required>{{ $p->audience }}</textarea>
-                            </div>
-                            <div>
-                                <label for="outcome-{{ $p->id }}">Capaian Kompetensi</label>
-                                <textarea id="outcome-{{ $p->id }}" name="outcome" rows="2" required>{{ $p->outcome }}</textarea>
-                            </div>
-                        </div>
-
-                        <div class="program-editor__actions">
-                            <label class="inline-check" style="margin-right: auto;">
-                                <input type="checkbox" name="active" value="1" @checked($p->active)>
-                                <span>Aktif (ditampilkan di katalog publik)</span>
-                            </label>
-                            <button type="submit" class="admin-btn-navy">Simpan Perubahan</button>
-                        </div>
-                    </form>
-                </details>
             </article>
         @endforeach
     </div>
 @endsection
+
+@push('scripts')
+    <script>
+        (function () {
+            var panel = document.getElementById('programEditorPanel');
+            var toggleBtn = document.getElementById('toggleNewProgramBtn');
+            var closeBtn = document.getElementById('closeProgramEditorBtn');
+            var heading = document.getElementById('programEditorHeading');
+            var methodInput = document.getElementById('programFormMethod');
+            var modeInput = document.getElementById('programFormMode');
+            var submitBtn = document.getElementById('pfSubmitBtn');
+            var idWrap = document.getElementById('pfIdWrap');
+
+            var fTitle = document.getElementById('pfTitle');
+            var fReg = document.getElementById('pfRegCode');
+            var fId = document.getElementById('pfId');
+            var fScheme = document.getElementById('pfScheme');
+            var fCat = document.getElementById('pfCat');
+            var fJp = document.getElementById('pfJp');
+            var fFeeUji = document.getElementById('pfFeeUji');
+            var fFeeLatih = document.getElementById('pfFeeLatih');
+            var fPrice = document.getElementById('pfPrice');
+            var fUnit = document.getElementById('pfUnitGroup');
+            var fDelivery = document.getElementById('pfDelivery');
+            var fBLabel = document.getElementById('pfBatchLabel');
+            var fBPlace = document.getElementById('pfBatchPlace');
+            var fBSeats = document.getElementById('pfBatchSeats');
+            var fAudience = document.getElementById('pfAudience');
+            var fOutcome = document.getElementById('pfOutcome');
+            var totalPreview = document.getElementById('pfTotalPreview');
+
+            function syncTotal() {
+                if (!totalPreview || !fPrice) return;
+                var val = Number(fPrice.value || 0);
+                totalPreview.textContent = 'Rp ' + val.toLocaleString('id-ID');
+            }
+
+            function recalcPrice() {
+                var lat = Number(fFeeLatih.value || 0);
+                var uji = fScheme.value === 'bnsp' ? Number(fFeeUji.value || 0) : 0;
+                fPrice.value = lat + uji;
+                syncTotal();
+            }
+
+            if (fFeeUji) fFeeUji.addEventListener('input', recalcPrice);
+            if (fFeeLatih) fFeeLatih.addEventListener('input', recalcPrice);
+            if (fScheme) fScheme.addEventListener('change', recalcPrice);
+            if (fPrice) fPrice.addEventListener('input', syncTotal);
+
+            if (fTitle && fId) {
+                fTitle.addEventListener('input', function () {
+                    if (modeInput.value === 'create' && !fId.dataset.touched) {
+                        fId.value = fTitle.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+                    }
+                });
+                fId.addEventListener('input', function () { fId.dataset.touched = '1'; });
+            }
+
+            function openCreate() {
+                panel.action = panel.getAttribute('data-store-url');
+                methodInput.value = 'POST';
+                modeInput.value = 'create';
+                heading.textContent = 'Tambah Program Baru';
+                submitBtn.textContent = 'Simpan Program Baru';
+                if (idWrap) idWrap.style.display = 'block';
+                fId.required = true;
+                fId.disabled = false;
+                fId.value = '';
+                delete fId.dataset.touched;
+                fTitle.value = '';
+                fReg.value = 'CL';
+                fScheme.value = 'bnsp';
+                fCat.value = 'rpl';
+                fJp.value = 16;
+                fFeeUji.value = 400000;
+                fFeeLatih.value = 150000;
+                fPrice.value = 550000;
+                fUnit.value = 'J.620600';
+                fDelivery.value = 'Tatap muka di TUK Bekasi / Zoom';
+                fBLabel.value = '14-15 Feb 2027';
+                fBPlace.value = 'Lab TUK Bantargebang';
+                fBSeats.value = 15;
+                fAudience.value = 'Profesional TI, analis data, dan lulusan Vokasi/S1.';
+                fOutcome.value = 'Mampu merancang solusi kerja terstandar SKKNI BNSP.';
+                syncTotal();
+                panel.style.display = 'block';
+                panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+
+            if (toggleBtn) {
+                toggleBtn.addEventListener('click', function () {
+                    if (panel.style.display === 'block' && modeInput.value === 'create') {
+                        panel.style.display = 'none';
+                    } else {
+                        openCreate();
+                    }
+                });
+            }
+
+            if (closeBtn) {
+                closeBtn.addEventListener('click', function () {
+                    panel.style.display = 'none';
+                });
+            }
+
+            document.querySelectorAll('[data-edit-program]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var p = JSON.parse(btn.getAttribute('data-edit-program'));
+                    panel.action = p.update_url;
+                    methodInput.value = 'PATCH';
+                    modeInput.value = 'edit';
+                    heading.textContent = 'Ubah Program & Batch Terdekat';
+                    submitBtn.textContent = 'Simpan Perubahan';
+                    if (idWrap) idWrap.style.display = 'none';
+                    fId.required = false;
+                    fId.disabled = true;
+                    fTitle.value = p.title;
+                    fReg.value = p.reg_code;
+                    fScheme.value = p.scheme;
+                    fCat.value = p.cat;
+                    fJp.value = p.jp;
+                    fFeeUji.value = p.fee_uji;
+                    fFeeLatih.value = p.fee_latih;
+                    fPrice.value = p.price;
+                    fUnit.value = p.unit_group || '';
+                    fDelivery.value = p.delivery;
+                    fAudience.value = p.audience;
+                    fOutcome.value = p.outcome;
+                    fBLabel.value = p.batch_label || '';
+                    fBPlace.value = p.batch_place || '';
+                    fBSeats.value = p.batch_seats;
+                    syncTotal();
+                    panel.style.display = 'block';
+                    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+            });
+
+            syncTotal();
+        })();
+    </script>
+@endpush
