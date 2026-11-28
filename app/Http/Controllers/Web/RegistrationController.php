@@ -50,30 +50,50 @@ class RegistrationController extends Controller
         }
 
         $batchIndex = (int) ($data['batchIndex'] ?? 0);
-        $batch = $this->seats->resolveBatch($program->id, $batchIndex);
+        $authUser = $request->user();
 
-        $registration = Registration::create([
-            'reg_code' => $this->ids->makeRegistrationCode($program->reg_code),
-            'user_uid' => (string) ($request->user()?->uid ?? ''),
-            'program_id' => $program->id,
-            'program_title' => $program->title,
-            'scheme' => $program->scheme,
-            'batch_label' => $batch?->label ?? 'Jadwal Menyusul',
-            'batch_place' => $batch?->place ?? 'Lab TUK Bantargebang',
-            'full_name' => trim((string) $data['name']),
-            'email' => strtolower(trim((string) $data['email'])),
-            'phone' => trim((string) $data['phone']),
-            'affiliation' => $data['affiliation'],
-            'total_price' => $this->pricing->computeTotalPrice($program),
-            'status' => Registration::STATUS_PENDING,
-            'admin_note' => '',
-        ]);
+        /** @var Registration $registration */
+        $registration = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $authUser, $program, $batchIndex): Registration {
+            $batch = $this->seats->resolveBatch($program->id, $batchIndex);
 
-        $this->seats->claimSeat($batch);
+            // Kunci baris batch dan klaim kursi sebelum menyimpan pendaftaran.
+            $this->seats->claimSeat($batch);
+
+            $regCode = $this->uniqueRegistrationCode($program->reg_code);
+
+            return Registration::create([
+                'reg_code' => $regCode,
+                'user_uid' => (string) ($authUser?->uid ?? ''),
+                'program_id' => $program->id,
+                'program_title' => $program->title,
+                'scheme' => $program->scheme,
+                'batch_label' => $batch?->label ?? 'Jadwal Menyusul',
+                'batch_place' => $batch?->place ?? 'Lab TUK Bantargebang',
+                'full_name' => trim((string) $data['name']),
+                'email' => strtolower(trim((string) $data['email'])),
+                'phone' => trim((string) $data['phone']),
+                'affiliation' => $data['affiliation'],
+                'total_price' => $this->pricing->computeTotalPrice($program),
+                'status' => Registration::STATUS_PENDING,
+                'admin_note' => '',
+            ]);
+        });
 
         return redirect()
             ->route('program', ['program' => $program->id])
             ->with('status', 'Pendaftaran diterima. Kode pendaftaran Anda: '.$registration->reg_code.'. Simpan kode ini untuk konfirmasi ke admisi.')
             ->with('reg_code', $registration->reg_code);
+    }
+
+    private function uniqueRegistrationCode(string $programRegCode): string
+    {
+        for ($attempt = 0; $attempt < 12; $attempt++) {
+            $candidate = $this->ids->makeRegistrationCode($programRegCode);
+            if (! Registration::query()->whereKey($candidate)->exists()) {
+                return $candidate;
+            }
+        }
+
+        return $this->ids->makeRegistrationCode($programRegCode).'-'.strtoupper(bin2hex(random_bytes(2)));
     }
 }

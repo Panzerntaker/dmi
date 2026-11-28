@@ -82,7 +82,7 @@ class AdminController extends Controller
             ]);
 
             foreach ($rows as $registration) {
-                fputcsv($out, [
+                fputcsv($out, array_map($this->csvCell(...), [
                     $registration->reg_code,
                     $registration->created_at?->format('Y-m-d H:i'),
                     $registration->full_name,
@@ -97,7 +97,7 @@ class AdminController extends Controller
                     $registration->status,
                     $registration->admin_note,
                     $registration->user_uid,
-                ]);
+                ]));
             }
 
             fclose($out);
@@ -137,12 +137,43 @@ class AdminController extends Controller
             'admin_note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $registration = Registration::query()->findOrFail($regCode);
-        $registration->status = $data['status'];
-        $registration->admin_note = trim((string) ($data['admin_note'] ?? ''));
-        $registration->save();
+        /** @var \App\Services\SeatQuotaService $seats */
+        $seats = app(\App\Services\SeatQuotaService::class);
+
+        $registration = \Illuminate\Support\Facades\DB::transaction(function () use ($regCode, $data, $seats): Registration {
+            $registration = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
+            $previousStatus = $registration->status;
+
+            $registration->status = $data['status'];
+            $registration->admin_note = trim((string) ($data['admin_note'] ?? ''));
+            $registration->save();
+
+            // Menyamakan perilaku panel web dengan API: cancel mengembalikan kursi, reaktivasi mengklaim ulang.
+            $seats->syncForStatusTransition(
+                $registration->program_id,
+                $registration->batch_label,
+                $previousStatus,
+                $registration->status,
+            );
+
+            return $registration;
+        });
 
         return back()->with('status', 'Pendaftaran '.$registration->reg_code.' diperbarui menjadi '.$data['status'].'.');
+    }
+
+    /**
+     * Cegah spreadsheet formula injection saat CSV dibuka di Excel/Calc.
+     */
+    private function csvCell(mixed $value): string
+    {
+        $text = (string) ($value ?? '');
+
+        if ($text !== '' && preg_match('/^(?:[\t\r]| *[=+\-@])/', $text) === 1) {
+            return "'".$text;
+        }
+
+        return $text;
     }
 
     public function certificates(Request $request): View

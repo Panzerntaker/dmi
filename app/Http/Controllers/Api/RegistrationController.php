@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RegistrationResource;
 use App\Models\Program;
-use App\Models\ProgramBatch;
 use App\Models\Registration;
 use App\Services\IdentifierService;
 use App\Services\ProgramPricingService;
@@ -165,17 +164,12 @@ class RegistrationController extends Controller
             $registration->save();
 
             // Pembatalan oleh admin mengembalikan kursi; reaktivasi dari cancelled mengklaim ulang.
-            if ($previousStatus !== Registration::STATUS_CANCELLED
-                && $registration->status === Registration::STATUS_CANCELLED) {
-                $this->seats->releaseSeats($registration->program_id, $registration->batch_label);
-            } elseif ($previousStatus === Registration::STATUS_CANCELLED
-                && $registration->status !== Registration::STATUS_CANCELLED) {
-                $batch = ProgramBatch::query()
-                    ->where('program_id', $registration->program_id)
-                    ->where('label', $registration->batch_label)
-                    ->first();
-                $this->seats->claimSeat($batch);
-            }
+            $this->seats->syncForStatusTransition(
+                $registration->program_id,
+                $registration->batch_label,
+                $previousStatus,
+                $registration->status,
+            );
         });
 
         return response()->json(new RegistrationResource($registration->refresh()));

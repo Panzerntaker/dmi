@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ProgramBatch;
+use App\Models\Registration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -88,5 +89,28 @@ class SeatQuotaService
         DB::table('program_batches')
             ->where('id', $batch->getKey())
             ->update(['seats' => DB::raw('seats + 1'), 'updated_at' => now()]);
+    }
+
+    /**
+     * Sinkronkan kuota kursi ketika status pendaftaran berubah ke/dari cancelled.
+     * WAJIB dipanggil di dalam DB::transaction().
+     */
+    public function syncForStatusTransition(
+        string $programId,
+        string $batchLabel,
+        string $previousStatus,
+        string $newStatus,
+    ): void {
+        if ($previousStatus !== Registration::STATUS_CANCELLED
+            && $newStatus === Registration::STATUS_CANCELLED) {
+            $this->releaseSeats($programId, $batchLabel);
+        } elseif ($previousStatus === Registration::STATUS_CANCELLED
+            && $newStatus !== Registration::STATUS_CANCELLED) {
+            $batch = ProgramBatch::query()
+                ->where('program_id', $programId)
+                ->where('label', $batchLabel)
+                ->first();
+            $this->claimSeat($batch);
+        }
     }
 }

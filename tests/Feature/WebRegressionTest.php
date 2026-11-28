@@ -1,0 +1,134 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ProgramBatch;
+use App\Models\Registration;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class WebRegressionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seedCatalog();
+    }
+
+    public function test_web_registration_on_full_batch_does_not_leave_orphan_row(): void
+    {
+        $batch = ProgramBatch::query()
+            ->where('program_id', 'bi-analyst')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->firstOrFail();
+        $batch->forceFill(['seats' => 0])->save();
+
+        $this->post('/daftar', [
+            'programId' => 'bi-analyst',
+            'batchIndex' => 0,
+            'name' => 'Calon Penuh',
+            'email' => 'penuh@example.com',
+            'phone' => '081234567891',
+            'affiliation' => 'Umum',
+            'consent' => '1',
+        ])->assertSessionHasErrors('batchIndex');
+
+        $this->assertSame(0, Registration::query()->count());
+        $this->assertSame(0, (int) $batch->fresh()->seats);
+    }
+
+    public function test_admin_cancelling_and_reactivating_registration_syncs_batch_seats(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $batch = ProgramBatch::query()
+            ->where('program_id', 'bi-analyst')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->firstOrFail();
+        $batch->forceFill(['seats' => 1])->save();
+
+        $this->post('/daftar', [
+            'programId' => 'bi-analyst',
+            'batchIndex' => 0,
+            'name' => 'Peserta Kursi',
+            'email' => 'kursi@example.com',
+            'phone' => '081234567892',
+            'affiliation' => 'Umum',
+            'consent' => '1',
+        ])->assertRedirect();
+
+        $registration = Registration::query()->firstOrFail();
+        $this->assertSame(0, (int) $batch->fresh()->seats);
+
+        $this->actingAs($admin)
+            ->patch('/admin/pendaftaran/'.$registration->reg_code, [
+                'status' => 'cancelled',
+                'admin_note' => 'Dibatalkan uji',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('cancelled', $registration->fresh()->status);
+        $this->assertSame(1, (int) $batch->fresh()->seats);
+
+        // Habiskan kursi secara eksternal agar reaktivasi ditolak dan status tetap cancelled.
+        $batch->forceFill(['seats' => 0])->save();
+
+        $this->actingAs($admin)
+            ->patch('/admin/pendaftaran/'.$registration->reg_code, [
+                'status' => 'confirmed',
+                'admin_note' => 'Coba aktifkan lagi',
+            ])
+            ->assertSessionHasErrors('batchIndex');
+
+        $this->assertSame('cancelled', $registration->fresh()->status);
+        $this->assertSame(0, (int) $batch->fresh()->seats);
+
+        // Bila kursi tersedia, reaktivasi kembali mengurangi kuota.
+        $batch->forceFill(['seats' => 2])->save();
+
+        $this->actingAs($admin)
+            ->patch('/admin/pendaftaran/'.$registration->reg_code, [
+                'status' => 'confirmed',
+                'admin_note' => 'Kursi tersedia',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('confirmed', $registration->fresh()->status);
+        $this->assertSame(1, (int) $batch->fresh()->seats);
+    }
+
+    public function test_admin_csv_export_neutralizes_formula_injection(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        Registration::create([
+            'reg_code' => 'DMI-REG-202611-BI-7777',
+            'user_uid' => '',
+            'program_id' => 'bi-analyst',
+            'program_title' => 'Business Intelligence Analyst',
+            'scheme' => 'bnsp',
+            'batch_label' => '14-15 Nov 2026',
+            'batch_place' => 'Lab TUK Bantargebang',
+            'full_name' => '=CMD|"/C calc"!A0',
+            'email' => 'formula@example.com',
+            'phone' => '+6281234567890',
+            'affiliation' => 'Umum',
+            'total_price' => 575000,
+            'status' => 'pending',
+            'admin_note' => '  @SUM(1+1)',
+        ]);
+
+        $body = $this->actingAs($admin)
+            ->get('/admin/pendaftaran/ekspor')
+            ->assertOk()
+            ->streamedContent();
+
+        $this->assertStringContainsString("'=CMD|", $body);
+        $this->assertStringContainsString("'+6281234567890", $body);
+        $this->assertStringContainsString("'  @SUM(1+1)", $body);
+    }
+}
