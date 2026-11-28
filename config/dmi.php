@@ -98,10 +98,10 @@ return [
         ['no' => '08', 'shortCode' => 'SMKN 50', 'name' => 'SMK Negeri 50 Jakarta', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => 'https://dharmasagi.com/images/SMKN50JKT1.png'],
         ['no' => '09', 'shortCode' => 'PPI', 'name' => 'SMK Putra Perdana Indonesia', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => 'https://dharmasagi.com/images/PPI.png'],
         ['no' => '10', 'shortCode' => 'YPF', 'name' => 'SMK YP Fatahillah 2 Cilegon', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => 'https://dharmasagi.com/images/YPF.png'],
-        ['no' => '11', 'shortCode' => 'JW2', 'name' => 'SMK Jayawisata 2', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => null],
-        ['no' => '12', 'shortCode' => 'STEBIS', 'name' => 'Sekolah Tinggi Ekonomi Bisnis Syariah', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => null],
-        ['no' => '13', 'shortCode' => 'POLBK', 'name' => 'Politeknik Bhakti Kartini', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => null],
-        ['no' => '14', 'shortCode' => 'BGN', 'name' => 'Badan Gizi Nasional', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => null],
+        ['no' => '11', 'shortCode' => 'JW2', 'name' => 'SMK Jayawisata 2', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => 'https://dharmasagi.com/images/JW2.png'],
+        ['no' => '12', 'shortCode' => 'STEBIS', 'name' => 'Sekolah Tinggi Ekonomi Bisnis Syariah', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => 'https://dharmasagi.com/images/stebis.png'],
+        ['no' => '13', 'shortCode' => 'POLBK', 'name' => 'Politeknik Bhakti Kartini', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => 'https://dharmasagi.com/images/polBK.png'],
+        ['no' => '14', 'shortCode' => 'BGN', 'name' => 'Badan Gizi Nasional', 'scope' => 'Kolaborasi Uji Kompetensi', 'logo' => 'https://dharmasagi.com/images/BGN.png'],
     ],
 
     'personnel' => [
