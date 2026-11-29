@@ -137,7 +137,7 @@
                             </span>
                             <div style="display:flex;flex-wrap:wrap;gap:8px">
                                 <button type="button" class="btn btn--soft btn--sm" data-page-zoom>Perbesar</button>
-                                <button type="button" class="btn btn--sm" data-page-download>Simpan WebP</button>
+                                <button type="button" class="btn btn--sm" data-page-download>Simpan PDF</button>
                                 <button type="button" class="btn btn--ghost btn--sm" data-print-certificate>Cetak Sertifikat</button>
                             </div>
                         </div>

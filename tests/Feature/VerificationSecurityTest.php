@@ -186,4 +186,13 @@ class VerificationSecurityTest extends TestCase
         $this->assertStringContainsString("connect-src 'self';", $csp);
         $this->assertStringContainsString("frame-src 'self' https://challenges.cloudflare.com", $csp);
     }
+
+    public function test_verification_views_use_simpan_pdf_action_instead_of_simpan_webp(): void
+    {
+        $html = $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042')->assertOk()->getContent();
+        $this->assertStringContainsString('Simpan PDF', $html);
+        $this->assertStringNotContainsString('Simpan WebP', $html);
+        $this->assertStringContainsString('downloadPdf', $html);
+        $this->assertStringContainsString('function downloadPdf', (string) file_get_contents(public_path('js/cert-renderer.js')));
+    }
 }

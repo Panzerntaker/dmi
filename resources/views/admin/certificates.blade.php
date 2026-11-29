@@ -189,7 +189,7 @@
                                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>
                                 </svg>
-                                <span>Unduh WebP</span>
+                                <span>Unduh PDF</span>
                             </button>
 
                             <button type="button"
@@ -236,7 +236,7 @@
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <button type="button" id="adminCertModalDownload" class="admin-btn-accent" style="height: 34px; padding: 0 12px; font-size: 12px;">
-                        Unduh WebP
+                        Unduh PDF
                     </button>
                     <button type="button" id="adminCertModalClose" class="dialog__close" aria-label="Tutup pratinjau sertifikat">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -431,7 +431,7 @@
             if (modalDownload) {
                 modalDownload.addEventListener('click', function () {
                     if (lastRendered && window.DmiCert) {
-                        window.DmiCert.downloadWebp(lastRendered.certId, lastRendered.dataUrl);
+                        window.DmiCert.downloadPdf(lastRendered.certId, lastRendered.dataUrl);
                     }
                 });
             }
@@ -442,7 +442,7 @@
                     if (!window.DmiCert) return;
                     btn.disabled = true;
                     window.DmiCert.renderToWebp(cert).then(function (res) {
-                        window.DmiCert.downloadWebp(cert.certId, res.dataUrl);
+                        return window.DmiCert.downloadPdf(cert.certId, res.dataUrl);
                     }).finally(function () {
                         btn.disabled = false;
                     });

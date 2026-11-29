@@ -542,7 +542,7 @@
             certId + ' · ' + webp.width + '×' + webp.height + 'px · ' + webp.mimeType + ' (' + webp.sizeKb + ' KB)';
         var dl = lightbox.querySelector('[data-lightbox-download]');
         dl.onclick = function () {
-            if (window.DmiCert) window.DmiCert.downloadWebp(certId, webp.dataUrl);
+            if (window.DmiCert) window.DmiCert.downloadPdf(certId, webp.dataUrl);
         };
         lightbox.classList.add('is-open');
     };
@@ -571,7 +571,7 @@
                     b.addEventListener('click', function () { openLightbox(certData.certId, webp); });
                 });
                 pageWebpPanel.querySelector('[data-page-download]').addEventListener('click', function () {
-                    window.DmiCert.downloadWebp(certData.certId, webp.dataUrl);
+                    window.DmiCert.downloadPdf(certData.certId, webp.dataUrl);
                 });
                 pageWebpPanel.classList.remove('is-hidden');
                 var ssrCard = document.getElementById('kartu-sertifikat');
@@ -729,7 +729,7 @@
                             escHtml(webp.mimeType) + ' · ' + webp.sizeKb + ' KB</span></span>' +
                             '<div style="display:flex;gap:8px">' +
                             '<button type="button" class="btn btn--soft btn--sm" data-modal-zoom>Perbesar</button>' +
-                            '<button type="button" class="btn btn--sm" data-modal-dl>Simpan WebP</button>' +
+                            '<button type="button" class="btn btn--sm" data-modal-dl>Simpan PDF</button>' +
                             '<a class="btn btn--ghost btn--sm" href="/verifikasi?cert=' + encodeURIComponent(cert.certId) + '">Halaman Cetak</a>' +
                             '</div></div>' +
                             '<div class="webp-frame"><button type="button" class="webp-frame__btn" data-modal-zoom><img src="' + webp.dataUrl + '" alt="Sertifikat ' + escHtml(cert.certId) + '"></button></div>' +
@@ -751,7 +751,7 @@
                             btn.addEventListener('click', function () { openLightbox(cert.certId, webp); });
                         });
                         vResult.querySelector('[data-modal-dl]').addEventListener('click', function () {
-                            window.DmiCert.downloadWebp(cert.certId, webp.dataUrl);
+                            window.DmiCert.downloadPdf(cert.certId, webp.dataUrl);
                         });
                     });
                 })
