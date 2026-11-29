@@ -25,7 +25,7 @@ class PartnerApiTest extends TestCase
         $response->assertJsonFragment([
             'shortCode' => 'JW2',
             'name' => 'SMK Jayawisata 2',
-            'logoUrl' => 'https://dharmasagi.com/images/JW2.png',
+            'logoUrl' => '/images/partners/jw2.webp',
         ]);
     }
 

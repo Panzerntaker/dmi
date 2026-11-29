@@ -18,7 +18,8 @@
     <link rel="icon" href="{{ asset('images/dmi-brand-mark.png') }}" type="image/png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"></noscript>
     <script>
         (function () {
             try {
@@ -30,7 +31,7 @@
             } catch (e) {}
         })();
     </script>
-    <link rel="stylesheet" href="{{ asset('css/dmi.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/dmi.css') }}?v={{ filemtime(public_path('css/dmi.css')) }}">
 </head>
 <body>
 <a class="skip-link" href="#konten">Langsung ke konten</a>
@@ -161,7 +162,7 @@
     </div>
 </footer>
 
-<script src="{{ asset('js/cert-renderer.js') }}" defer></script>
+<script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}" defer></script>
 <script>
 (function () {
     // 1. Toggle tema gelap / terang dengan Radial View Transition + fallback
@@ -683,6 +684,20 @@
             document.body.removeChild(waAnchor);
         }
     }
+
+    // 10. Anchor smooth scroll khusus klik navigasi (tanpa membuat wheel/trackpad lag)
+    document.querySelectorAll('a[href^="#"]').forEach(function (anchor) {
+        anchor.addEventListener('click', function (e) {
+            var id = anchor.getAttribute('href');
+            if (!id || id === '#') return;
+            var targetEl = document.querySelector(id);
+            if (!targetEl) return;
+            e.preventDefault();
+            var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            targetEl.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+            if (history && history.pushState) history.pushState(null, '', id);
+        });
+    });
 })();
 </script>
 </body>

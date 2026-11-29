@@ -104,10 +104,10 @@ class BladeDesignTest extends TestCase
         // Setiap logo mitra memiliki data-monogram + handler onerror.
         $this->assertGreaterThanOrEqual(14, substr_count($html, 'data-monogram='));
         $this->assertStringContainsString("onerror=\"var box=this.parentNode;box.textContent=box.getAttribute('data-monogram');\"", $html);
-        // Setiap kartu mitra memiliki fallback monogram singkatan & URL logo lengkap.
+        // Setiap kartu mitra memiliki fallback monogram singkatan & URL logo lokal optimal.
         $this->assertStringContainsString('data-monogram="BGN"', $html, 'Monogram fallback Badan Gizi Nasional tidak muncul.');
-        $this->assertStringContainsString('https://dharmasagi.com/images/BGN.png', $html);
-        $this->assertStringContainsString('https://dharmasagi.com/images/JW2.png', $html);
+        $this->assertStringContainsString('/images/partners/bgn.webp', $html);
+        $this->assertStringContainsString('/images/partners/jw2.webp', $html);
     }
 
     public function test_assessor_cards_expose_copy_actions(): void

@@ -2,7 +2,9 @@
 
 namespace Database\Seeders;
 
+use App\Models\Partner;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -32,5 +34,8 @@ class PartnersSeeder extends Seeder
                 ]
             );
         }
+
+        Cache::forget(Partner::CACHE_KEY);
+        app()->forgetInstance('dmi.resolved_config');
     }
 }

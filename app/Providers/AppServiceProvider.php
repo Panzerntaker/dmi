@@ -7,8 +7,8 @@ use App\Models\Partner;
 use App\Models\Registration;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -23,19 +23,22 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureRateLimiting();
 
-        // Data institusi (beserta daftar mitra live dari tabel partners) dibagikan ke SEMUA view.
+        // Data institusi (memoized per-request + cached partner list, hindari query berulang tiap partial).
         View::composer(['layouts.site', 'site.*', 'partials.*'], function ($view): void {
             $view->with('dmi', $view->getData()['dmi'] ?? $this->resolvedDmiConfig());
         });
 
-        // Badge angka pada sidebar panel admin (menunggu verifikasi, mitra & pesan masuk baru).
+        // Badge angka pada sidebar panel admin (dihitung sekali per request).
         View::composer('admin.*', function ($view): void {
             if (! array_key_exists('adminNavCounts', $view->getData())) {
-                $view->with('adminNavCounts', [
-                    'pending' => Registration::query()->where('status', Registration::STATUS_PENDING)->count(),
-                    'partners' => Schema::hasTable('partners') ? Partner::query()->count() : count(config('dmi.partners', [])),
-                    'inquiries' => Inquiry::query()->where('status', Inquiry::STATUS_NEW)->count(),
-                ]);
+                if (! app()->bound('dmi.admin_nav_counts')) {
+                    app()->instance('dmi.admin_nav_counts', [
+                        'pending' => Registration::query()->where('status', Registration::STATUS_PENDING)->count(),
+                        'partners' => count($this->resolvedDmiConfig()['partners']),
+                        'inquiries' => Inquiry::query()->where('status', Inquiry::STATUS_NEW)->count(),
+                    ]);
+                }
+                $view->with('adminNavCounts', app('dmi.admin_nav_counts'));
             }
             $view->with('dmi', $view->getData()['dmi'] ?? $this->resolvedDmiConfig());
         });
@@ -46,21 +49,37 @@ class AppServiceProvider extends ServiceProvider
      */
     private function resolvedDmiConfig(): array
     {
+        if (app()->bound('dmi.resolved_config')) {
+            return app('dmi.resolved_config');
+        }
+
         $dmi = config('dmi');
 
-        if (Schema::hasTable('partners')) {
-            $rows = Partner::query()->orderBy('sort_order')->orderBy('no')->get();
-            if ($rows->isNotEmpty()) {
-                $dmi['partners'] = $rows->map(fn (Partner $p): array => [
-                    'id' => $p->id,
-                    'no' => $p->no,
-                    'shortCode' => $p->short_code,
-                    'name' => $p->name,
-                    'scope' => $p->kind,
-                    'logo' => $p->logo_url,
-                ])->all();
+        try {
+            $partners = Cache::rememberForever(Partner::CACHE_KEY, static function (): array {
+                return Partner::query()
+                    ->orderBy('sort_order')
+                    ->orderBy('no')
+                    ->get()
+                    ->map(static fn (Partner $p): array => [
+                        'id' => $p->id,
+                        'no' => $p->no,
+                        'shortCode' => $p->short_code,
+                        'name' => $p->name,
+                        'scope' => $p->kind,
+                        'logo' => $p->logo_url,
+                    ])
+                    ->all();
+            });
+
+            if ($partners !== []) {
+                $dmi['partners'] = $partners;
             }
+        } catch (\Throwable) {
+            // Abaikan bila tabel partners belum dimigrasikan pada boot awal.
         }
+
+        app()->instance('dmi.resolved_config', $dmi);
 
         return $dmi;
     }

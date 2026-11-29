@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 /**
@@ -10,6 +11,8 @@ use Illuminate\Support\Str;
  */
 class Partner extends Model
 {
+    public const CACHE_KEY = 'dmi:partners:v1';
+
     public const COLLABORATION_KINDS = [
         'Kolaborasi Uji Kompetensi',
         'Kolaborasi Pengembangan Aplikasi CBT',
@@ -40,6 +43,17 @@ class Partner extends Model
         return [
             'sort_order' => 'integer',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        $flush = static function (): void {
+            Cache::forget(self::CACHE_KEY);
+            app()->forgetInstance('dmi.resolved_config');
+        };
+
+        static::saved($flush);
+        static::deleted($flush);
     }
 
     /**

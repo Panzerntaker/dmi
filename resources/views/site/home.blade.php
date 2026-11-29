@@ -331,6 +331,8 @@
                             <img
                                 src="{{ $partner['logo'] }}"
                                 alt="Logo {{ $partner['name'] }}"
+                                width="54"
+                                height="54"
                                 loading="lazy"
                                 decoding="async"
                                 referrerpolicy="no-referrer"
