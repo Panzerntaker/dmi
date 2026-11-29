@@ -26,6 +26,8 @@
                 <button type="submit" class="btn btn--accent btn--lg" data-verify-modal-submit>Verifikasi</button>
             </form>
 
+            <div class="verify-challenge-box is-hidden" data-verify-modal-challenge></div>
+
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:var(--ink-muted)">
                 <span>Coba contoh:</span>
                 @foreach (['DMI-BNSP-2026-BI-0042', 'DMI-BNSP-2026-DS-0108'] as $sampleId)

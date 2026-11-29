@@ -590,6 +590,67 @@
         var vForm = verifyModal.querySelector('[data-verify-modal-form]');
         var vResult = verifyModal.querySelector('[data-verify-modal-result]');
         var vSubmit = verifyModal.querySelector('[data-verify-modal-submit]');
+        var vChallengeBox = verifyModal.querySelector('[data-verify-modal-challenge]');
+        var modalChallengeState = { turnstileToken: '', challengeToken: '', challengeAnswer: '' };
+        var turnstileScriptLoaded = false;
+
+        var clearModalChallenge = function () {
+            modalChallengeState = { turnstileToken: '', challengeToken: '', challengeAnswer: '' };
+            if (vChallengeBox) {
+                vChallengeBox.innerHTML = '';
+                vChallengeBox.classList.add('is-hidden');
+            }
+        };
+
+        var showModalChallenge = function (meta) {
+            if (!vChallengeBox) return;
+            vChallengeBox.classList.remove('is-hidden');
+            if (meta && meta.turnstileConfigured && meta.siteKey) {
+                vChallengeBox.innerHTML =
+                    '<div class="verify-challenge-box__head"><strong>Verifikasi Keamanan Diperlukan</strong>' +
+                    '<span>Selesaikan Cloudflare Turnstile lalu klik Verifikasi kembali.</span></div>' +
+                    '<div data-modal-turnstile-slot></div>';
+                var slot = vChallengeBox.querySelector('[data-modal-turnstile-slot]');
+                var mountWidget = function () {
+                    if (window.turnstile && slot) {
+                        window.turnstile.render(slot, {
+                            sitekey: meta.siteKey,
+                            callback: function (tok) { modalChallengeState.turnstileToken = tok || ''; }
+                        });
+                    }
+                };
+                if (window.turnstile) {
+                    mountWidget();
+                } else if (!turnstileScriptLoaded) {
+                    turnstileScriptLoaded = true;
+                    window.__dmiTurnstileOnLoad = mountWidget;
+                    var tsScript = document.createElement('script');
+                    var hostNonceEl = document.querySelector('script[nonce]');
+                    if (hostNonceEl && hostNonceEl.nonce) tsScript.nonce = hostNonceEl.nonce;
+                    tsScript.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__dmiTurnstileOnLoad';
+                    tsScript.async = true;
+                    document.head.appendChild(tsScript);
+                }
+                return;
+            }
+            if (meta && meta.challenge && meta.challenge.token) {
+                modalChallengeState.challengeToken = meta.challenge.token;
+                modalChallengeState.challengeAnswer = '';
+                vChallengeBox.innerHTML =
+                    '<div class="verify-challenge-box__head"><strong>Verifikasi Keamanan Diperlukan</strong>' +
+                    '<span>Aktif setelah beberapa percobaan pencarian gagal.</span></div>' +
+                    '<div class="verify-challenge-box__row">' +
+                    '<label>' + escHtml(meta.challenge.question || 'Hitung penjumlahan:') + '</label>' +
+                    '<input type="number" inputmode="numeric" data-modal-challenge-answer placeholder="Jawaban angka" style="width:140px;height:36px">' +
+                    '</div>';
+                var ansInput = vChallengeBox.querySelector('[data-modal-challenge-answer]');
+                if (ansInput) {
+                    ansInput.addEventListener('input', function () {
+                        modalChallengeState.challengeAnswer = ansInput.value || '';
+                    });
+                }
+            }
+        };
 
         var closeVerify = function () {
             verifyModal.classList.remove('is-open');
@@ -608,6 +669,12 @@
                 '</p></div>';
         };
 
+        var renderChallengePrompt = function (msg) {
+            vResult.innerHTML =
+                '<div class="alert alert--warn" style="margin-bottom:0"><strong>Verifikasi Keamanan Diperlukan</strong>' +
+                '<p style="margin-top:4px;font-size:13px">' + escHtml(msg || 'Selesaikan verifikasi di atas lalu klik Verifikasi kembali.') + '</p></div>';
+        };
+
         var runLookup = function (rawId) {
             var clean = String(rawId || '').trim().toUpperCase();
             if (vInput) vInput.value = clean;
@@ -616,15 +683,40 @@
                 return;
             }
             if (vSubmit) { vSubmit.disabled = true; vSubmit.textContent = 'Memeriksa...'; }
-            fetch('/api/certificates/' + encodeURIComponent(clean), { headers: { 'Accept': 'application/json' } })
+            var reqHeaders = { 'Accept': 'application/json' };
+            if (modalChallengeState.turnstileToken) {
+                reqHeaders['X-Turnstile-Token'] = modalChallengeState.turnstileToken;
+            }
+            if (modalChallengeState.challengeToken && modalChallengeState.challengeAnswer) {
+                reqHeaders['X-Verify-Challenge-Token'] = modalChallengeState.challengeToken;
+                reqHeaders['X-Verify-Challenge-Answer'] = modalChallengeState.challengeAnswer;
+            }
+            fetch('/api/certificates/' + encodeURIComponent(clean), { headers: reqHeaders })
                 .then(function (res) {
-                    if (!res.ok) throw new Error('Not found');
-                    return res.json();
+                    return res.json().catch(function () { return {}; }).then(function (data) {
+                        if (res.status === 422 || res.status === 429) {
+                            showModalChallenge(data);
+                            var challengeErr = new Error(data.message || 'Verifikasi keamanan diperlukan.');
+                            challengeErr.isChallenge = true;
+                            throw challengeErr;
+                        }
+                        if (!res.ok) {
+                            if (data && data.turnstileRequired) {
+                                showModalChallenge(data);
+                            }
+                            throw new Error('Not found');
+                        }
+                        clearModalChallenge();
+                        return data;
+                    });
                 })
                 .then(function (cert) {
                     if (!window.DmiCert) return;
                     return window.DmiCert.renderToWebp(cert).then(function (webp) {
                         var isRevoked = cert.status === 'revoked';
+                        var privacyBadge = cert.holderMasked
+                            ? ' <span class="verify-privacy-note">Privasi UU PDP · Disamarkan sebagian</span>'
+                            : '';
                         vResult.innerHTML =
                             '<div class="verify-result-card ' + (isRevoked ? 'verify-result-card--revoked' : '') + '">' +
                             '<div class="verify-result-card__head">' +
@@ -641,7 +733,9 @@
                             '<a class="btn btn--ghost btn--sm" href="/verifikasi?cert=' + encodeURIComponent(cert.certId) + '">Halaman Cetak</a>' +
                             '</div></div>' +
                             '<div class="webp-frame"><button type="button" class="webp-frame__btn" data-modal-zoom><img src="' + webp.dataUrl + '" alt="Sertifikat ' + escHtml(cert.certId) + '"></button></div>' +
-                            '<div><div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--ink)">' + escHtml(cert.holder) + '</div>' +
+                            '<div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">' +
+                            '<div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--ink)">' + escHtml(cert.holder) + '</div>' +
+                            privacyBadge + '</div>' +
                             '<div style="font-size:13.5px;font-weight:500;color:var(--accent-strong)">' + escHtml(cert.scheme) + '</div></div>' +
                             '<dl class="verify-dl">' +
                             '<div><dt>Skema / Grup Unit</dt><dd>' + escHtml(cert.scheme) + ' / ' + escHtml(cert.unitGroup) + '</dd></div>' +
@@ -661,7 +755,11 @@
                         });
                     });
                 })
-                .catch(function () {
+                .catch(function (err) {
+                    if (err && err.isChallenge) {
+                        renderChallengePrompt(err.message);
+                        return;
+                    }
                     renderNotFound(clean);
                 })
                 .finally(function () {

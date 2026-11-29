@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Certificate;
 use App\Models\Partner;
 use App\Models\Program;
+use App\Services\VerificationSecurityService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
@@ -21,6 +22,8 @@ use Illuminate\Support\Facades\Cache;
 class SiteController extends Controller
 {
     private const CACHE_TTL_SECONDS = 600;
+
+    public function __construct(private readonly VerificationSecurityService $security) {}
 
     public function home(): View
     {
@@ -110,11 +113,36 @@ class SiteController extends Controller
         $raw = strtoupper(trim((string) $input));
         $certificate = null;
         $searched = $raw !== '';
+        $isAdmin = $this->security->isAdminViewer($request);
+        $ip = (string) ($request->ip() ?: '127.0.0.1');
+        $blockedByChallenge = false;
+        $challengeError = '';
 
-        if ($raw !== '') {
-            $certificate = Certificate::query()
-                ->whereRaw('UPPER(cert_id) = ?', [$raw])
-                ->first();
+        if ($searched) {
+            if (! $isAdmin && $this->security->requiresChallenge($ip)) {
+                $attempted = $request->filled('cf-turnstile-response')
+                    || $request->filled('_challenge_token')
+                    || $request->filled('_challenge_answer');
+
+                if ($this->security->verifyChallenge($request)) {
+                    $this->security->clearMisses($ip);
+                } else {
+                    $blockedByChallenge = true;
+                    if ($attempted) {
+                        $challengeError = 'Verifikasi keamanan belum valid atau kedaluwarsa. Silakan selesaikan ulang tantangan.';
+                    }
+                }
+            }
+
+            if (! $blockedByChallenge) {
+                $certificate = Certificate::query()
+                    ->whereRaw('UPPER(cert_id) = ?', [$raw])
+                    ->first();
+
+                if ($certificate === null && ! $isAdmin) {
+                    $this->security->recordMiss($ip);
+                }
+            }
         }
 
         // Contoh ID yang bisa diklik: ambil dari registry nyata agar tautan tidak
@@ -130,34 +158,36 @@ class SiteController extends Controller
                 ->all()
         );
 
+        $challengeRequired = ! $isAdmin && $this->security->requiresChallenge($ip);
+        $turnstileConfigured = $this->security->isTurnstileConfigured();
+        $fallbackChallenge = ($challengeRequired && ! $turnstileConfigured)
+            ? $this->security->makeFallbackChallenge($ip)
+            : null;
+
+        $isMasked = $certificate !== null && $this->security->shouldMaskHolder($request);
+        $displayHolder = $certificate !== null
+            ? ($isMasked ? $this->security->maskHolderName((string) $certificate->holder) : (string) $certificate->holder)
+            : '';
+        $hexDigest = $certificate !== null ? $this->security->certificateDigestHex($certificate) : null;
+        $digest = $hexDigest !== null ? $this->security->formatGroupedDigest($hexDigest) : null;
+
         return view('site.verifikasi', [
             'raw' => $raw,
             'searched' => $searched,
             'certificate' => $certificate,
-            // Cap integritas SHA-256 (sama dengan certDigest pada desain OG).
-            'digest' => $certificate !== null ? $this->digest($certificate) : null,
+            'displayHolder' => $displayHolder,
+            'holderMasked' => $isMasked,
+            // Cap integritas SHA-256 selalu dihitung dari data kanonik sertifikat.
+            'digest' => $digest,
+            'hexDigest' => $hexDigest,
             'samples' => $samples,
+            'challengeRequired' => $challengeRequired,
+            'blockedByChallenge' => $blockedByChallenge,
+            'challengeError' => $challengeError,
+            'turnstileSiteKey' => $turnstileConfigured ? $this->security->turnstileSiteKey() : '',
+            'fallbackChallenge' => $fallbackChallenge,
+            'missThreshold' => $this->security->missThreshold(),
         ]);
-    }
-
-    /**
-     * Cap integritas: SHA-256 atas ID|holder|scheme|unitGroup|issued|regBnsp.
-     * Identik dengan certDigest() di src/utils/crypto.ts.
-     */
-    private function digest(Certificate $certificate): string
-    {
-        $payload = implode('|', [
-            strtoupper($certificate->cert_id),
-            $certificate->holder,
-            $certificate->scheme,
-            $certificate->unit_group,
-            $certificate->issued?->format('Y-m-d') ?? '',
-            $certificate->reg_bnsp,
-        ]);
-
-        $hex = hash('sha256', $payload);
-
-        return trim(chunk_split(strtoupper($hex), 8, ' '));
     }
 
     public function kontak(): View

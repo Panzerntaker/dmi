@@ -22,18 +22,47 @@
                 </div>
             </div>
 
-            <form class="verify-form" method="GET" action="{{ route('verifikasi') }}" style="margin-bottom:14px">
-                <input
-                    type="text"
-                    name="cert"
-                    value="{{ $raw }}"
-                    placeholder="DMI-BNSP-2026-BI-0042"
-                    aria-label="ID Sertifikat"
-                    autocomplete="off"
-                    spellcheck="false"
-                    required
-                >
-                <button class="btn btn--accent btn--lg" type="submit">Verifikasi</button>
+            <form class="verify-form-wrap" method="GET" action="{{ route('verifikasi') }}" style="margin-bottom:14px">
+                <div class="verify-form">
+                    <input
+                        type="text"
+                        name="cert"
+                        value="{{ $raw }}"
+                        placeholder="DMI-BNSP-2026-BI-0042"
+                        aria-label="ID Sertifikat"
+                        autocomplete="off"
+                        spellcheck="false"
+                        required
+                    >
+                    <button class="btn btn--accent btn--lg" type="submit">Verifikasi</button>
+                </div>
+
+                @if ($challengeRequired)
+                    <div class="verify-challenge-box" data-verify-challenge-box>
+                        <div class="verify-challenge-box__head">
+                            <strong>Verifikasi Keamanan Diperlukan</strong>
+                            <span>Aktif setelah {{ $missThreshold }} percobaan pencarian tidak ditemukan dari IP Anda.</span>
+                        </div>
+                        @if ($turnstileSiteKey !== '')
+                            <div class="cf-turnstile" data-sitekey="{{ $turnstileSiteKey }}" data-theme="auto"></div>
+                            <script nonce="@cspNonce" src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+                        @elseif ($fallbackChallenge !== null)
+                            <div class="verify-challenge-box__row">
+                                <label for="verifyChallengeAnswer">{{ $fallbackChallenge['question'] }}</label>
+                                <input type="hidden" name="_challenge_token" value="{{ $fallbackChallenge['token'] }}">
+                                <input
+                                    id="verifyChallengeAnswer"
+                                    type="number"
+                                    inputmode="numeric"
+                                    name="_challenge_answer"
+                                    placeholder="Jawaban angka"
+                                    required
+                                    style="width:140px;height:36px"
+                                >
+                            </div>
+                        @endif
+                    </div>
+                @endif
             </form>
 
             <div class="sample-ids" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:24px">
@@ -45,7 +74,14 @@
                 @endforeach
             </div>
 
-            @if (! $searched)
+            @if ($blockedByChallenge)
+                <div class="alert alert--warn" data-testid="verify-challenge-blocked" role="status">
+                    <strong>{{ $challengeError !== '' ? $challengeError : 'Pencarian sementara membutuhkan verifikasi keamanan.' }}</strong>
+                    <span style="display:block;margin-top:4px;font-size:13px">
+                        Selesaikan verifikasi di atas lalu klik tombol Verifikasi untuk melanjutkan.
+                    </span>
+                </div>
+            @elseif (! $searched)
                 <div class="spec-card">
                     <div class="spec-card__label">Format ID Sertifikat</div>
                     <code class="spec-card__format">DMI-BNSP-YYYY-XX-NNNN</code>
@@ -70,7 +106,8 @@
                     class="verify-result-card {{ $certificate->status === 'revoked' ? 'verify-result-card--revoked' : '' }} is-hidden"
                     data-page-cert='{!! json_encode([
                         'certId' => $certificate->cert_id,
-                        'holder' => $certificate->holder,
+                        'holder' => $displayHolder,
+                        'holderMasked' => $holderMasked,
                         'scheme' => $certificate->scheme,
                         'unitGroup' => $certificate->unit_group,
                         'issued' => $certificate->issued?->format('Y-m-d'),
@@ -81,6 +118,7 @@
                         'tuk' => $certificate->tuk,
                         'lsp' => $certificate->lsp,
                         'status' => $certificate->status,
+                        'digest' => $hexDigest,
                     ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!}'
                     style="margin-bottom:20px"
                 >
@@ -106,12 +144,17 @@
 
                         <div class="webp-frame">
                             <button type="button" class="webp-frame__btn" data-page-zoom aria-label="Perbesar pratinjau sertifikat">
-                                <img data-page-webp-img src="" alt="Sertifikat Kompetensi {{ $certificate->cert_id }} atas nama {{ $certificate->holder }}">
+                                <img data-page-webp-img src="" alt="Sertifikat Kompetensi {{ $certificate->cert_id }} atas nama {{ $displayHolder }}">
                             </button>
                         </div>
 
                         <div>
-                            <div style="font-family:var(--font-display);font-size:19px;font-weight:700;color:var(--ink)">{{ $certificate->holder }}</div>
+                            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                                <div data-testid="verify-holder-name" style="font-family:var(--font-display);font-size:19px;font-weight:700;color:var(--ink)">{{ $displayHolder }}</div>
+                                @if ($holderMasked)
+                                    <span class="verify-privacy-note">Privasi UU PDP · Disamarkan sebagian</span>
+                                @endif
+                            </div>
                             <div style="font-size:14px;font-weight:500;color:var(--accent-strong)">{{ $certificate->scheme }}</div>
                         </div>
 
@@ -185,7 +228,7 @@
                             Diberikan sebagai pengakuan resmi atas pencapaian Standar Kompetensi Kerja Nasional Indonesia (SKKNI) kepada:
                         </p>
 
-                        <div class="cert__holder">{{ $certificate->holder }}</div>
+                        <div class="cert__holder">{{ $displayHolder }}</div>
 
                         <div class="cert__scheme-panel">
                             <span class="mono" style="color:#647082;font-size:10px">Dinyatakan kompeten pada skema sertifikasi okupasi</span>

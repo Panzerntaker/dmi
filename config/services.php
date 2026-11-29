@@ -35,4 +35,12 @@ return [
         ],
     ],
 
+    'turnstile' => [
+        'site_key' => env('TURNSTILE_SITE_KEY'),
+        'secret_key' => env('TURNSTILE_SECRET_KEY'),
+        'miss_threshold' => (int) env('VERIFY_TURNSTILE_THRESHOLD', 5),
+        'miss_ttl_minutes' => (int) env('VERIFY_TURNSTILE_TTL', 15),
+        'mask_holder' => filter_var(env('VERIFY_MASK_HOLDER', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
 ];

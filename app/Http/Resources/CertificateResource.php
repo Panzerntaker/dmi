@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Services\VerificationSecurityService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -12,13 +13,22 @@ class CertificateResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        /** @var VerificationSecurityService $security */
+        $security = app(VerificationSecurityService::class);
         // Data internal (UID penerbit, stempel waktu) hanya untuk admin yang login;
         // endpoint verifikasi publik tidak boleh membocorkannya.
-        $isAdmin = $request->user() !== null && $request->user()->isAdmin();
+        $isAdmin = $security->isAdminViewer($request);
+        $mask = $request->is('api/certificates/*')
+            && $request->isMethod('GET')
+            && $security->shouldMaskHolder($request);
+        $holder = $mask
+            ? $security->maskHolderName((string) $this->holder)
+            : (string) $this->holder;
 
         return [
             'certId' => $this->cert_id,
-            'holder' => $this->holder,
+            'holder' => $holder,
+            'holderMasked' => $mask,
             'scheme' => $this->scheme,
             'unitGroup' => $this->unit_group,
             'issued' => $this->issued?->format('Y-m-d'),
@@ -29,6 +39,7 @@ class CertificateResource extends JsonResource
             'tuk' => $this->tuk,
             'lsp' => $this->lsp,
             'status' => $this->status,
+            'digest' => $security->certificateDigestHex($this->resource),
             'issuedByUid' => $this->when($isAdmin, $this->issued_by_uid),
             'createdAt' => $this->when($isAdmin, optional($this->created_at)->toJSON()),
             'updatedAt' => $this->when($isAdmin, optional($this->updated_at)->toJSON()),

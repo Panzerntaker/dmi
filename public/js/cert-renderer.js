@@ -121,6 +121,9 @@
     }
 
     function computeDigest(cert) {
+        if (cert && cert.digest && /^[0-9a-f]{64}$/i.test(String(cert.digest).trim())) {
+            return Promise.resolve(String(cert.digest).trim().toUpperCase());
+        }
         var payload = [
             String(cert.certId || '').trim().toUpperCase(),
             String(cert.holder || '').trim(),
