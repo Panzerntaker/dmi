@@ -37,7 +37,7 @@
                 <select id="enrolledPhaseSelect"
                         name="phase"
                         data-testid="enrolled-phase-select"
-                        onchange="this.form.submit()">
+                        data-auto-submit>
                     <option value="all" @selected($phase === 'all')>Semua Batch ({{ $totalEnrolled }})</option>
                     <option value="active" @selected($phase === 'active')>Aktif &amp; Akan Datang ({{ $activeEnrolledCount }})</option>
                     <option value="ongoing" @selected($phase === 'ongoing')>Sedang Berlangsung ({{ $ongoingCount }})</option>
@@ -51,7 +51,7 @@
                 <select id="enrolledProgramSelect"
                         name="programId"
                         data-testid="enrolled-program-select"
-                        onchange="this.form.submit()">
+                        data-auto-submit>
                     <option value="all" @selected($programId === 'all')>Semua Program / Skema ({{ $totalEnrolled }})</option>
                     @foreach($programOptions as $opt)
                         <option value="{{ $opt['id'] }}" @selected($programId === $opt['id'])>

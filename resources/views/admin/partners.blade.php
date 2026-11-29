@@ -127,7 +127,7 @@
                              loading="lazy"
                              decoding="async"
                              referrerpolicy="no-referrer"
-                             onerror="var b=this.parentNode;b.textContent=b.getAttribute('data-monogram');">
+                             data-monogram-fallback>
                     @else
                         <span>{{ $p->short_code }}</span>
                     @endif
@@ -142,7 +142,7 @@
                 </div>
 
                 <form method="POST" action="{{ route('admin.partners.destroy', $p->id) }}"
-                      onsubmit="return confirm('Hapus mitra {{ addslashes($p->name) }}?');">
+                      data-confirm="Hapus mitra {{ addslashes($p->name) }}?">
                     @csrf
                     @method('DELETE')
                     <button type="submit"

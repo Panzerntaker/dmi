@@ -8,6 +8,7 @@
 @endphp
 <section class="section section--plain">
     <div class="wrap">
+        @include('partials.flash')
         <div class="verify-shell">
             <div class="section__head section__head--catalog">
                 <div class="section__head-copy">

@@ -11,7 +11,10 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
@@ -44,15 +47,28 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'max:200'],
         ]);
 
-        $throttleKey = 'login:'.Str::lower($credentials['email']).'|'.$request->ip();
+        $email = strtolower(trim((string) $credentials['email']));
+        $throttleKey = 'login:'.$email.'|'.$request->ip();
+        $lockKey = 'login-lock:'.sha1($email);
+        $failKey = 'login-fail:'.sha1($email);
+
+        // Kunci per akun (bukan hanya per IP): menutup brute force terdistribusi
+        // yang memakai banyak IP terhadap satu email admin.
+        $lock = Cache::get($lockKey);
+        if (is_array($lock) && (int) ($lock['until'] ?? 0) > time()) {
+            $minutes = max(1, (int) ceil(((int) $lock['until'] - time()) / 60));
+            Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'minutes' => $minutes]);
+
+            throw ValidationException::withMessages([
+                'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
+            ]);
+        }
 
         if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
             throw ValidationException::withMessages([
                 'email' => 'Terlalu banyak percobaan masuk. Coba lagi dalam '.RateLimiter::availableIn($throttleKey).' detik.',
             ]);
         }
-
-        $email = strtolower(trim($credentials['email']));
 
         $ok = Auth::attempt(
             ['email' => $email, 'password' => $credentials['password']],
@@ -62,17 +78,39 @@ class AuthController extends Controller
         if (! $ok) {
             RateLimiter::hit($throttleKey, 300);
 
+            if (! Cache::has($failKey)) {
+                Cache::put($failKey, 0, now()->addMinutes(15));
+            }
+            $fails = (int) Cache::increment($failKey);
+
+            if ($fails >= self::MAX_LOGIN_FAILURES) {
+                Cache::put($lockKey, ['until' => time() + self::LOGIN_LOCK_SECONDS], now()->addMinutes(15));
+                Cache::forget($failKey);
+                Log::warning('auth.account_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'failures' => $fails]);
+            } else {
+                Log::info('auth.login_failed', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'failures' => $fails]);
+            }
+
             throw ValidationException::withMessages([
                 'email' => 'Email atau kata sandi tidak cocok.',
             ]);
         }
 
+        Cache::forget($failKey);
+        Cache::forget($lockKey);
         RateLimiter::clear($throttleKey);
         $request->session()->regenerate();
 
         /** @var User $user */
         $user = Auth::user();
         $listedAdmin = $this->syncAdminRole($user);
+
+        // Jejak audit untuk setiap login admin (siapa, dari IP mana).
+        Log::info('auth.login_success', [
+            'uid' => $user->uid,
+            'ip' => $request->ip(),
+            'admin' => $user->isAdmin() && $listedAdmin,
+        ]);
 
         if ($user->isAdmin() && $listedAdmin) {
             return redirect()->intended(route('admin.dashboard'));
@@ -85,35 +123,39 @@ class AuthController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'min:3', 'max:120'],
-            'email' => ['required', 'string', 'email:rfc', 'max:160', 'unique:users,email'],
-            'password' => ['required', 'string', 'confirmed', PasswordRule::min(8)],
+            // Tanpa aturan `unique`: keberadaan email tidak boleh terungkap lewat
+            // pesan validasi. Pemeriksaan dilakukan manual di bawah.
+            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+            'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
         ]);
 
         $email = Str::lower(trim((string) $data['email']));
 
-        $user = DB::transaction(function () use ($data, $email): User {
-            $user = User::create([
-                'display_name' => trim((string) $data['name']),
-                'email' => $email,
-                'password' => $data['password'],
-                'role' => User::ROLE_MEMBER,
-                'photo_url' => '',
-                'email_verified_at' => now(),
-            ]);
+        // Respons identik untuk email baru maupun yang sudah terdaftar (anti-enumerasi).
+        if (! User::query()->where('email', $email)->exists()) {
+            DB::transaction(function () use ($data, $email): void {
+                $user = User::create([
+                    'display_name' => trim((string) $data['name']),
+                    'email' => $email,
+                    'password' => $data['password'],
+                    'role' => User::ROLE_MEMBER,
+                    'photo_url' => '',
+                    'email_verified_at' => now(),
+                ]);
 
-            if (Admin::query()->where('email', $email)->exists()) {
-                $user->forceFill(['role' => User::ROLE_ADMIN])->save();
-            }
+                if (Admin::query()->where('email', $email)->exists()) {
+                    $user->forceFill(['role' => User::ROLE_ADMIN])->save();
+                }
+            });
 
-            return $user;
-        });
-
-        Auth::login($user);
-        $request->session()->regenerate();
+            Log::info('auth.register_created', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
+        } else {
+            Log::info('auth.register_duplicate', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
+        }
 
         return redirect()
-            ->route($user->isAdmin() ? 'admin.dashboard' : 'account')
-            ->with('status', 'Akun berhasil dibuat. Selamat datang, '.$user->display_name.'!');
+            ->route('login')
+            ->with('status', 'Jika email tersebut belum terdaftar, akun peserta sudah dibuat. Silakan masuk dengan kata sandi Anda.');
     }
 
     public function portal(Request $request): View
@@ -158,6 +200,86 @@ class AuthController extends Controller
         }
 
         return back()->with('status', 'Pendaftaran '.$registration->reg_code.' telah dibatalkan dan kursi dikembalikan ke jadwal.');
+    }
+
+    /** Ambang kunci akun: 5 kegagalan dalam 15 menit mengunci login 10 menit. */
+    private const MAX_LOGIN_FAILURES = 5;
+
+    private const LOGIN_LOCK_SECONDS = 600;
+
+    public function showForgotForm(): View
+    {
+        return view('auth.forgot-password');
+    }
+
+    public function sendResetLink(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+        ]);
+
+        $status = Password::sendResetLink(['email' => Str::lower(trim((string) $data['email']))]);
+
+        if ($status === Password::RESET_THROTTLED) {
+            throw ValidationException::withMessages([
+                'email' => 'Permintaan reset baru saja dikirim. Tunggu sebentar sebelum mencoba lagi.',
+            ]);
+        }
+
+        // Pesan seragam: tidak membocorkan apakah email terdaftar.
+        return back()->with('status', 'Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.');
+    }
+
+    public function showResetForm(Request $request, string $token): View
+    {
+        return view('auth.reset-password', [
+            'token' => $token,
+            'email' => (string) $request->query('email', ''),
+        ]);
+    }
+
+    public function resetPassword(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'token' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+            'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
+        ]);
+
+        $status = Password::reset(
+            [
+                'token' => (string) $data['token'],
+                'email' => Str::lower(trim((string) $data['email'])),
+                'password' => (string) $data['password'],
+                'password_confirmation' => (string) $request->input('password_confirmation'),
+            ],
+            function (User $user, string $password): void {
+                $user->forceFill([
+                    'password' => $password,
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                $user->tokens()->delete();
+            }
+        );
+
+        if ($status === Password::INVALID_TOKEN) {
+            throw ValidationException::withMessages([
+                'token' => 'Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Mohon minta tautan baru.',
+            ]);
+        }
+
+        if ($status !== Password::PASSWORD_RESET) {
+            throw ValidationException::withMessages([
+                'email' => 'Kata sandi gagal diatur ulang. Silakan coba lagi.',
+            ]);
+        }
+
+        Log::info('auth.password_reset', ['email_hash' => sha1(strtolower((string) $data['email'])), 'ip' => $request->ip()]);
+
+        return redirect()
+            ->route('login')
+            ->with('status', 'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru.');
     }
 
     public function destroy(Request $request): RedirectResponse

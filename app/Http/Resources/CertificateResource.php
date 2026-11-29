@@ -12,6 +12,10 @@ class CertificateResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        // Data internal (UID penerbit, stempel waktu) hanya untuk admin yang login;
+        // endpoint verifikasi publik tidak boleh membocorkannya.
+        $isAdmin = $request->user() !== null && $request->user()->isAdmin();
+
         return [
             'certId' => $this->cert_id,
             'holder' => $this->holder,
@@ -25,9 +29,9 @@ class CertificateResource extends JsonResource
             'tuk' => $this->tuk,
             'lsp' => $this->lsp,
             'status' => $this->status,
-            'issuedByUid' => $this->issued_by_uid,
-            'createdAt' => optional($this->created_at)->toJSON(),
-            'updatedAt' => optional($this->updated_at)->toJSON(),
+            'issuedByUid' => $this->when($isAdmin, $this->issued_by_uid),
+            'createdAt' => $this->when($isAdmin, optional($this->created_at)->toJSON()),
+            'updatedAt' => $this->when($isAdmin, optional($this->updated_at)->toJSON()),
         ];
     }
 }

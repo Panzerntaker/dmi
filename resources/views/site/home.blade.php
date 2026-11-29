@@ -336,7 +336,7 @@
                                 loading="lazy"
                                 decoding="async"
                                 referrerpolicy="no-referrer"
-                                onerror="var box=this.parentNode;box.textContent=box.getAttribute('data-monogram');"
+                                data-monogram-fallback
                             >
                         @else
                             <span>{{ $partner['shortCode'] }}</span>
@@ -380,7 +380,7 @@
                             decoding="async"
                             referrerpolicy="no-referrer"
                             style="object-position:{{ $person['focal'] }}"
-                            onerror="this.remove();"
+                            data-remove-on-error
                         >
                         <div class="person__scrim" aria-hidden="true"></div>
                     </div>

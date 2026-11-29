@@ -8,6 +8,7 @@ use App\Models\Partner;
 use App\Models\Program;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
@@ -94,9 +95,19 @@ class SiteController extends Controller
         ]);
     }
 
-    public function verifikasi(Request $request): View
+    public function verifikasi(Request $request): View|RedirectResponse
     {
-        $raw = strtoupper(trim((string) $request->query('cert', '')));
+        $input = $request->query('cert');
+
+        // Parameter non-string (mis. ?cert[]=x) atau kepanjangan ditolak rapi,
+        // bukan memicu TypeError 500.
+        if ($input !== null && (! is_string($input) || mb_strlen($input) > 64)) {
+            return redirect()
+                ->route('verifikasi')
+                ->withErrors(['cert' => 'Format ID sertifikat tidak valid (maksimal 64 karakter).']);
+        }
+
+        $raw = strtoupper(trim((string) $input));
         $certificate = null;
         $searched = $raw !== '';
 

@@ -256,7 +256,7 @@
 
 @push('scripts')
     <script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}"></script>
-    <script>
+    <script nonce="@cspNonce">
         (function () {
             var MONTHS_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
             var programMap = {

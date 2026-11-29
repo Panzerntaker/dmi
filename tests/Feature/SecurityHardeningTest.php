@@ -1,0 +1,145 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * Regresi untuk temuan audit keamanan 2026-11-29 (F-02 .. F-10).
+ */
+class SecurityHardeningTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seedCatalog();
+    }
+
+    public function test_csp_uses_nonce_and_drops_unsafe_inline_and_eval(): void
+    {
+        $response = $this->get('/')->assertOk();
+        $csp = (string) $response->headers->get('Content-Security-Policy');
+
+        $this->assertStringContainsString("script-src 'self' 'nonce-", $csp);
+        $this->assertStringNotContainsString("'unsafe-inline';", $csp);
+        $this->assertStringNotContainsString("'unsafe-eval'", $csp);
+        $this->assertStringContainsString("connect-src 'self';", $csp);
+
+        $html = $response->getContent();
+        preg_match("/'nonce-([^']+)'/", $csp, $m);
+        $this->assertNotEmpty($m[1] ?? '', 'Nonce CSP tidak ditemukan pada header.');
+        $this->assertStringContainsString('nonce="'.$m[1].'"', $html);
+    }
+
+    public function test_auth_pages_are_not_cached_by_shared_proxies(): void
+    {
+        $this->get('/masuk')
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private');
+    }
+
+    public function test_certificate_parameter_array_is_rejected_without_server_error(): void
+    {
+        $this->get('/verifikasi?cert[]=x')
+            ->assertRedirect('/verifikasi')
+            ->assertSessionHasErrors('cert');
+    }
+
+    public function test_overlong_certificate_parameter_is_rejected(): void
+    {
+        $this->get('/verifikasi?cert='.str_repeat('A', 65))
+            ->assertRedirect('/verifikasi')
+            ->assertSessionHasErrors('cert');
+    }
+
+    public function test_account_is_locked_after_five_failed_logins(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'admin.uji@example.com',
+            'password' => 'SandiBenar!2026',
+        ]);
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/masuk', [
+                'email' => $user->email,
+                'password' => 'SalahTerus!'.$i,
+            ])->assertSessionHasErrors('email');
+        }
+
+        // Lewati jendela throttle 1 menit agar penguncian akun yang diuji,
+        // bukan limiter per-IP.
+        $this->travel(61)->seconds();
+
+        // Kata sandi benar pun ditolak selama akun terkunci.
+        $this->post('/masuk', [
+            'email' => $user->email,
+            'password' => 'SandiBenar!2026',
+        ])->assertSessionHasErrors('email');
+
+        $this->assertGuest();
+    }
+
+    public function test_registration_response_is_identical_for_new_and_existing_email(): void
+    {
+        User::factory()->create(['email' => 'sudah.ada@example.com']);
+
+        $payload = [
+            'name' => 'Peserta Uji',
+            'password' => 'RahasiaAman1',
+            'password_confirmation' => 'RahasiaAman1',
+        ];
+
+        $existing = $this->post('/daftar-akun', $payload + ['email' => 'sudah.ada@example.com']);
+        $existing->assertRedirect('/masuk');
+        $existing->assertSessionHas('status');
+        $this->assertGuest();
+
+        $baru = $this->post('/daftar-akun', $payload + ['email' => 'baru.uji@example.com']);
+        $baru->assertRedirect('/masuk');
+        $baru->assertSessionHas('status');
+        $this->assertGuest();
+
+        // Hanya email baru yang membuat akun; pesan & tujuan redirect sama.
+        $this->assertSame(1, User::query()->where('email', 'baru.uji@example.com')->count());
+    }
+
+    public function test_registration_enforces_stronger_password_policy(): void
+    {
+        $this->post('/daftar-akun', [
+            'name' => 'Peserta Lemah',
+            'email' => 'lemah.uji@example.com',
+            'password' => 'pendek',
+            'password_confirmation' => 'pendek',
+        ])->assertSessionHasErrors('password');
+    }
+
+    public function test_non_admin_admin_routes_are_not_found(): void
+    {
+        $member = User::factory()->create();
+
+        $this->actingAs($member)->get('/admin')->assertNotFound();
+        $this->actingAs($member)->get('/admin/sertifikat')->assertNotFound();
+    }
+
+    public function test_security_txt_is_served(): void
+    {
+        $this->get('/.well-known/security.txt')
+            ->assertOk()
+            ->assertHeader('Content-Type', 'text/plain; charset=utf-8')
+            ->assertSee('Contact: mailto:', false);
+    }
+
+    public function test_validation_messages_use_indonesian_locale(): void
+    {
+        $this->post('/masuk', ['email' => 'bukan-email', 'password' => ''])
+            ->assertSessionHasErrors('email');
+
+        $errors = session('errors')->getBag('default')->get('email');
+        $this->assertStringContainsString('email', strtolower(implode(' ', $errors)));
+        $this->assertStringNotContainsString('must be a valid email address', implode(' ', $errors));
+    }
+}

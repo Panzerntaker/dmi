@@ -29,7 +29,8 @@ class BatchAndPrerenderTest extends TestCase
     {
         $html = $this->get('/')->assertOk()->getContent();
 
-        $this->assertStringContainsString('<script type="speculationrules">', $html);
+        // CSP nonce wajib ada pada script inline (tanpa 'unsafe-inline').
+        $this->assertMatchesRegularExpression('/<script type="speculationrules" nonce="[^"]+">/', $html);
         $this->assertStringContainsString('"prerender"', $html);
         $this->assertStringContainsString('"eagerness": "moderate"', $html);
         $this->assertStringContainsString('"/admin*"', $html);
@@ -37,7 +38,7 @@ class BatchAndPrerenderTest extends TestCase
         $this->assertStringContainsString("HTMLScriptElement.supports('speculationrules')", $html);
 
         $catalogHtml = $this->get('/katalog')->assertOk()->getContent();
-        $this->assertStringContainsString('<script type="speculationrules">', $catalogHtml);
+        $this->assertMatchesRegularExpression('/<script type="speculationrules" nonce="[^"]+">/', $catalogHtml);
     }
 
     public function test_public_catalog_and_cert_sample_cache_flush_on_mutation(): void

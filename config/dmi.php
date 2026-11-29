@@ -181,5 +181,12 @@ return [
         'Kerja Sama Institusi',
     ],
 
+    // Allowlist IP panel admin (opsional). Kosong = semua IP boleh, dengan
+    // autentikasi + kunci akun sebagai pertahanan utama.
+    'admin_ip_allowlist' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('ADMIN_IP_ALLOWLIST', ''))
+    ))),
+
     'default_inquiry_template' => "Halo Tim Admisi PT Dharma Masagi Indonesia,\n\nNama / Instansi: \nKeperluan: Pelatihan Vokasi / Sertifikasi BNSP / Aplikasi CBT\nSkema yang Diminati: \nPerkiraan Jumlah Peserta: ",
 ];

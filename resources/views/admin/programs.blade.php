@@ -213,7 +213,7 @@
                         </button>
 
                         <form method="POST" action="{{ route('admin.programs.destroy', $p->id) }}"
-                              onsubmit="return confirm('Hapus program {{ addslashes($p->title) }}?');">
+                              data-confirm="Hapus program {{ addslashes($p->title) }}?">
                             @csrf
                             @method('DELETE')
                             <button type="submit"
@@ -235,7 +235,7 @@
 @endsection
 
 @push('scripts')
-    <script>
+    <script nonce="@cspNonce">
         (function () {
             var panel = document.getElementById('programEditorPanel');
             var toggleBtn = document.getElementById('toggleNewProgramBtn');

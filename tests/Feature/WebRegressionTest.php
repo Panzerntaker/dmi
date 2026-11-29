@@ -177,25 +177,26 @@ class WebRegressionTest extends TestCase
             ->firstOrFail();
         $batch->forceFill(['seats' => 3])->save();
 
-        // Daftar akun peserta baru lewat web -> otomatis login dan diarahkan ke /akun.
+        // Daftar akun peserta baru lewat web -> respons seragam ke /masuk
+        // (tanpa auto-login, agar email terdaftar & baru tidak bisa dibedakan).
         $this->post('/daftar-akun', [
             'name' => 'Peserta Baru',
             'email' => 'peserta.web@example.com',
             'password' => 'SandiPeserta!123',
             'password_confirmation' => 'SandiPeserta!123',
-        ])->assertRedirect('/akun');
+        ])->assertRedirect('/masuk');
 
-        $this->assertAuthenticated();
-        $this->get('/admin')->assertForbidden();
-
-        // Logout lalu login kembali lewat /masuk.
-        $this->post('/keluar')->assertRedirect('/');
         $this->assertGuest();
+
+        // Login lewat /masuk.
 
         $this->post('/masuk', [
             'email' => 'peserta.web@example.com',
             'password' => 'SandiPeserta!123',
         ])->assertRedirect('/akun');
+
+        // Peserta bukan admin: rute /admin tidak boleh membocorkan keberadaannya.
+        $this->get('/admin')->assertNotFound();
 
         // Daftar program saat login -> tertaut ke user_uid dan tampil di /akun.
         $this->post('/daftar', [
@@ -395,6 +396,37 @@ class WebRegressionTest extends TestCase
             ->assertRedirect();
 
         $this->assertNull(\App\Models\Partner::query()->find($partner->id));
+    }
+
+    public function test_partner_logo_svg_rejects_entity_encoded_javascript(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $evil = '<svg xmlns="http://www.w3.org/2000/svg">'
+            .'<a href="java&#115;cript:alert(1)"><text>go</text></a></svg>';
+
+        $this->actingAs($admin)
+            ->post('/admin/mitra', [
+                'name' => 'Mitra SVG Jahat',
+                'logoFile' => \Illuminate\Http\UploadedFile::fake()->createWithContent('evil.svg', $evil),
+            ])
+            ->assertSessionHasErrors(['logoFile']);
+
+        $this->assertNull(\App\Models\Partner::query()->where('name', 'Mitra SVG Jahat')->first());
+
+        // SVG sah (gradien dengan referensi internal) harus tetap diterima —
+        // sanitizer tidak boleh terlalu ketat sampai merusak logo normal.
+        $good = '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g">'
+            .'<stop offset="0"/></linearGradient></defs><rect fill="url(#g)"/></svg>';
+
+        $this->actingAs($admin)
+            ->post('/admin/mitra', [
+                'name' => 'Mitra SVG Aman',
+                'logoFile' => \Illuminate\Http\UploadedFile::fake()->createWithContent('logo.svg', $good),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertNotNull(\App\Models\Partner::query()->where('name', 'Mitra SVG Aman')->first());
     }
 
     public function test_contact_symmetry_and_radial_theme_transition_are_wired(): void

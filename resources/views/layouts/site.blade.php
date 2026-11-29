@@ -18,9 +18,33 @@
     <link rel="icon" href="{{ asset('images/dmi-brand-mark.png') }}" type="image/png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" >
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"></noscript>
-    <script>
+    <script nonce="@cspNonce">
+    // Aksi generik pengganti atribut inline (CSP tanpa 'unsafe-inline').
+    document.addEventListener('change', function (ev) {
+        var el = ev.target;
+        if (el && el.hasAttribute && el.hasAttribute('data-auto-submit') && el.form) {
+            el.form.submit();
+        }
+    }, true);
+    document.addEventListener('submit', function (ev) {
+        var form = ev.target;
+        var msg = form && form.getAttribute ? form.getAttribute('data-confirm') : null;
+        if (msg && !window.confirm(msg)) {
+            ev.preventDefault();
+        }
+    }, true);
+    document.addEventListener('error', function (ev) {
+        var img = ev.target;
+        if (!img || img.tagName !== 'IMG') return;
+        if (img.hasAttribute('data-monogram-fallback')) {
+            var box = img.parentNode;
+            if (box) box.textContent = box.getAttribute('data-monogram') || '';
+        } else if (img.hasAttribute('data-remove-on-error')) {
+            img.remove();
+        }
+    }, true);
         (function () {
             try {
                 var saved = localStorage.getItem('dmi_theme');
@@ -32,7 +56,7 @@
         })();
     </script>
     <link rel="stylesheet" href="{{ asset('css/dmi.css') }}?v={{ filemtime(public_path('css/dmi.css')) }}">
-    <script type="speculationrules">
+    <script type="speculationrules" nonce="@cspNonce">
     {
         "prerender": [
             {
@@ -192,7 +216,7 @@
 </footer>
 
 <script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}" defer></script>
-<script>
+<script nonce="@cspNonce">
 (function () {
     // 1. Toggle tema gelap / terang dengan Radial View Transition + fallback
     var themeTimer = null;
