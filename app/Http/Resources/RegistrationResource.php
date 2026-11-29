@@ -20,6 +20,8 @@ class RegistrationResource extends JsonResource
             'scheme' => $this->scheme,
             'batchLabel' => $this->batch_label,
             'batchPlace' => $this->batch_place,
+            'batchStartDate' => $this->batch_start_date,
+            'batchEndDate' => $this->batch_end_date,
             'name' => $this->full_name,
             'email' => $this->email,
             'phone' => $this->phone,

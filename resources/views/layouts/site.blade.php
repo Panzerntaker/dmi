@@ -32,6 +32,35 @@
         })();
     </script>
     <link rel="stylesheet" href="{{ asset('css/dmi.css') }}?v={{ filemtime(public_path('css/dmi.css')) }}">
+    <script type="speculationrules">
+    {
+        "prerender": [
+            {
+                "where": {
+                    "and": [
+                        { "href_matches": "/*" },
+                        { "not": { "href_matches": "/admin*" } },
+                        { "not": { "href_matches": "/keluar*" } },
+                        { "not": { "href_matches": "/daftar*" } },
+                        { "not": { "selector_matches": "[data-no-prerender]" } }
+                    ]
+                },
+                "eagerness": "moderate"
+            }
+        ],
+        "prefetch": [
+            {
+                "where": {
+                    "and": [
+                        { "href_matches": "/verifikasi?*" },
+                        { "not": { "selector_matches": "[data-no-prerender]" } }
+                    ]
+                },
+                "eagerness": "conservative"
+            }
+        ]
+    }
+    </script>
 </head>
 <body>
 <a class="skip-link" href="#konten">Langsung ke konten</a>
@@ -698,6 +727,39 @@
             if (history && history.pushState) history.pushState(null, '', id);
         });
     });
+
+    // 11. Fallback hover prefetch bagi browser tanpa Speculation Rules API
+    if (!('supports' in HTMLScriptElement) || !HTMLScriptElement.supports('speculationrules')) {
+        var prefetchedUrls = Object.create(null);
+        var queuePrefetch = function (anchor) {
+            if (!anchor || anchor.hasAttribute('download') || anchor.hasAttribute('data-no-prerender')) return;
+            var rawHref = anchor.getAttribute('href') || '';
+            if (!rawHref || rawHref.charAt(0) === '#' || /^(mailto:|tel:|javascript:)/i.test(rawHref)) return;
+            try {
+                var resolved = new URL(anchor.href, window.location.origin);
+                if (resolved.origin !== window.location.origin) return;
+                if (/^\/(admin|keluar|daftar)/.test(resolved.pathname) || /ekspor/.test(resolved.pathname)) return;
+                var key = resolved.pathname + resolved.search;
+                if (key === (window.location.pathname + window.location.search) || prefetchedUrls[key]) return;
+                prefetchedUrls[key] = true;
+                var link = document.createElement('link');
+                link.rel = 'prefetch';
+                link.href = resolved.href;
+                link.as = 'document';
+                document.head.appendChild(link);
+            } catch (e) {}
+        };
+        document.addEventListener('pointerenter', function (e) {
+            if (e.target && typeof e.target.closest === 'function') {
+                queuePrefetch(e.target.closest('a[href]'));
+            }
+        }, true);
+        document.addEventListener('touchstart', function (e) {
+            if (e.target && typeof e.target.closest === 'function') {
+                queuePrefetch(e.target.closest('a[href]'));
+            }
+        }, { passive: true, capture: true });
+    }
 })();
 </script>
 </body>

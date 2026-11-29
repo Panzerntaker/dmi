@@ -33,12 +33,14 @@ class ProgramResource extends JsonResource
             'req' => array_values($this->requirements_json ?? []),
             'units' => array_values($this->units_json ?? []),
             'curriculum' => array_values($this->curriculum_json ?? []),
-            'batches' => $this->whenLoaded('batches', fn () => $this->batches->map(fn ($batch) => [
+            'batches' => $this->whenLoaded('batches', fn () => $this->batches->map(fn ($batch) => array_filter([
                 'label' => $batch->label,
+                'startDate' => $batch->start_date,
+                'endDate' => $batch->end_date,
                 'mode' => $batch->mode,
                 'place' => $batch->place,
                 'seats' => (int) $batch->seats,
-            ])->values()->all(), []),
+            ], static fn ($v) => $v !== null))->values()->all(), []),
             'active' => (bool) $this->active,
             'createdAt' => optional($this->created_at)->toJSON(),
             'updatedAt' => optional($this->updated_at)->toJSON(),

@@ -3,12 +3,15 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Sertifikat terbit untuk verifikasi publik berbasis SHA-256 digest.
  */
 class Certificate extends Model
 {
+    public const CACHE_SAMPLES_KEY = 'dmi:public:cert_samples:v1';
+
     public const STATUS_ACTIVE = 'active';
     public const STATUS_REVOKED = 'revoked';
 
@@ -46,5 +49,15 @@ class Certificate extends Model
         return [
             'issued' => 'date:Y-m-d',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        $flush = static function (): void {
+            Cache::forget(self::CACHE_SAMPLES_KEY);
+        };
+
+        static::saved($flush);
+        static::deleted($flush);
     }
 }

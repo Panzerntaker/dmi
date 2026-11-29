@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Program;
 use App\Models\ProgramBatch;
 use App\Models\Registration;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,8 @@ class SeatQuotaService
                 'batchIndex' => 'Kuota kursi untuk jadwal yang dipilih sudah habis. Silakan pilih jadwal lain.',
             ]);
         }
+
+        Program::flushPublicCache($locked->program_id);
     }
 
     /**
@@ -89,6 +92,8 @@ class SeatQuotaService
         DB::table('program_batches')
             ->where('id', $batch->getKey())
             ->update(['seats' => DB::raw('seats + 1'), 'updated_at' => now()]);
+
+        Program::flushPublicCache($programId);
     }
 
     /**

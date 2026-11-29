@@ -56,6 +56,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group
     Route::patch('/pendaftaran/{regCode}', [AdminController::class, 'updateRegistration'])
         ->where('regCode', '[A-Za-z0-9\-]+')
         ->name('registrations.update');
+    Route::patch('/pendaftaran/{regCode}/reschedule', [AdminController::class, 'rescheduleRegistration'])
+        ->where('regCode', '[A-Za-z0-9\-]+')
+        ->name('registrations.reschedule');
+    Route::get('/enrolled', [AdminController::class, 'enrolled'])->name('enrolled');
 
     Route::get('/sertifikat', [AdminController::class, 'certificates'])->name('certificates');
     Route::post('/sertifikat', [AdminController::class, 'storeCertificate'])->name('certificates.store');

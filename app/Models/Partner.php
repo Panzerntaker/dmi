@@ -15,9 +15,13 @@ class Partner extends Model
 
     public const COLLABORATION_KINDS = [
         'Kolaborasi Uji Kompetensi',
+        'Aplikasi Ujian (CBT)',
         'Kolaborasi Pengembangan Aplikasi CBT',
+        'Kolaborasi Akademik & Uji',
+        'Mitra Industri & Vokasi',
         'Mitra Industri / Beasiswa',
         'Mitra Sertifikasi & Magang',
+        'Badan Nasional',
     ];
 
     protected $table = 'partners';
@@ -54,6 +58,40 @@ class Partner extends Model
 
         static::saved($flush);
         static::deleted($flush);
+    }
+
+    /**
+     * Daftar mitra ter-cache untuk publik & header/stats agar bebas query berulang.
+     *
+     * @return array<int, array{id:string,no:string,shortCode:string,name:string,scope:string,logo:?string}>
+     */
+    public static function cachedPublicList(): array
+    {
+        try {
+            $partners = Cache::rememberForever(self::CACHE_KEY, static function (): array {
+                return self::query()
+                    ->orderBy('sort_order')
+                    ->orderBy('no')
+                    ->get()
+                    ->map(static fn (self $p): array => [
+                        'id' => $p->id,
+                        'no' => $p->no,
+                        'shortCode' => $p->short_code,
+                        'name' => $p->name,
+                        'scope' => $p->kind,
+                        'logo' => $p->logo_url,
+                    ])
+                    ->all();
+            });
+
+            if ($partners !== []) {
+                return $partners;
+            }
+        } catch (\Throwable) {
+            // Abaikan bila tabel partners belum dimigrasikan pada boot awal.
+        }
+
+        return config('dmi.partners', []);
     }
 
     /**

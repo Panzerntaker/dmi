@@ -5,9 +5,9 @@ namespace App\Providers;
 use App\Models\Inquiry;
 use App\Models\Partner;
 use App\Models\Registration;
+use App\Services\BatchScheduleService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -32,8 +32,24 @@ class AppServiceProvider extends ServiceProvider
         View::composer('admin.*', function ($view): void {
             if (! array_key_exists('adminNavCounts', $view->getData())) {
                 if (! app()->bound('dmi.admin_nav_counts')) {
+                    /** @var BatchScheduleService $schedule */
+                    $schedule = app(BatchScheduleService::class);
+                    $todayIso = $schedule->todayIso();
+                    $paidRows = Registration::query()
+                        ->where('status', Registration::STATUS_PAID)
+                        ->get(['reg_code', 'program_id', 'program_title', 'scheme', 'batch_label', 'batch_place', 'batch_start_date', 'batch_end_date', 'status']);
+                    $activeEnrolled = 0;
+                    foreach ($paidRows as $row) {
+                        $phase = $schedule->classifyBatchPhase($schedule->resolveRegistrationBatchDates($row), $todayIso);
+                        if ($phase === 'ongoing' || $phase === 'upcoming') {
+                            $activeEnrolled++;
+                        }
+                    }
+
                     app()->instance('dmi.admin_nav_counts', [
                         'pending' => Registration::query()->where('status', Registration::STATUS_PENDING)->count(),
+                        'intake' => Registration::query()->whereIn('status', [Registration::STATUS_PENDING, Registration::STATUS_CONFIRMED])->count(),
+                        'enrolled' => $activeEnrolled,
                         'partners' => count($this->resolvedDmiConfig()['partners']),
                         'inquiries' => Inquiry::query()->where('status', Inquiry::STATUS_NEW)->count(),
                     ]);
@@ -54,30 +70,7 @@ class AppServiceProvider extends ServiceProvider
         }
 
         $dmi = config('dmi');
-
-        try {
-            $partners = Cache::rememberForever(Partner::CACHE_KEY, static function (): array {
-                return Partner::query()
-                    ->orderBy('sort_order')
-                    ->orderBy('no')
-                    ->get()
-                    ->map(static fn (Partner $p): array => [
-                        'id' => $p->id,
-                        'no' => $p->no,
-                        'shortCode' => $p->short_code,
-                        'name' => $p->name,
-                        'scope' => $p->kind,
-                        'logo' => $p->logo_url,
-                    ])
-                    ->all();
-            });
-
-            if ($partners !== []) {
-                $dmi['partners'] = $partners;
-            }
-        } catch (\Throwable) {
-            // Abaikan bila tabel partners belum dimigrasikan pada boot awal.
-        }
+        $dmi['partners'] = Partner::cachedPublicList();
 
         app()->instance('dmi.resolved_config', $dmi);
 
