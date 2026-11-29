@@ -103,7 +103,7 @@ class BladeDesignTest extends TestCase
 
         // Setiap logo mitra memiliki data-monogram + handler onerror.
         $this->assertGreaterThanOrEqual(14, substr_count($html, 'data-monogram='));
-        $this->assertStringContainsString("onerror=\"var box=this.parentNode;box.textContent=box.getAttribute('data-monogram');\"", $html);
+        $this->assertStringContainsString('data-monogram-fallback', $html);
         // Setiap kartu mitra memiliki fallback monogram singkatan & URL logo lokal optimal.
         $this->assertStringContainsString('data-monogram="BGN"', $html, 'Monogram fallback Badan Gizi Nasional tidak muncul.');
         $this->assertStringContainsString('/images/partners/bgn.webp', $html);
@@ -244,8 +244,8 @@ class BladeDesignTest extends TestCase
     {
         $member = User::factory()->create();
 
-        $this->actingAs($member)->get('/admin/pendaftaran/ekspor')->assertForbidden();
-        $this->actingAs($member)->patch('/admin/program/bi-analyst/toggle')->assertForbidden();
+        $this->actingAs($member)->get('/admin/pendaftaran/ekspor')->assertNotFound();
+        $this->actingAs($member)->patch('/admin/program/bi-analyst/toggle')->assertNotFound();
     }
 
     public function test_admin_pages_render_with_new_controls(): void

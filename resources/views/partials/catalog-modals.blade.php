@@ -27,7 +27,7 @@
     })->values();
 @endphp
 
-<script type="application/json" id="dmi-programs-data">{!! $programsPayload->toJson(JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!}</script>
+<script type="application/json" nonce="@cspNonce" id="dmi-programs-data">{!! $programsPayload->toJson(JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!}</script>
 
 <div id="syllabusDrawer" class="backdrop backdrop--drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
     <div class="drawer">

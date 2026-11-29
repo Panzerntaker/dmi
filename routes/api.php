@@ -53,7 +53,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
 // Sertifikat: verifikasi publik + manajemen admin.
 Route::get('certificates/{certId}', [CertificateController::class, 'show'])
     ->where('certId', '[A-Za-z0-9\-]+')
-    ->middleware('throttle:public-forms');
+    ->middleware('throttle:cert-lookup');
 
 // Pesan kontak admisi
 Route::post('inquiries', [InquiryController::class, 'store'])->middleware('throttle:public-forms');

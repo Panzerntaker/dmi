@@ -149,7 +149,7 @@
                                     <select name="status"
                                             data-testid="status-select-{{ $r->reg_code }}"
                                             aria-label="Status untuk {{ $r->full_name }}"
-                                            onchange="this.form.submit()"
+                                            data-auto-submit
                                             style="height: 36px; font-size: 12px;">
                                         @foreach($statuses as $s)
                                             <option value="{{ $s }}" @selected($r->status === $s)>

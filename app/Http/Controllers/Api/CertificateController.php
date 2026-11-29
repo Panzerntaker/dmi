@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\CertificateResource;
 use App\Models\Certificate;
 use App\Services\IdentifierService;
+use App\Services\VerificationSecurityService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,16 +21,67 @@ use Illuminate\Validation\ValidationException;
  */
 class CertificateController extends Controller
 {
-    public function __construct(private readonly IdentifierService $ids)
-    {
+    public function __construct(
+        private readonly IdentifierService $ids,
+        private readonly VerificationSecurityService $security,
+    ) {
     }
 
     /**
      * GET /api/certificates/{certId} (publik) -> Certificate
      */
-    public function show(string $certId): JsonResponse
+    public function show(Request $request, string $certId): JsonResponse
     {
-        $certificate = Certificate::query()->where('cert_id', $this->normalizeId($certId))->firstOrFail();
+        $isAdmin = $this->security->isAdminViewer($request);
+        $ip = (string) ($request->ip() ?: '127.0.0.1');
+
+        if (! $isAdmin && $this->security->requiresChallenge($ip)) {
+            if (! $this->security->verifyChallenge($request)) {
+                $turnstileConfigured = $this->security->isTurnstileConfigured();
+                $payload = [
+                    'message' => 'Verifikasi keamanan diperlukan setelah beberapa pencarian sertifikat yang tidak ditemukan.',
+                    'turnstileRequired' => true,
+                    'turnstileConfigured' => $turnstileConfigured,
+                    'misses' => $this->security->missCount($ip),
+                ];
+
+                if ($turnstileConfigured) {
+                    $payload['siteKey'] = $this->security->turnstileSiteKey();
+
+                    return response()->json($payload, 422);
+                }
+
+                $payload['challenge'] = $this->security->makeFallbackChallenge($ip);
+
+                return response()->json($payload, 429);
+            }
+
+            $this->security->clearMisses($ip);
+        }
+
+        $certificate = Certificate::query()->where('cert_id', $this->normalizeId($certId))->first();
+
+        if ($certificate === null) {
+            $misses = $isAdmin ? 0 : $this->security->recordMiss($ip);
+            $turnstileRequired = ! $isAdmin && $this->security->requiresChallenge($ip);
+            $turnstileConfigured = $this->security->isTurnstileConfigured();
+            $payload = [
+                'message' => 'Sertifikat tidak ditemukan.',
+                'misses' => $misses,
+                'turnstileRequired' => $turnstileRequired,
+                'turnstileConfigured' => $turnstileConfigured,
+            ];
+
+            if ($turnstileRequired) {
+                if ($turnstileConfigured) {
+                    $payload['siteKey'] = $this->security->turnstileSiteKey();
+                } else {
+                    $payload['challenge'] = $this->security->makeFallbackChallenge($ip);
+                }
+            }
+
+            return response()->json($payload, 404);
+        }
 
         return response()->json(new CertificateResource($certificate));
     }

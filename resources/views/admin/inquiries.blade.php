@@ -31,7 +31,7 @@
                                 @csrf
                                 @method('PATCH')
                                 <select name="status" aria-label="Status pesan dari {{ $inq->full_name }}"
-                                        onchange="this.form.submit()"
+                                        data-auto-submit
                                         style="width: auto; height: 32px; padding: 0 10px; font-size: 12px; font-weight: 500;">
                                     @foreach($statuses as $s)
                                         <option value="{{ $s }}" @selected($inq->status === $s)>{{ $statusLabels[$s] ?? $s }}</option>
@@ -89,7 +89,7 @@
 
                         @if(!$isProtected)
                             <form method="POST" action="{{ route('admin.admins.destroy', $a->uid) }}"
-                                  onsubmit="return confirm('Cabut akses admin {{ addslashes($a->email) }}?');">
+                                  data-confirm="Cabut akses admin {{ addslashes($a->email) }}?">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit"

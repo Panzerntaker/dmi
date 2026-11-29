@@ -19,7 +19,11 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [SiteController::class, 'home'])->name('home');
 Route::get('/katalog', [SiteController::class, 'katalog'])->name('katalog');
 Route::get('/katalog/{program}', [SiteController::class, 'program'])->name('program');
-Route::get('/verifikasi', [SiteController::class, 'verifikasi'])->name('verifikasi');
+Route::get('/verifikasi', [SiteController::class, 'verifikasi'])
+    // Kuota yang sama dengan /api/certificates: mencegah panen registry lewat
+    // halaman HTML saat endpoint JSON sedang dibatasi.
+    ->middleware('throttle:cert-lookup')
+    ->name('verifikasi');
 Route::get('/kontak', [SiteController::class, 'kontak'])->name('kontak');
 
 Route::post('/kontak', [InquiryController::class, 'store'])
@@ -37,7 +41,35 @@ Route::middleware('guest')->group(function (): void {
     Route::post('/daftar-akun', [AuthController::class, 'register'])
         ->middleware('throttle:auth')
         ->name('register.store');
+
+    // Reset kata sandi mandiri (tautan dikirim lewat email).
+    Route::get('/lupa-password', [AuthController::class, 'showForgotForm'])->name('password.request');
+    Route::post('/lupa-password', [AuthController::class, 'sendResetLink'])
+        ->middleware('throttle:auth')
+        ->name('password.email');
+    Route::get('/reset-password/{token}', [AuthController::class, 'showResetForm'])->name('password.reset');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])
+        ->middleware('throttle:auth')
+        ->name('password.update');
 });
+
+// RFC 9116 security.txt — kontak pelaporan kerentanan.
+Route::get('/.well-known/security.txt', function (): \Illuminate\Http\Response {
+    $expires = now()->addYear()->startOfDay()->toIso8601ZuluString();
+
+    return response(
+        implode("\n", [
+            'Contact: mailto:'.config('dmi.contact.email'),
+            'Contact: https://wa.me/6285161781194',
+            'Expires: '.$expires,
+            'Preferred-Languages: id, en',
+            'Canonical: '.url('/.well-known/security.txt'),
+            '',
+        ]),
+        200,
+        ['Content-Type' => 'text/plain; charset=utf-8']
+    );
+})->name('security.txt');
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/keluar', [AuthController::class, 'destroy'])->name('logout');

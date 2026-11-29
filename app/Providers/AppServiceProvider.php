@@ -8,6 +8,7 @@ use App\Models\Registration;
 use App\Services\BatchScheduleService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -22,6 +23,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureRateLimiting();
+
+        // Nonce CSP untuk script inline di Blade: <script nonce="@cspNonce">.
+        Blade::directive('cspNonce', static fn (): string => "<?php echo e(\\App\\Support\\Csp::nonce(request())); ?>");
 
         // Data institusi (memoized per-request + cached partner list, hindari query berulang tiap partial).
         View::composer(['layouts.site', 'site.*', 'partials.*'], function ($view): void {
@@ -83,8 +87,12 @@ class AppServiceProvider extends ServiceProvider
     private function configureRateLimiting(): void
     {
         // Login, register, forgot-password, resend-verification.
+        // Limiter berjalan SEBELUM validasi, jadi input mentah bisa berupa array
+        // (mis. {"email":[...]}). Jangan pernah cast langsung ke string: itu
+        // memicu "Array to string conversion" dan berakhir 500.
         RateLimiter::for('auth', function (Request $request): array {
-            $byEmail = 'auth:'.strtolower((string) $request->input('email'));
+            $email = $request->input('email');
+            $byEmail = 'auth:'.(is_string($email) ? strtolower(trim($email)) : 'invalid');
 
             return [
                 Limit::perMinute(10)->by($request->ip()),
@@ -97,6 +105,16 @@ class AppServiceProvider extends ServiceProvider
             return [
                 Limit::perMinute(6)->by($request->ip()),
                 Limit::perHour(60)->by($request->ip()),
+            ];
+        });
+
+        // Verifikasi sertifikat publik (HTML /verifikasi + JSON /api/certificates).
+        // Kedua jalur WAJIB berbagi satu bucket: kalau hanya API yang dibatasi,
+        // penyerang bisa berganti ke halaman HTML untuk memanen registry.
+        RateLimiter::for('cert-lookup', function (Request $request): array {
+            return [
+                Limit::perMinute(20)->by('cert:min:'.$request->ip()),
+                Limit::perHour(300)->by('cert:hour:'.$request->ip()),
             ];
         });
 

@@ -22,14 +22,18 @@ class CertificateApiTest extends TestCase
         $this->getJson('/api/certificates/dmi-bnsp-2026-bi-0042')
             ->assertOk()
             ->assertJsonPath('certId', 'DMI-BNSP-2026-BI-0042')
-            ->assertJsonPath('holder', 'Hans Pratama')
+            ->assertJsonPath('holder', 'Hans P****')
+            ->assertJsonPath('holderMasked', true)
             ->assertJsonPath('issuedLabel', '12 Oktober 2026')
             ->assertJsonPath('validLabel', '12 Oktober 2029')
             ->assertJsonPath('status', 'active')
             ->assertJsonStructure([
-                'certId', 'holder', 'scheme', 'unitGroup', 'issued', 'issuedLabel',
-                'validLabel', 'assessor', 'regBnsp', 'tuk', 'lsp', 'status', 'issuedByUid',
-            ]);
+                'certId', 'holder', 'holderMasked', 'scheme', 'unitGroup', 'issued', 'issuedLabel',
+                'validLabel', 'assessor', 'regBnsp', 'tuk', 'lsp', 'status', 'digest',
+            ])
+            // Field internal tidak boleh terekspos ke publik.
+            ->assertJsonMissingPath('issuedByUid')
+            ->assertJsonMissingPath('createdAt');
     }
 
     public function test_unknown_certificate_returns_404_json(): void
@@ -37,6 +41,16 @@ class CertificateApiTest extends TestCase
         $this->getJson('/api/certificates/DMI-BNSP-2026-ZZ-0001')
             ->assertStatus(404)
             ->assertJsonStructure(['message']);
+    }
+
+    public function test_admin_certificate_payload_keeps_internal_fields(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/certificates/DMI-BNSP-2026-BI-0042')
+            ->assertOk()
+            ->assertJsonStructure(['issuedByUid', 'createdAt', 'updatedAt']);
     }
 
     public function test_admin_lists_certificates(): void

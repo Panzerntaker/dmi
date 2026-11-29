@@ -20,10 +20,11 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
 
-        // Reverse proxy di depan nginx (Cloudflare quick tunnel) mengirim
-        // X-Forwarded-Proto=https; tanpa ini asset()/url() mencetak http://
-        // dan browser memblokir CSS sebagai mixed content.
-        $middleware->trustProxies(at: '*');
+        // Proxy (nginx/cloudflared) dipercaya HANYA untuk X-Forwarded-Proto.
+        // Header X-Forwarded-For TIDAK dipercaya: nginx sudah menerjemahkan
+        // CF-Connecting-IP lewat real_ip, jadi alamat IP klien tidak bisa
+        // dipalsukan untuk melewati throttle/login lockout/allowlist admin.
+        $middleware->trustProxies(at: '*', headers: Request::HEADER_X_FORWARDED_PROTO);
 
         $middleware->alias([
             'admin' => App\Http\Middleware\EnsureAdmin::class,

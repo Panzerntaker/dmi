@@ -26,6 +26,8 @@
                 <button type="submit" class="btn btn--accent btn--lg" data-verify-modal-submit>Verifikasi</button>
             </form>
 
+            <div class="verify-challenge-box is-hidden" data-verify-modal-challenge></div>
+
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:var(--ink-muted)">
                 <span>Coba contoh:</span>
                 @foreach (['DMI-BNSP-2026-BI-0042', 'DMI-BNSP-2026-DS-0108'] as $sampleId)
@@ -54,7 +56,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;color:#f4efe6;font-size:12px">
             <span class="mono" data-lightbox-meta style="color:#f4efe6;text-transform:none;letter-spacing:0"></span>
             <div style="display:flex;align-items:center;gap:8px">
-                <button type="button" class="btn btn--sm" data-lightbox-download style="background:#ede4d3;color:#0a1628">Simpan WebP</button>
+                <button type="button" class="btn btn--sm" data-lightbox-download style="background:#ede4d3;color:#0a1628">Simpan PDF</button>
                 <button type="button" class="dialog__close" data-lightbox-close aria-label="Tutup pratinjau penuh" style="border-color:rgba(244,239,230,0.22);color:#f4efe6">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>

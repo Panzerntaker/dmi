@@ -254,10 +254,22 @@ class ApiRegressionTest extends TestCase
 
     public function test_public_certificate_lookup_is_rate_limited(): void
     {
-        for ($i = 0; $i < 6; $i++) {
+        for ($i = 0; $i < 20; $i++) {
             $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042')->assertOk();
         }
 
         $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042')->assertStatus(429);
+
+        // Halaman HTML berbagi bucket yang sama: bukan jalur alternatif untuk
+        // memanen registry saat endpoint JSON sedang dibatasi.
+        $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042')->assertStatus(429);
+    }
+
+    public function test_login_with_array_email_returns_422_not_500(): void
+    {
+        $this->postJson('/api/auth/login', [
+            'email' => ['a@b.c'],
+            'password' => 'x',
+        ])->assertStatus(422);
     }
 }

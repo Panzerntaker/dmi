@@ -59,6 +59,9 @@
                 <label for="loginPassword">Kata sandi</label>
                 <input id="loginPassword" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan kata sandi">
             </div>
+            <p style="font-size:12.5px;margin:-6px 0 12px">
+                <a href="{{ route('password.request') }}">Lupa kata sandi?</a>
+            </p>
             <div class="field">
                 <label class="check">
                     <input type="checkbox" name="remember" value="1" @checked(old('remember'))>
