@@ -4,27 +4,26 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\Certificate;
+use App\Models\Partner;
 use App\Models\Program;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Halaman publik yang dirender server.
  *
- * Semua angka dihitung dari database pada setiap request; tidak ada state
- * klien, tidak ada fetch ke /api, tidak ada hidrasi.
+ * Query katalog & referensi statis di-cache di server (Cache::remember) dan otomatis
+ * di-flush setiap kali program, kuota kursi batch, sertifikat, atau mitra berubah.
  */
 class SiteController extends Controller
 {
+    private const CACHE_TTL_SECONDS = 600;
+
     public function home(): View
     {
-        $programs = Program::query()
-            ->active()
-            ->with('batches')
-            ->orderBy('cat')
-            ->orderBy('title')
-            ->get();
+        $programs = $this->cachedActivePrograms();
 
         return view('site.home', [
             'programs' => $programs,
@@ -38,9 +37,22 @@ class SiteController extends Controller
         $q = trim((string) $request->query('q', ''));
         $cat = trim((string) $request->query('cat', ''));
 
-        $query = Program::query()->active()->with('batches');
+        $allActive = $this->cachedActivePrograms();
+        $total = $allActive->count();
 
-        if ($q !== '') {
+        if ($q === '') {
+            $programs = $allActive->filter(function (Program $program) use ($cat): bool {
+                if ($cat === 'bnsp') {
+                    return $program->scheme === 'bnsp';
+                }
+                if ($cat !== '' && $cat !== 'semua') {
+                    return $program->cat === $cat;
+                }
+
+                return true;
+            })->values();
+        } else {
+            $query = Program::query()->active()->with('batches');
             $needle = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
             $query->where(function ($sub) use ($needle): void {
                 $sub->where('title', 'like', $needle)
@@ -48,16 +60,15 @@ class SiteController extends Controller
                     ->orWhere('outcome', 'like', $needle)
                     ->orWhere('units_json', 'like', $needle);
             });
-        }
 
-        if ($cat === 'bnsp') {
-            $query->where('scheme', 'bnsp');
-        } elseif ($cat !== '' && $cat !== 'semua') {
-            $query->where('cat', $cat);
-        }
+            if ($cat === 'bnsp') {
+                $query->where('scheme', 'bnsp');
+            } elseif ($cat !== '' && $cat !== 'semua') {
+                $query->where('cat', $cat);
+            }
 
-        $programs = $query->orderBy('cat')->orderBy('title')->get();
-        $total = Program::query()->active()->count();
+            $programs = $query->orderBy('cat')->orderBy('title')->get();
+        }
 
         return view('site.katalog', [
             'programs' => $programs,
@@ -70,7 +81,11 @@ class SiteController extends Controller
 
     public function program(string $id): View
     {
-        $program = Program::query()->active()->with('batches')->findOrFail($id);
+        $program = Cache::remember(
+            'dmi:public:program:'.$id.':v1',
+            self::CACHE_TTL_SECONDS,
+            static fn (): Program => Program::query()->active()->with('batches')->findOrFail($id)
+        );
 
         return view('site.program', [
             'program' => $program,
@@ -93,12 +108,16 @@ class SiteController extends Controller
 
         // Contoh ID yang bisa diklik: ambil dari registry nyata agar tautan tidak
         // pernah menunjuk sertifikat yang tidak ada.
-        $samples = Certificate::query()
-            ->where('status', Certificate::STATUS_ACTIVE)
-            ->orderByDesc('issued')
-            ->limit(3)
-            ->pluck('cert_id')
-            ->all();
+        $samples = Cache::remember(
+            Certificate::CACHE_SAMPLES_KEY,
+            self::CACHE_TTL_SECONDS,
+            static fn (): array => Certificate::query()
+                ->where('status', Certificate::STATUS_ACTIVE)
+                ->orderByDesc('issued')
+                ->limit(3)
+                ->pluck('cert_id')
+                ->all()
+        );
 
         return view('site.verifikasi', [
             'raw' => $raw,
@@ -140,14 +159,35 @@ class SiteController extends Controller
     /**
      * @return Collection<int, Program>
      */
+    private function cachedActivePrograms(): Collection
+    {
+        return Cache::remember(
+            Program::CACHE_PROGRAMS_KEY,
+            self::CACHE_TTL_SECONDS,
+            static fn (): Collection => Program::query()
+                ->active()
+                ->with('batches')
+                ->orderBy('cat')
+                ->orderBy('title')
+                ->get()
+        );
+    }
+
+    /**
+     * @return Collection<int, Program>
+     */
     private function categories(): Collection
     {
-        return Program::query()
-            ->active()
-            ->selectRaw('cat, cat_label, COUNT(*) as total')
-            ->groupBy('cat', 'cat_label')
-            ->orderBy('cat')
-            ->get();
+        return Cache::remember(
+            Program::CACHE_CATEGORIES_KEY,
+            self::CACHE_TTL_SECONDS,
+            static fn (): Collection => Program::query()
+                ->active()
+                ->selectRaw('cat, cat_label, COUNT(*) as total')
+                ->groupBy('cat', 'cat_label')
+                ->orderBy('cat')
+                ->get()
+        );
     }
 
     /**
@@ -162,7 +202,7 @@ class SiteController extends Controller
             'bnsp' => $programs->where('scheme', 'bnsp')->count(),
             'mandiri' => $programs->where('scheme', 'mandiri')->count(),
             'jp' => (int) $programs->sum('jp'),
-            'partners' => count(config('dmi.partners', [])),
+            'partners' => count(Partner::cachedPublicList()),
             'personnel' => count(config('dmi.personnel', [])),
         ];
     }

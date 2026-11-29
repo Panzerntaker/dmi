@@ -39,6 +39,8 @@ class Registration extends Model
         'scheme',
         'batch_label',
         'batch_place',
+        'batch_start_date',
+        'batch_end_date',
         'full_name',
         'email',
         'phone',

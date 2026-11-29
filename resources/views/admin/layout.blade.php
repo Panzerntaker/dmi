@@ -26,7 +26,7 @@
 </head>
 <body>
 @php
-    $navCounts = $adminNavCounts ?? ['pending' => 0, 'inquiries' => 0];
+    $navCounts = $adminNavCounts ?? ['pending' => 0, 'intake' => 0, 'enrolled' => 0, 'partners' => 0, 'inquiries' => 0];
 @endphp
 
 <div class="admin-shell" data-testid="admin-panel-root">
@@ -66,10 +66,24 @@
                         <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
                         <path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
                     </svg>
-                    <span>Pendaftaran</span>
+                    <span>Antrean Pendaftaran</span>
                 </span>
-                @if(($navCounts['pending'] ?? 0) > 0)
-                    <span class="admin-nav__count">{{ $navCounts['pending'] }}</span>
+                @if(($navCounts['intake'] ?? $navCounts['pending'] ?? 0) > 0)
+                    <span class="admin-nav__count">{{ $navCounts['intake'] ?? $navCounts['pending'] }}</span>
+                @endif
+            </a>
+
+            <a href="{{ route('admin.enrolled') }}"
+               class="admin-nav__link {{ request()->routeIs('admin.enrolled*') ? 'is-active' : '' }}">
+                <span class="admin-nav__label">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/>
+                        <path d="M3 10h18"/><path d="m9 16 2 2 4-4"/>
+                    </svg>
+                    <span>Peserta Enrolled</span>
+                </span>
+                @if(($navCounts['enrolled'] ?? 0) > 0)
+                    <span class="admin-nav__count">{{ $navCounts['enrolled'] }}</span>
                 @endif
             </a>
 

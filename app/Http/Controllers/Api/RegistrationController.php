@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\RegistrationResource;
 use App\Models\Program;
 use App\Models\Registration;
+use App\Services\BatchScheduleService;
 use App\Services\IdentifierService;
 use App\Services\ProgramPricingService;
 use App\Services\SeatQuotaService;
@@ -30,6 +31,7 @@ class RegistrationController extends Controller
         private readonly ProgramPricingService $pricing,
         private readonly SeatQuotaService $seats,
         private readonly IdentifierService $ids,
+        private readonly BatchScheduleService $schedule,
     ) {
     }
 
@@ -67,6 +69,7 @@ class RegistrationController extends Controller
             $this->seats->claimSeat($batch);
 
             $regCode = $this->uniqueRegistrationCode($program->reg_code);
+            $batchDates = $this->schedule->resolveBatchDates($batch);
 
             return Registration::create([
                 'reg_code' => $regCode,
@@ -76,6 +79,8 @@ class RegistrationController extends Controller
                 'scheme' => $program->scheme,
                 'batch_label' => $batch?->label ?? 'Jadwal Menyusul',
                 'batch_place' => $batch?->place ?? 'Lab TUK Bantargebang',
+                'batch_start_date' => $batchDates['startDate'] ?? null,
+                'batch_end_date' => $batchDates['endDate'] ?? null,
                 'full_name' => trim((string) $data['name']),
                 'email' => strtolower(trim((string) $data['email'])),
                 'phone' => trim((string) $data['phone']),
@@ -141,19 +146,24 @@ class RegistrationController extends Controller
     }
 
     /**
-     * PATCH /api/registrations/{regCode} (admin) — body { status, adminNote } -> Registration
+     * PATCH /api/registrations/{regCode} (admin) — body { status, adminNote, batchLabel?, batchPlace?, batchStartDate?, batchEndDate? } -> Registration
      */
     public function updateByAdmin(Request $request, string $regCode): JsonResponse
     {
         $data = $request->validate([
             'status' => ['sometimes', Rule::in(Registration::STATUSES)],
             'adminNote' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'batchLabel' => ['sometimes', 'string', 'max:100'],
+            'batchPlace' => ['sometimes', 'string', 'max:100'],
+            'batchStartDate' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'batchEndDate' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
         ]);
 
         $registration = Registration::query()->where('reg_code', $regCode)->firstOrFail();
         $previousStatus = $registration->status;
+        $previousBatchLabel = $registration->batch_label;
 
-        DB::transaction(function () use ($registration, $data, $previousStatus): void {
+        DB::transaction(function () use ($registration, $data, $previousStatus, $previousBatchLabel): void {
             if (array_key_exists('status', $data)) {
                 $registration->status = $data['status'];
             }
@@ -161,15 +171,44 @@ class RegistrationController extends Controller
                 $registration->admin_note = (string) ($data['adminNote'] ?? '');
             }
 
+            $batchChanged = array_key_exists('batchLabel', $data) && trim($data['batchLabel']) !== $previousBatchLabel;
+            if (array_key_exists('batchLabel', $data)) {
+                $registration->batch_label = trim($data['batchLabel']);
+            }
+            if (array_key_exists('batchPlace', $data)) {
+                $registration->batch_place = trim($data['batchPlace']);
+            }
+            if (array_key_exists('batchStartDate', $data)) {
+                $registration->batch_start_date = $data['batchStartDate'];
+            } elseif ($batchChanged) {
+                $parsed = $this->schedule->parseBatchLabelDates($registration->batch_label);
+                $registration->batch_start_date = $parsed['startDate'] ?? null;
+                $registration->batch_end_date = $parsed['endDate'] ?? null;
+            }
+            if (array_key_exists('batchEndDate', $data)) {
+                $registration->batch_end_date = $data['batchEndDate'];
+            }
+
             $registration->save();
 
-            // Pembatalan oleh admin mengembalikan kursi; reaktivasi dari cancelled mengklaim ulang.
-            $this->seats->syncForStatusTransition(
-                $registration->program_id,
-                $registration->batch_label,
-                $previousStatus,
-                $registration->status,
-            );
+            if ($batchChanged && $registration->status !== Registration::STATUS_CANCELLED) {
+                if ($previousStatus !== Registration::STATUS_CANCELLED) {
+                    $this->seats->releaseSeats($registration->program_id, $previousBatchLabel);
+                }
+                $newBatch = \App\Models\ProgramBatch::query()
+                    ->where('program_id', $registration->program_id)
+                    ->where('label', $registration->batch_label)
+                    ->first();
+                $this->seats->claimSeat($newBatch);
+            } else {
+                // Pembatalan oleh admin mengembalikan kursi; reaktivasi dari cancelled mengklaim ulang.
+                $this->seats->syncForStatusTransition(
+                    $registration->program_id,
+                    $registration->batch_label,
+                    $previousStatus,
+                    $registration->status,
+                );
+            }
         });
 
         return response()->json(new RegistrationResource($registration->refresh()));

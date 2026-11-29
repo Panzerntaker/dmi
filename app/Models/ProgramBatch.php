@@ -16,6 +16,8 @@ class ProgramBatch extends Model
     protected $fillable = [
         'program_id',
         'label',
+        'start_date',
+        'end_date',
         'mode',
         'place',
         'seats',
@@ -34,5 +36,16 @@ class ProgramBatch extends Model
     public function program(): BelongsTo
     {
         return $this->belongsTo(Program::class, 'program_id', 'id');
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(static function (self $batch): void {
+            Program::flushPublicCache($batch->program_id);
+        });
+
+        static::deleted(static function (self $batch): void {
+            Program::flushPublicCache($batch->program_id);
+        });
     }
 }

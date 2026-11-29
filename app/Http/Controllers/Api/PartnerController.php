@@ -5,11 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PartnerResource;
 use App\Models\Partner;
+use App\Services\PartnerLogoStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class PartnerController extends Controller
 {
+    public function __construct(private readonly PartnerLogoStorageService $logoStorage) {}
+
     /**
      * GET /api/partners (publik) -> PartnerInstitution[]
      */
@@ -29,8 +32,11 @@ class PartnerController extends Controller
             'name' => ['required', 'string', 'min:2', 'max:140'],
             'shortCode' => ['nullable', 'string', 'max:24'],
             'kind' => ['nullable', 'string', 'max:120'],
-            'logoUrl' => ['nullable', 'string', 'max:500', 'regex:/^(https?:\/\/|\/images\/)/i'],
+            'logoUrl' => ['nullable', 'string', 'max:3500000'],
+            'logoFile' => ['nullable', 'file', 'max:2048'],
         ]);
+
+        $data['logoUrl'] = $this->logoStorage->resolveLogoUrl($request->file('logoFile'), $data);
 
         $partner = Partner::createFromInput($data);
 
@@ -43,6 +49,7 @@ class PartnerController extends Controller
     public function destroy(string $id): JsonResponse
     {
         $partner = Partner::query()->findOrFail($id);
+        $this->logoStorage->deleteManagedLogo($partner->logo_url);
         $partner->delete();
 
         return response()->json(null, 204);

@@ -13,8 +13,14 @@
         </p>
     </div>
 
-    <form method="POST" action="{{ route('admin.partners.store') }}" class="admin-panel" style="padding: 20px; margin-bottom: 18px;">
+    <form method="POST"
+          action="{{ route('admin.partners.store') }}"
+          enctype="multipart/form-data"
+          data-partner-upload-form
+          class="admin-panel"
+          style="padding: 20px; margin-bottom: 18px;">
         @csrf
+        <input type="hidden" name="logoUrl" value="{{ old('logoUrl') }}" data-partner-logo-url>
 
         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 14px;">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-ink);" aria-hidden="true">
@@ -26,20 +32,33 @@
         <div class="admin-partner-form-grid">
             <div>
                 <label for="partnerName" style="font-size: 12px; font-weight: 500;">Nama Institusi <span class="req">*</span></label>
-                <input id="partnerName" name="name" type="text" required minlength="2" maxlength="140"
-                       value="{{ old('name') }}" placeholder="Contoh: SMK Telkom Bekasi">
+                <input id="partnerName"
+                       name="name"
+                       type="text"
+                       required
+                       minlength="3"
+                       maxlength="140"
+                       data-testid="partner-name-input"
+                       value="{{ old('name') }}"
+                       placeholder="Contoh: SMK Telkom Bekasi">
             </div>
 
             <div>
-                <label for="partnerCode" style="font-size: 12px; font-weight: 500;">Kode Monogram (opsional)</label>
-                <input id="partnerCode" name="shortCode" type="text" maxlength="24" class="mono"
+                <label for="partnerShort" style="font-size: 12px; font-weight: 500;">Kode Monogram (opsional)</label>
+                <input id="partnerShort"
+                       name="shortCode"
+                       type="text"
+                       maxlength="10"
+                       class="mono"
+                       data-testid="partner-short-input"
                        style="text-transform: uppercase;"
-                       value="{{ old('shortCode') }}" placeholder="Auto jika kosong (cth: SMKTEL)">
+                       value="{{ old('shortCode') }}"
+                       placeholder="Auto jika kosong (cth: SMKTEL)">
             </div>
 
             <div>
                 <label for="partnerKind" style="font-size: 12px; font-weight: 500;">Jenis Kolaborasi</label>
-                <select id="partnerKind" name="kind">
+                <select id="partnerKind" name="kind" data-testid="partner-kind-input">
                     @foreach($kinds as $kind)
                         <option value="{{ $kind }}" @selected(old('kind') === $kind)>{{ $kind }}</option>
                     @endforeach
@@ -47,14 +66,49 @@
             </div>
 
             <div>
-                <label for="partnerLogo" style="font-size: 12px; font-weight: 500;">URL Logo (opsional)</label>
-                <input id="partnerLogo" name="logoUrl" type="text" maxlength="500"
-                       value="{{ old('logoUrl') }}" placeholder="https://... (kosong = tampil monogram)">
+                <label for="partnerLogoFile" style="font-size: 12px; font-weight: 500;">Upload Logo (opsional)</label>
+                <input id="partnerLogoFile"
+                       name="logoFile"
+                       type="file"
+                       accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                       data-testid="partner-logo-file-input"
+                       class="sr-only">
+
+                <div class="admin-partner-upload-preview" data-partner-logo-preview-wrap hidden>
+                    <div class="admin-partner-upload-preview__meta">
+                        <img src="" alt="Pratinjau logo mitra" data-testid="partner-logo-preview">
+                        <span data-partner-logo-filename>Logo terpilih</span>
+                    </div>
+                    <button type="button"
+                            class="admin-icon-btn"
+                            data-partner-logo-clear
+                            aria-label="Hapus logo terpilih"
+                            style="width: 26px; height: 26px;">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <label for="partnerLogoFile" class="admin-partner-upload-drop" data-partner-logo-picker>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-ink); flex: none;" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>
+                    </svg>
+                    <span data-partner-logo-picker-text>Pilih gambar logo (PNG/JPG/SVG)</span>
+                </label>
+
+                <p class="admin-partner-upload-err" data-partner-logo-error hidden></p>
+                <p class="admin-partner-upload-hint" data-partner-logo-hint>
+                    Maks 2 MB &middot; kosong = tampil monogram otomatis
+                </p>
             </div>
         </div>
 
         <div style="display: flex; justify-content: flex-end; margin-top: 14px;">
-            <button type="submit" class="admin-btn-accent" style="height: 40px; padding: 0 18px;">
+            <button type="submit"
+                    data-testid="partner-submit-btn"
+                    class="admin-btn-accent"
+                    style="height: 40px; padding: 0 18px;">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M5 12h14"/><path d="M12 5v14"/>
                 </svg>
@@ -65,7 +119,7 @@
 
     <div class="admin-partner-grid">
         @forelse($partners as $p)
-            <article class="admin-partner-card">
+            <article class="admin-partner-card" data-testid="admin-partner-card-{{ $p->id }}">
                 <div class="admin-partner-card__logo" data-monogram="{{ $p->short_code }}">
                     @if($p->logo_url)
                         <img src="{{ $p->logo_url }}"
@@ -92,6 +146,7 @@
                     @csrf
                     @method('DELETE')
                     <button type="submit"
+                            data-testid="delete-partner-{{ $p->id }}"
                             class="admin-icon-btn"
                             style="width: 32px; height: 32px;"
                             aria-label="Hapus mitra {{ $p->name }}"
@@ -110,3 +165,7 @@
         @endforelse
     </div>
 @endsection
+
+@push('scripts')
+    <script src="{{ asset('js/partner-logo.js') }}?v={{ filemtime(public_path('js/partner-logo.js')) }}" defer></script>
+@endpush

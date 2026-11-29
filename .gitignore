@@ -44,3 +44,5 @@ Homestead.yaml
 *.sqlite
 
 /dsh-runs/
+/public/images/partners/uploaded/*
+!/public/images/partners/uploaded/.gitkeep

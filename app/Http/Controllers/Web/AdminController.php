@@ -10,7 +10,10 @@ use App\Models\Partner;
 use App\Models\Program;
 use App\Models\Registration;
 use App\Models\User;
+use App\Services\BatchScheduleService;
 use App\Services\IdentifierService;
+use App\Services\PartnerLogoStorageService;
+use App\Services\SeatQuotaService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,7 +30,12 @@ use Illuminate\Validation\ValidationException;
  */
 class AdminController extends Controller
 {
-    public function __construct(private readonly IdentifierService $ids) {}
+    public function __construct(
+        private readonly IdentifierService $ids,
+        private readonly BatchScheduleService $schedule,
+        private readonly SeatQuotaService $seats,
+        private readonly PartnerLogoStorageService $logoStorage,
+    ) {}
 
     public function dashboard(): View
     {
@@ -48,35 +56,210 @@ class AdminController extends Controller
         ]);
     }
 
-    public function registrations(Request $request): View
+    public function registrations(Request $request): View|RedirectResponse
     {
-        $status = trim((string) $request->query('status', ''));
+        $rawFilter = trim((string) $request->query('filter', ''));
+        $legacyStatus = trim((string) $request->query('status', ''));
         $q = trim((string) $request->query('q', ''));
 
-        $statusCounts = Registration::query()
-            ->selectRaw('status, COUNT(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status')
-            ->all();
+        if ($rawFilter === '' && $legacyStatus !== '') {
+            if ($legacyStatus === Registration::STATUS_PAID) {
+                return redirect()->route('admin.enrolled', array_filter(['q' => $q !== '' ? $q : null]));
+            }
+            $rawFilter = $legacyStatus;
+        }
 
-        $programUnits = Program::query()->pluck('unit_group', 'id')->all();
+        $filter = in_array($rawFilter, ['active', 'overdue', 'pending', 'confirmed', 'cancelled'], true)
+            ? $rawFilter
+            : 'active';
+
+        $todayIso = $this->schedule->todayIso();
+        $programs = Program::query()->with('batches')->get()->keyBy('id');
+        $allRegistrations = Registration::query()->orderByDesc('created_at')->get();
+
+        $intakeRegistrations = $allRegistrations->filter(
+            fn (Registration $r): bool => $this->schedule->isIntakeRegistration($r)
+        );
+        $activeIntakeCount = $intakeRegistrations->count();
+        $overdueIntakeCount = $intakeRegistrations->filter(
+            fn (Registration $r): bool => $this->schedule->isOverdueIntake($r, $todayIso)
+        )->count();
+
+        $enrolledGroups = $this->schedule->groupEnrolledByBatch($allRegistrations, $todayIso);
+        $activeEnrolledCount = 0;
+        foreach ($enrolledGroups as $group) {
+            if ($group['phase'] === 'ongoing' || $group['phase'] === 'upcoming') {
+                $activeEnrolledCount += count($group['participants']);
+            }
+        }
+
+        $filtered = $allRegistrations->filter(function (Registration $r) use ($filter, $q, $todayIso): bool {
+            if ($this->schedule->isEnrolledRegistration($r)) {
+                return false;
+            }
+            if ($filter === 'active' && ! $this->schedule->isIntakeRegistration($r)) {
+                return false;
+            }
+            if ($filter === 'overdue' && ! $this->schedule->isOverdueIntake($r, $todayIso)) {
+                return false;
+            }
+            if (in_array($filter, ['pending', 'confirmed', 'cancelled'], true) && $r->status !== $filter) {
+                return false;
+            }
+            if ($q === '') {
+                return true;
+            }
+
+            $haystack = strtolower(implode(' ', [
+                $r->reg_code,
+                $r->full_name,
+                $r->email,
+                $r->program_title,
+                $r->batch_label,
+            ]));
+
+            return str_contains($haystack, strtolower($q));
+        })->values();
+
+        $rowMeta = [];
+        foreach ($filtered as $r) {
+            $overdue = $this->schedule->isOverdueIntake($r, $todayIso);
+            $phase = $this->schedule->classifyBatchPhase($this->schedule->resolveRegistrationBatchDates($r), $todayIso);
+            $nextBatch = $overdue
+                ? $this->schedule->findNextAvailableBatch($programs->get($r->program_id), (string) $r->batch_label, $todayIso)
+                : null;
+            $rowMeta[$r->reg_code] = [
+                'overdue' => $overdue,
+                'phase' => $phase,
+                'nextBatch' => $nextBatch,
+            ];
+        }
 
         return view('admin.registrations', [
-            'registrations' => $this->filteredRegistrations($status, $q)
-                ->orderByDesc('created_at')
-                ->paginate(20)
-                ->withQueryString(),
-            'status' => $status,
+            'registrations' => $filtered,
+            'filter' => $filter,
             'q' => $q,
             'statuses' => Registration::STATUSES,
-            'statusCounts' => [
-                'all' => array_sum($statusCounts),
-                'pending' => (int) ($statusCounts[Registration::STATUS_PENDING] ?? 0),
-                'confirmed' => (int) ($statusCounts[Registration::STATUS_CONFIRMED] ?? 0),
-                'paid' => (int) ($statusCounts[Registration::STATUS_PAID] ?? 0),
-                'cancelled' => (int) ($statusCounts[Registration::STATUS_CANCELLED] ?? 0),
-            ],
+            'activeIntakeCount' => $activeIntakeCount,
+            'overdueIntakeCount' => $overdueIntakeCount,
+            'activeEnrolledCount' => $activeEnrolledCount,
+            'rowMeta' => $rowMeta,
+        ]);
+    }
+
+    public function enrolled(Request $request): View
+    {
+        $rawPhase = trim((string) $request->query('phase', 'all'));
+        $phase = in_array($rawPhase, ['all', 'active', 'ongoing', 'upcoming', 'past'], true) ? $rawPhase : 'all';
+        $programId = trim((string) $request->query('programId', 'all')) ?: 'all';
+        $q = trim((string) $request->query('q', ''));
+        $todayIso = $this->schedule->todayIso();
+
+        $programs = Program::query()->orderBy('title')->get();
+        $programUnits = $programs->pluck('unit_group', 'id')->all();
+
+        $enrolledRegistrations = Registration::query()
+            ->where('status', Registration::STATUS_PAID)
+            ->orderByDesc('created_at')
+            ->get();
+
+        $allGroups = $this->schedule->groupEnrolledByBatch($enrolledRegistrations, $todayIso);
+
+        $ongoingCount = 0;
+        $upcomingCount = 0;
+        $pastCount = 0;
+        foreach ($allGroups as $group) {
+            $count = count($group['participants']);
+            if ($group['phase'] === 'ongoing') {
+                $ongoingCount += $count;
+            } elseif ($group['phase'] === 'upcoming') {
+                $upcomingCount += $count;
+            } else {
+                $pastCount += $count;
+            }
+        }
+
+        $programOptions = [];
+        foreach ($programs as $p) {
+            $programOptions[$p->id] = [
+                'id' => $p->id,
+                'code' => $p->reg_code,
+                'title' => $p->title,
+                'count' => 0,
+            ];
+        }
+        foreach ($enrolledRegistrations as $r) {
+            if (isset($programOptions[$r->program_id])) {
+                $programOptions[$r->program_id]['count']++;
+            } else {
+                $programOptions[$r->program_id] = [
+                    'id' => $r->program_id,
+                    'code' => strtoupper(substr(preg_replace('/[^A-Za-z]/', '', (string) $r->program_title) ?: 'PRG', 0, 2)),
+                    'title' => $r->program_title,
+                    'count' => 1,
+                ];
+            }
+        }
+
+        $needle = strtolower($q);
+        $filteredGroups = [];
+        $visibleCount = 0;
+
+        foreach ($allGroups as $group) {
+            if ($programId !== 'all' && $group['programId'] !== $programId) {
+                continue;
+            }
+            if ($phase === 'active' && ! in_array($group['phase'], ['ongoing', 'upcoming'], true)) {
+                continue;
+            }
+            if (! in_array($phase, ['all', 'active'], true) && $group['phase'] !== $phase) {
+                continue;
+            }
+
+            $participants = $group['participants'];
+            if ($needle !== '') {
+                $groupHaystack = strtolower($group['programTitle'].' '.$group['batchLabel'].' '.$group['batchPlace']);
+                if (! str_contains($groupHaystack, $needle)) {
+                    $participants = array_values(array_filter(
+                        $participants,
+                        static fn (Registration $r): bool => str_contains(
+                            strtolower(implode(' ', [$r->reg_code, $r->full_name, $r->email, $r->phone, $r->affiliation])),
+                            $needle
+                        )
+                    ));
+                }
+            }
+
+            if ($participants === []) {
+                continue;
+            }
+
+            $group['participants'] = $participants;
+            $group['split'] = $this->schedule->splitBatchLabel($group['batchLabel']);
+            $filteredGroups[] = $group;
+            $visibleCount += count($participants);
+        }
+
+        $issuedCertKeys = [];
+        $certs = Certificate::query()->where('status', Certificate::STATUS_ACTIVE)->get(['holder', 'scheme']);
+        foreach ($certs as $cert) {
+            $issuedCertKeys[strtolower(trim((string) $cert->holder)).'__'.strtolower(trim((string) $cert->scheme))] = true;
+        }
+
+        return view('admin.enrolled', [
+            'groups' => $filteredGroups,
+            'phase' => $phase,
+            'programId' => $programId,
+            'q' => $q,
+            'totalEnrolled' => $enrolledRegistrations->count(),
+            'activeEnrolledCount' => $ongoingCount + $upcomingCount,
+            'ongoingCount' => $ongoingCount,
+            'upcomingCount' => $upcomingCount,
+            'pastCount' => $pastCount,
+            'programOptions' => array_values($programOptions),
+            'visibleCount' => $visibleCount,
             'programUnits' => $programUnits,
+            'issuedCertKeys' => $issuedCertKeys,
         ]);
     }
 
@@ -85,12 +268,59 @@ class AdminController extends Controller
      */
     public function exportRegistrations(Request $request): StreamedResponse
     {
+        $scope = trim((string) $request->query('scope', ''));
+        $filter = trim((string) $request->query('filter', ''));
         $status = trim((string) $request->query('status', ''));
         $q = trim((string) $request->query('q', ''));
+        $phase = trim((string) $request->query('phase', 'all'));
+        $programId = trim((string) $request->query('programId', 'all'));
+        $batchKey = trim((string) $request->query('batchKey', ''));
 
-        $rows = $this->filteredRegistrations($status, $q)->orderByDesc('created_at')->cursor();
+        $todayIso = $this->schedule->todayIso();
+        $rows = $this->filteredRegistrations($status, $q)->orderByDesc('created_at')->get();
 
-        $filename = 'pendaftaran-'.now()->format('Ymd-His').'.csv';
+        if ($scope === 'enrolled') {
+            $rows = $rows->filter(function (Registration $r) use ($phase, $programId, $batchKey, $todayIso): bool {
+                if (! $this->schedule->isEnrolledRegistration($r)) {
+                    return false;
+                }
+                if ($programId !== '' && $programId !== 'all' && $r->program_id !== $programId) {
+                    return false;
+                }
+                if ($batchKey !== '' && $this->schedule->batchGroupKey($r) !== $batchKey) {
+                    return false;
+                }
+                $rowPhase = $this->schedule->classifyBatchPhase($this->schedule->resolveRegistrationBatchDates($r), $todayIso);
+                if ($phase === 'active') {
+                    return $rowPhase === 'ongoing' || $rowPhase === 'upcoming';
+                }
+                if ($phase !== '' && $phase !== 'all') {
+                    return $rowPhase === $phase;
+                }
+
+                return true;
+            })->values();
+            $filenamePrefix = $batchKey !== '' ? 'roster-batch' : 'peserta-enrolled-'.$phase;
+        } elseif ($filter !== '') {
+            $rows = $rows->filter(function (Registration $r) use ($filter, $todayIso): bool {
+                if ($this->schedule->isEnrolledRegistration($r)) {
+                    return false;
+                }
+                if ($filter === 'active') {
+                    return $this->schedule->isIntakeRegistration($r);
+                }
+                if ($filter === 'overdue') {
+                    return $this->schedule->isOverdueIntake($r, $todayIso);
+                }
+
+                return $r->status === $filter;
+            })->values();
+            $filenamePrefix = 'antrean-pendaftaran-tuk-2121-067';
+        } else {
+            $filenamePrefix = 'pendaftaran';
+        }
+
+        $filename = $filenamePrefix.'-'.now()->format('Ymd-His').'.csv';
 
         return response()->streamDownload(function () use ($rows): void {
             $out = fopen('php://output', 'w');
@@ -159,10 +389,8 @@ class AdminController extends Controller
             'admin_note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        /** @var \App\Services\SeatQuotaService $seats */
-        $seats = app(\App\Services\SeatQuotaService::class);
-
-        $registration = \Illuminate\Support\Facades\DB::transaction(function () use ($regCode, $data, $seats): Registration {
+        $previousStatus = '';
+        $registration = DB::transaction(function () use ($regCode, $data, &$previousStatus): Registration {
             $registration = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
             $previousStatus = $registration->status;
 
@@ -171,7 +399,7 @@ class AdminController extends Controller
             $registration->save();
 
             // Menyamakan perilaku panel web dengan API: cancel mengembalikan kursi, reaktivasi mengklaim ulang.
-            $seats->syncForStatusTransition(
+            $this->seats->syncForStatusTransition(
                 $registration->program_id,
                 $registration->batch_label,
                 $previousStatus,
@@ -181,7 +409,63 @@ class AdminController extends Controller
             return $registration;
         });
 
+        if ($data['status'] === Registration::STATUS_PAID && $previousStatus !== Registration::STATUS_PAID) {
+            return back()->with('status', $registration->full_name.' ditandai Lunas dan dipindahkan ke Peserta Enrolled ('.$registration->batch_label.').');
+        }
+
+        if ($previousStatus === Registration::STATUS_PAID && $data['status'] !== Registration::STATUS_PAID) {
+            return back()->with('status', $registration->full_name.' dikembalikan ke Antrean Pendaftaran.');
+        }
+
         return back()->with('status', 'Pendaftaran '.$registration->reg_code.' diperbarui menjadi '.$data['status'].'.');
+    }
+
+    public function rescheduleRegistration(Request $request, string $regCode): RedirectResponse
+    {
+        $request->validate([
+            'admin_note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $todayIso = $this->schedule->todayIso();
+        $movedToLabel = null;
+        $participantName = '';
+
+        DB::transaction(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
+            $registration = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
+            $participantName = $registration->full_name;
+            $program = Program::query()->with('batches')->find($registration->program_id);
+            $nextBatch = $this->schedule->findNextAvailableBatch($program, (string) $registration->batch_label, $todayIso);
+
+            if ($nextBatch === null) {
+                throw ValidationException::withMessages([
+                    'reschedule' => 'Belum ada batch aktif berikutnya pada program ini. Tambahkan batch baru di Katalog & Batch.',
+                ]);
+            }
+
+            $oldLabel = $registration->batch_label;
+            if ($registration->status !== Registration::STATUS_CANCELLED) {
+                $this->seats->claimSeat($nextBatch);
+                $this->seats->releaseSeats($registration->program_id, $oldLabel);
+            }
+
+            $nextDates = $this->schedule->resolveBatchDates($nextBatch);
+            $existingNote = trim((string) ($request->input('admin_note') ?? $registration->admin_note));
+            $suffix = 'Reschedule dari '.$oldLabel.' ke '.$nextBatch->label;
+            $updatedNote = $existingNote !== ''
+                ? (str_contains($existingNote, $suffix) ? $existingNote : $existingNote.' | '.$suffix)
+                : $suffix;
+
+            $registration->batch_label = $nextBatch->label;
+            $registration->batch_place = $nextBatch->place;
+            $registration->batch_start_date = $nextDates['startDate'] ?? null;
+            $registration->batch_end_date = $nextDates['endDate'] ?? null;
+            $registration->admin_note = $updatedNote;
+            $registration->save();
+
+            $movedToLabel = $nextBatch->label;
+        });
+
+        return back()->with('status', $participantName.' dipindahkan ke batch '.$movedToLabel.'.');
     }
 
     /**
@@ -636,10 +920,11 @@ class AdminController extends Controller
             'name' => ['required', 'string', 'min:2', 'max:140'],
             'shortCode' => ['nullable', 'string', 'max:24'],
             'kind' => ['nullable', 'string', 'max:120'],
-            'logoUrl' => ['nullable', 'string', 'max:500', 'regex:/^(https?:\/\/|\/images\/)/i'],
-        ], [
-            'logoUrl.regex' => 'URL logo harus diawali http://, https://, atau /images/.',
+            'logoUrl' => ['nullable', 'string', 'max:3500000'],
+            'logoFile' => ['nullable', 'file', 'max:2048'],
         ]);
+
+        $data['logoUrl'] = $this->logoStorage->resolveLogoUrl($request->file('logoFile'), $data);
 
         $partner = Partner::createFromInput($data);
 
@@ -650,6 +935,7 @@ class AdminController extends Controller
     {
         $partner = Partner::query()->findOrFail($id);
         $name = $partner->name;
+        $this->logoStorage->deleteManagedLogo($partner->logo_url);
         $partner->delete();
 
         return back()->with('status', 'Mitra "'.$name.'" dihapus dari daftar.');

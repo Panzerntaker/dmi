@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\Program;
 use App\Models\Registration;
+use App\Services\BatchScheduleService;
 use App\Services\IdentifierService;
 use App\Services\ProgramPricingService;
 use App\Services\SeatQuotaService;
@@ -27,6 +28,7 @@ class RegistrationController extends Controller
         private readonly ProgramPricingService $pricing,
         private readonly SeatQuotaService $seats,
         private readonly WhatsAppService $whatsapp,
+        private readonly BatchScheduleService $schedule,
     ) {}
 
     public function store(Request $request): RedirectResponse
@@ -62,6 +64,7 @@ class RegistrationController extends Controller
             $this->seats->claimSeat($batch);
 
             $regCode = $this->uniqueRegistrationCode($program->reg_code);
+            $batchDates = $this->schedule->resolveBatchDates($batch);
 
             return Registration::create([
                 'reg_code' => $regCode,
@@ -71,6 +74,8 @@ class RegistrationController extends Controller
                 'scheme' => $program->scheme,
                 'batch_label' => $batch?->label ?? 'Jadwal Menyusul',
                 'batch_place' => $batch?->place ?? 'Lab TUK Bantargebang',
+                'batch_start_date' => $batchDates['startDate'] ?? null,
+                'batch_end_date' => $batchDates['endDate'] ?? null,
                 'full_name' => trim((string) $data['name']),
                 'email' => strtolower(trim((string) $data['email'])),
                 'phone' => trim((string) $data['phone']),

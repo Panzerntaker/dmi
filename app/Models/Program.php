@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Program sertifikasi / pelatihan.
@@ -14,6 +15,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Program extends Model
 {
+    public const CACHE_PROGRAMS_KEY = 'dmi:public:programs:v1';
+
+    public const CACHE_CATEGORIES_KEY = 'dmi:public:categories:v1';
+
     protected $table = 'programs';
 
     protected $primaryKey = 'id';
@@ -68,5 +73,25 @@ class Program extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('active', true);
+    }
+
+    public static function flushPublicCache(?string $programId = null): void
+    {
+        Cache::forget(self::CACHE_PROGRAMS_KEY);
+        Cache::forget(self::CACHE_CATEGORIES_KEY);
+        if ($programId !== null && $programId !== '') {
+            Cache::forget('dmi:public:program:'.$programId.':v1');
+        }
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(static function (self $program): void {
+            self::flushPublicCache($program->id);
+        });
+
+        static::deleted(static function (self $program): void {
+            self::flushPublicCache($program->id);
+        });
     }
 }
