@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\LogWebTraffic;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -18,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: 'api',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prepend(LogWebTraffic::class);
         $middleware->append(SecurityHeaders::class);
 
         // Proxy (nginx/cloudflared) dipercaya HANYA untuk X-Forwarded-Proto.
