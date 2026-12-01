@@ -28,7 +28,7 @@ class AdminSeeder extends Seeder
             return;
         }
 
-        $name = trim((string) ($_ENV['ADMIN_NAME'] ?? 'Administrator TUK-2121-067')) ?: 'Administrator TUK-2121-067';
+        $name = trim((string) ($_ENV['ADMIN_NAME'] ?? 'Administrator PT Dharma Masagi Indonesia')) ?: 'Administrator PT Dharma Masagi Indonesia';
         $password = (string) ($_ENV['ADMIN_PASSWORD'] ?? '');
         $forceUpdate = filter_var($_ENV['ADMIN_FORCE_UPDATE'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
@@ -67,7 +67,7 @@ class AdminSeeder extends Seeder
             [
                 'email' => $email,
                 'label' => trim((string) ($_ENV['ADMIN_LABEL'] ?? 'Super Admin Utama')),
-                'added_by' => 'Sistem TUK-2121-067',
+                'added_by' => 'Sistem Dharma Masagi',
                 'created_at' => now(),
                 'updated_at' => now(),
             ]

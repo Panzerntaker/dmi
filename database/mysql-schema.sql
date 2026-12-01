@@ -1,4 +1,4 @@
--- PT Dharma Masagi Indonesia (TUK-2121-067)
+-- PT Dharma Masagi Indonesia
 -- Skema MySQL 8.0 / MariaDB 10.6+ — SINKRON dengan database/migrations/.
 --
 -- Catatan penting:
@@ -156,7 +156,7 @@ CREATE TABLE IF NOT EXISTS certificates (
   valid_label VARCHAR(60) NOT NULL,
   assessor VARCHAR(120) NOT NULL,
   reg_bnsp VARCHAR(60) NOT NULL,
-  tuk VARCHAR(140) NOT NULL DEFAULT 'TUK-2121-067 - PT Dharma Masagi Indonesia',
+  tuk VARCHAR(140) NOT NULL DEFAULT 'PT Dharma Masagi Indonesia',
   lsp VARCHAR(140) NOT NULL DEFAULT 'LSP Media Informatika (BNSP-LSP-2121-ID)',
   status ENUM('active', 'revoked') NOT NULL DEFAULT 'active',
   issued_by_uid VARCHAR(128) NOT NULL,

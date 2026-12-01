@@ -1,13 +1,13 @@
 @extends('layouts.site')
 
-@section('title', 'Lupa Kata Sandi · TUK-2121-067')
+@section('title', 'Lupa Kata Sandi · PT Dharma Masagi Indonesia')
 
 @section('content')
 <section class="section section--plain">
     <div class="wrap" style="max-width:480px">
         <div class="section__head" style="margin-bottom:24px;padding-bottom:18px">
             <div>
-                <span class="mono">portal akun &middot; {{ config('dmi.tuk') }}</span>
+                <span class="mono">portal akun &middot; {{ config('dmi.short') }}</span>
                 <h2 style="font-size:26px">Atur Ulang Kata Sandi</h2>
                 <p style="font-size:13.5px;margin-top:4px">
                     Masukkan email akun Anda. Tautan reset berlaku 60 menit dan hanya dapat dipakai sekali.

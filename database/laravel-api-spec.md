@@ -1,4 +1,4 @@
-# Laravel / PHP REST API Contract (PT Dharma Masagi Indonesia — TUK-2121-067)
+# Laravel / PHP REST API Contract (PT Dharma Masagi Indonesia)
 
 Frontend calls `VITE_API_BASE_URL` (e.g. `/api` on the same Laravel domain or `https://api.domain.com/api`).
 When `VITE_API_BASE_URL` is empty, the frontend automatically falls back to browser `localStorage` for offline/local preview.

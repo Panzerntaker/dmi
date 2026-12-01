@@ -1,6 +1,6 @@
 @extends('layouts.site')
 
-@section('title', $program->title.' · TUK-2121-067')
+@section('title', $program->title.' · PT Dharma Masagi Indonesia')
 @section('description', \Illuminate\Support\Str::limit($program->outcome, 150))
 
 @section('content')

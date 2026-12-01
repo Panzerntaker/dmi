@@ -1,6 +1,6 @@
 @extends('layouts.site')
 
-@section('title', 'Masuk & Daftar Akun · TUK-2121-067')
+@section('title', 'Masuk & Daftar Akun · PT Dharma Masagi Indonesia')
 
 @section('content')
 @php
@@ -10,7 +10,7 @@
     <div class="wrap" style="max-width:500px">
         <div class="section__head" style="margin-bottom:24px;padding-bottom:18px">
             <div>
-                <span class="mono">portal akun &middot; {{ config('dmi.tuk') }}</span>
+                <span class="mono">portal akun &middot; {{ config('dmi.short') }}</span>
                 <h2 style="font-size:26px" data-auth-heading>
                     {{ $activeTab === 'register' ? 'Daftar Akun Peserta' : 'Masuk Portal Dharma Masagi' }}
                 </h2>

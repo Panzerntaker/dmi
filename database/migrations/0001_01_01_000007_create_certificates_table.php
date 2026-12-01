@@ -22,7 +22,7 @@ return new class extends Migration
             $table->string('valid_label', 60);
             $table->string('assessor', 120);
             $table->string('reg_bnsp', 60);
-            $table->string('tuk', 140)->default('TUK-2121-067 - PT Dharma Masagi Indonesia');
+            $table->string('tuk', 140)->default('PT Dharma Masagi Indonesia');
             $table->string('lsp', 140)->default('LSP Media Informatika (BNSP-LSP-2121-ID)');
             $table->string('status', 16)->default('active');
             $table->string('issued_by_uid', 128);

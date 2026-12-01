@@ -331,7 +331,7 @@
                     unitGroup: cGroup.value.trim(),
                     issuedLabel: issuedLbl,
                     validLabel: validLbl,
-                    tuk: 'TUK-2121-067 - PT Dharma Masagi Indonesia',
+                    tuk: 'PT Dharma Masagi Indonesia',
                     lsp: 'LSP Media Informatika (BNSP-LSP-2121-ID)'
                 }).then(function (hex) {
                     digestValue.textContent = window.DmiCert.groupHash(hex);

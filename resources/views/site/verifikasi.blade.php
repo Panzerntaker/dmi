@@ -1,6 +1,6 @@
 @extends('layouts.site')
 
-@section('title', 'Verifikasi Sertifikat · TUK-2121-067')
+@section('title', 'Verifikasi Sertifikat · PT Dharma Masagi Indonesia')
 
 @section('content')
 @php
@@ -18,7 +18,7 @@
                 </div>
                 <div class="section__right">
                     <span class="section__right-label">Lembaga Penerbit</span>
-                    <span class="section__right-value">{{ $dmi['tuk'] }}</span>
+                    <span class="section__right-value">{{ $dmi['short'] }}</span>
                 </div>
             </div>
 
@@ -90,13 +90,15 @@
                     </p>
                 </div>
             @elseif ($certificate === null)
-                @php($validFormat = preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}$/', $raw) === 1)
+                @php
+                    $validFormat = preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}$/', $raw) === 1;
+                @endphp
                 <div class="alert alert--error" role="status">
                     <strong>Sertifikat tidak ditemukan ({{ $raw }})</strong>
                     @if (! $validFormat)
                         Format yang berlaku adalah <code>DMI-BNSP-TAHUN-KODE-NOMOR</code>, contoh <code>DMI-BNSP-2026-BI-0042</code>.
                     @else
-                        Format ID sesuai, namun belum terdaftar pada basis data {{ $dmi['tuk'] }}. Hubungi admisi untuk konfirmasi.
+                        Format ID sesuai, namun belum terdaftar pada basis data {{ $dmi['name'] }}. Hubungi admisi untuk konfirmasi.
                     @endif
                 </div>
             @else
@@ -115,7 +117,7 @@
                         'validLabel' => $certificate->valid_label,
                         'assessor' => $certificate->assessor,
                         'regBnsp' => $certificate->reg_bnsp,
-                        'tuk' => $certificate->tuk,
+                        'tuk' => $displayTuk,
                         'lsp' => $certificate->lsp,
                         'status' => $certificate->status,
                         'digest' => $hexDigest,
@@ -177,7 +179,7 @@
                             </div>
                             <div>
                                 <dt>Lembaga</dt>
-                                <dd>{{ $certificate->tuk }}</dd>
+                                <dd>{{ $displayTuk }}</dd>
                             </div>
                             <div>
                                 <dt>Induk LSP</dt>
@@ -210,7 +212,7 @@
                             <img src="{{ asset('images/dmi-brand-mark.png') }}" alt="{{ $dmi['name'] }}">
                             <div>
                                 <div class="cert__brand-title">PT DHARMA MASAGI INDONESIA</div>
-                                <div class="cert__brand-sub">{{ $certificate->tuk }}</div>
+                                <div class="cert__brand-sub">{{ $diplomaSub }}</div>
                                 <div class="cert__brand-lsp">Induk Sertifikasi: {{ $certificate->lsp }}</div>
                             </div>
                         </div>
@@ -243,13 +245,13 @@
 
                     <div class="cert__sigs">
                         <div>
-                            <div class="cert__sig-role">Penanggung Jawab {{ $dmi['tuk'] }}</div>
+                            <div class="cert__sig-role">Penanggung Jawab Lembaga</div>
                             <div class="cert__sig-name">{{ $dmi['leader'] }}</div>
                             <div class="cert__sig-sub">Direktur Utama &middot; PT Dharma Masagi Indonesia</div>
                         </div>
 
                         <div class="cert__seal" aria-hidden="true">
-                            {{ $dmi['tuk'] }}<br>
+                            DHARMA MASAGI<br>
                             {{ $certificate->status === 'revoked' ? 'DICABUT' : 'TERVERIFIKASI' }}<br>
                             SHA-256 SEAL
                         </div>
