@@ -20,7 +20,7 @@ class WhatsAppService
     public function buildInquiryUrl(string $name, string $email, ?string $topic, string $message): string
     {
         $lines = [
-            '*[PESAN ADMISI WEBSITE - TUK-2121-067]*',
+            '*[PESAN ADMISI WEBSITE - DHARMA MASAGI]*',
             'Nama / Instansi: '.trim($name),
             'Email: '.trim($email),
             'Kebutuhan: '.(trim((string) $topic) !== '' ? trim((string) $topic) : 'Umum'),
@@ -35,7 +35,7 @@ class WhatsAppService
     public function buildRegistrationUrl(Registration $registration): string
     {
         $lines = [
-            '*[PING PENDAFTARAN BARU - TUK-2121-067]*',
+            '*[PING PENDAFTARAN BARU - DHARMA MASAGI]*',
             'No. Registrasi: '.$registration->reg_code,
             'Program / Skema: '.$registration->program_title.' ('.strtoupper((string) $registration->scheme).')',
             'Batch: '.$registration->batch_label.' - '.$registration->batch_place,

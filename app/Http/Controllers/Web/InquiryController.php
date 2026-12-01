@@ -51,7 +51,7 @@ class InquiryController extends Controller
 
         return redirect()
             ->to($target)
-            ->with('status', 'Pesan Anda telah dicatat pada kotak masuk admisi TUK-2121-067. Tim kami membalas pada hari kerja 08.00-17.00 WIB.')
+            ->with('status', 'Pesan Anda telah dicatat pada kotak masuk admisi PT Dharma Masagi Indonesia. Tim kami membalas pada hari kerja 08.00-17.00 WIB.')
             ->with('wa_ping_url', $waUrl)
             ->with('wa_ping_label', 'Lanjut Kirim Ping ke WhatsApp Admisi')
             ->with('wa_ping_auto', true);

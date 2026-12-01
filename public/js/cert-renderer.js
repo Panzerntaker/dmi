@@ -153,7 +153,10 @@
         var holder = String(cert.holder || '').trim();
         var scheme = String(cert.scheme || '').trim();
         var certId = String(cert.certId || '').trim().toUpperCase();
-        var tukLine = cert.tuk || 'TUK-2121-067 - PT Dharma Masagi Indonesia';
+        var rawTuk = String(cert.tuk || 'PT Dharma Masagi Indonesia').replace(/^TUK-\d+-\d+\s*[-·]\s*/i, '').trim() || 'PT Dharma Masagi Indonesia';
+        var tukLine = /^PT\.?\s+DHARMA MASAGI INDONESIA$/i.test(rawTuk)
+            ? 'LEMBAGA PELATIHAN & UJI KOMPETENSI'
+            : rawTuk;
         var lspLine = cert.lsp || 'LSP Media Informatika (BNSP-LSP-2121-ID)';
         var validityRange = (cert.issuedLabel || cert.issued || '') + ' s/d ' + (cert.validLabel || '');
         var groupedDigest = groupHash(digestHex);
@@ -324,7 +327,7 @@
         ctx.fillText('Kota Bekasi, ' + (cert.issuedLabel || cert.issued || ''), rightSigX, sigTopY - 12);
 
         ctx.font = '600 13px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillText('Penanggung Jawab TUK-2121-067', leftSigX, sigTopY + 14);
+        ctx.fillText('Penanggung Jawab Lembaga', leftSigX, sigTopY + 14);
         ctx.fillText('Asesor Kompetensi Penguji', rightSigX, sigTopY + 14);
 
         ctx.save();
@@ -382,7 +385,7 @@
 
         ctx.fillStyle = isRevoked ? '#DC2626' : '#0F203C';
         ctx.font = '700 10.5px "JetBrains Mono", monospace';
-        ctx.fillText('TUK-2121-067', sealX, sealY - 22);
+        ctx.fillText('DHARMA MASAGI', sealX, sealY - 22);
         ctx.fillStyle = isRevoked ? '#DC2626' : '#C84B0E';
         ctx.font = '800 11px "JetBrains Mono", monospace';
         ctx.fillText(isRevoked ? 'DICABUT' : 'TERVERIFIKASI', sealX, sealY - 4);

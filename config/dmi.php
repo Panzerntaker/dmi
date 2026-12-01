@@ -2,7 +2,7 @@
 
 /*
 |--------------------------------------------------------------------------
-| Konten institusional TUK-2121-067
+| Konten institusional PT Dharma Masagi Indonesia
 |--------------------------------------------------------------------------
 | Data statis profil lembaga, empat pilar layanan, mitra institusi, dan
 | personel bersertifikat sesuai desain asli PT Dharma Masagi Indonesia.
@@ -11,7 +11,7 @@
 return [
     'name' => 'PT. Dharma Masagi Indonesia',
     'short' => 'Dharma Masagi',
-    'tuk' => 'TUK-2121-067',
+    'tuk' => 'PT Dharma Masagi Indonesia',
     'lsp' => 'BNSP-LSP-2121-ID',
     'parent_lsp' => 'LSP Media Informatika',
     'tagline' => 'Sahabat Kompetenmu',
@@ -39,7 +39,6 @@ return [
     'identity' => [
         ['label' => 'Lisensi Induk', 'value' => 'BNSP-LSP-2121-ID · LSP Media Informatika', 'code' => 'BNSP-LSP-2121-ID', 'rest' => ' · LSP Media Informatika'],
         ['label' => 'Kemitraan', 'value' => 'LSP TIBD'],
-        ['label' => 'Kode TUK', 'value' => 'TUK-2121-067', 'mono' => true],
         ['label' => 'Tahun Berdiri', 'value' => '2024 · Kota Bekasi'],
         ['label' => 'Pimpinan', 'value' => 'Yulianawati, SE., M.Pd., C.DMP., Gr.'],
     ],

@@ -287,4 +287,20 @@ class BladeDesignTest extends TestCase
 
         $this->assertStringContainsString('badge badge--pending', $html);
     }
+
+    public function test_tuk_code_is_removed_from_public_views_while_keeping_lsp_license(): void
+    {
+        foreach (['/', '/katalog', '/kontak', '/masuk', '/verifikasi', '/verifikasi?cert=DMI-BNSP-2026-BI-0042'] as $url) {
+            $html = $this->get($url)->assertOk()->getContent();
+            $this->assertStringNotContainsString('TUK-2121-067', $html, "Kode TUK masih muncul pada {$url}.");
+            $this->assertStringNotContainsString('Kode TUK', $html, "Label Kode TUK masih muncul pada {$url}.");
+        }
+
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('BNSP-LSP-2121-ID', $home);
+
+        $renderer = (string) file_get_contents(public_path('js/cert-renderer.js'));
+        $this->assertStringNotContainsString('Penanggung Jawab TUK-2121-067', $renderer);
+        $this->assertStringNotContainsString("fillText('TUK-2121-067'", $renderer);
+    }
 }

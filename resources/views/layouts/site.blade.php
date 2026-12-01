@@ -14,7 +14,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="@yield('description', $dmi['intro'])">
-    <title>@yield('title', $dmi['name'].' · '.$dmi['tuk'])</title>
+    <title>@yield('title', $dmi['name'])</title>
     <link rel="icon" href="{{ asset('images/dmi-brand-mark.png') }}" type="image/png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -173,9 +173,9 @@
             <div>
                 <img class="footer__logo" src="{{ asset('images/dmi-footer-logo.png') }}" alt="{{ $dmi['name'] }}">
                 <p class="footer__about">
-                    Tempat Uji Kompetensi {{ $dmi['tuk'] }} di bawah induk {{ $dmi['parent_lsp'] }} ({{ $dmi['lsp'] }}). Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.
+                    Lembaga Pelatihan Kerja dan Tempat Uji Kompetensi di bawah induk {{ $dmi['parent_lsp'] }} ({{ $dmi['lsp'] }}). Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.
                 </p>
-                <p class="footer__license">{{ $dmi['tuk'] }} · {{ $dmi['lsp'] }}</p>
+                <p class="footer__license">{{ $dmi['lsp'] }} &middot; {{ $dmi['parent_lsp'] }}</p>
             </div>
 
             <div class="footer__cols">

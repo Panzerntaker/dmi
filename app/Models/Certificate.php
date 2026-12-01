@@ -17,7 +17,7 @@ class Certificate extends Model
 
     public const STATUSES = [self::STATUS_ACTIVE, self::STATUS_REVOKED];
 
-    public const DEFAULT_TUK = 'TUK-2121-067 - PT Dharma Masagi Indonesia';
+    public const DEFAULT_TUK = 'PT Dharma Masagi Indonesia';
     public const DEFAULT_LSP = 'LSP Media Informatika (BNSP-LSP-2121-ID)';
 
     protected $table = 'certificates';

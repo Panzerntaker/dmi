@@ -1,13 +1,13 @@
 @extends('layouts.site')
 
-@section('title', 'Portal Akun & Pendaftaran · TUK-2121-067')
+@section('title', 'Portal Akun & Pendaftaran · PT Dharma Masagi Indonesia')
 
 @section('content')
 <section class="section section--plain">
     <div class="wrap" style="max-width:760px">
         <div class="section__head" style="margin-bottom:24px;padding-bottom:18px">
             <div>
-                <span class="mono">portal peserta &middot; {{ config('dmi.tuk') }}</span>
+                <span class="mono">portal peserta &middot; {{ config('dmi.short') }}</span>
                 <h2 style="font-size:26px">Portal Akun &amp; Pendaftaran</h2>
                 <p style="font-size:13.5px;margin-top:4px">
                     Kelola riwayat pendaftaran pelatihan dan akses admisi {{ config('dmi.tuk') }}.

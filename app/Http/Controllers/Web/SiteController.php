@@ -171,12 +171,25 @@ class SiteController extends Controller
         $hexDigest = $certificate !== null ? $this->security->certificateDigestHex($certificate) : null;
         $digest = $hexDigest !== null ? $this->security->formatGroupedDigest($hexDigest) : null;
 
+        $displayTuk = null;
+        $diplomaSub = null;
+        if ($certificate !== null) {
+            $cleanTuk = trim((string) preg_replace('/^TUK-\d+-\d+\s*[-·]\s*/i', '', (string) $certificate->tuk));
+            $displayTuk = $cleanTuk !== '' ? $cleanTuk : (string) config('dmi.name');
+            $diplomaSub = strcasecmp($displayTuk, 'PT Dharma Masagi Indonesia') === 0
+                || strcasecmp($displayTuk, (string) config('dmi.name')) === 0
+                ? 'Lembaga Pelatihan & Tempat Uji Kompetensi'
+                : $displayTuk;
+        }
+
         return view('site.verifikasi', [
             'raw' => $raw,
             'searched' => $searched,
             'certificate' => $certificate,
             'displayHolder' => $displayHolder,
             'holderMasked' => $isMasked,
+            'displayTuk' => $displayTuk,
+            'diplomaSub' => $diplomaSub,
             // Cap integritas SHA-256 selalu dihitung dari data kanonik sertifikat.
             'digest' => $digest,
             'hexDigest' => $hexDigest,

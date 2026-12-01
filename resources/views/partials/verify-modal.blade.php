@@ -4,7 +4,7 @@
             <div>
                 <h2 id="verifyModalTitle" style="font-size:18px">Verifikasi Sertifikat BNSP</h2>
                 <p style="font-size:12px;color:var(--ink-muted);margin-top:2px">
-                    Pratinjau sertifikat WebP &amp; cap integritas SHA-256 &middot; {{ config('dmi.tuk') }}
+                    Pratinjau sertifikat WebP &amp; cap integritas SHA-256 &middot; {{ config('dmi.short') }}
                 </p>
             </div>
             <button type="button" class="dialog__close" data-close-verify aria-label="Tutup dialog verifikasi">
@@ -45,7 +45,7 @@
         </div>
 
         <div class="dialog__foot">
-            <span style="font-size:11.5px;color:var(--ink-muted)">Validasi resmi {{ config('dmi.tuk') }} &middot; {{ config('dmi.name') }}</span>
+            <span style="font-size:11.5px;color:var(--ink-muted)">Validasi resmi {{ config('dmi.name') }}</span>
             <button type="button" class="btn btn--ghost btn--sm" data-close-verify>Tutup</button>
         </div>
     </div>
