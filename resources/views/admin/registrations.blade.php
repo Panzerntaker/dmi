@@ -201,7 +201,7 @@
                                 @endif
 
                                 @if($r->scheme === 'bnsp')
-                                    <a href="{{ route('admin.certificates', ['holder' => $r->full_name, 'scheme' => $r->program_title]) }}"
+                                    <a href="{{ route('admin.certificates', ['holder' => $r->full_name, 'scheme' => $r->program_title, 'regCode' => $r->reg_code, 'batchLabel' => $r->batch_label]) }}"
                                        class="admin-pill-btn"
                                        style="height: 28px; padding: 0 9px; font-size: 10.5px;">
                                         <span>Terbitkan Sertifikat</span>

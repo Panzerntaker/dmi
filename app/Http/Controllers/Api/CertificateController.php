@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CertificateResource;
 use App\Models\Certificate;
+use App\Services\CertificateBundleService;
 use App\Services\IdentifierService;
 use App\Services\VerificationSecurityService;
 use Illuminate\Http\JsonResponse;
@@ -24,6 +25,7 @@ class CertificateController extends Controller
     public function __construct(
         private readonly IdentifierService $ids,
         private readonly VerificationSecurityService $security,
+        private readonly CertificateBundleService $bundles,
     ) {
     }
 
@@ -110,6 +112,9 @@ class CertificateController extends Controller
             'issued' => ['required', 'date_format:Y-m-d'],
             'assessor' => ['required', 'string', 'max:120'],
             'regBnsp' => ['required', 'string', 'max:60'],
+            'batchId' => ['nullable', 'integer', 'exists:program_batches,id'],
+            'batchLabel' => ['nullable', 'string', 'max:100'],
+            'registrationCode' => ['nullable', 'string', 'max:40'],
         ]);
 
         $certId = $this->normalizeId($data['certId']);
@@ -120,7 +125,13 @@ class CertificateController extends Controller
             ]);
         }
 
-        $certificate = DB::transaction(function () use ($data, $certId, $request): Certificate {
+        $meta = $this->bundles->resolveIssueMetadata(
+            isset($data['batchId']) ? (int) $data['batchId'] : null,
+            $data['batchLabel'] ?? null,
+            $data['registrationCode'] ?? null,
+        );
+
+        $certificate = DB::transaction(function () use ($data, $certId, $request, $meta): Certificate {
             $existing = Certificate::query()->whereKey($certId)->lockForUpdate()->first();
 
             if ($existing !== null) {
@@ -136,7 +147,7 @@ class CertificateController extends Controller
                     'reg_bnsp' => trim($data['regBnsp']),
                     'tuk' => Certificate::DEFAULT_TUK,
                     'lsp' => Certificate::DEFAULT_LSP,
-                ])->save();
+                ] + $meta)->save();
 
                 return $existing;
             }
@@ -155,7 +166,7 @@ class CertificateController extends Controller
                 'lsp' => Certificate::DEFAULT_LSP,
                 'status' => Certificate::STATUS_ACTIVE,
                 'issued_by_uid' => (string) $request->user()->uid,
-            ]);
+            ] + $meta);
         });
 
         return response()->json(new CertificateResource($certificate->refresh()), 201);

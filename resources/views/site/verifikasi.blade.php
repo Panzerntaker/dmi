@@ -185,6 +185,14 @@
                                 <dt>Induk LSP</dt>
                                 <dd>{{ $certificate->lsp }}</dd>
                             </div>
+                            <div>
+                                <dt>Gelombang / Batch</dt>
+                                <dd>{{ $certificate->batch_label ?: '—' }}</dd>
+                            </div>
+                            <div>
+                                <dt>Versi Template</dt>
+                                <dd style="font-family:var(--font-mono)">{{ $certificate->template_version ?: '—' }}</dd>
+                            </div>
                         </dl>
 
                         <div class="curriculum-box">

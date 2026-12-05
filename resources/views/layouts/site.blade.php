@@ -742,6 +742,8 @@
                             '<div><dt>Asesor</dt><dd>' + escHtml(cert.assessor) + '</dd></div>' +
                             '<div><dt>No. Registrasi BNSP</dt><dd style="font-family:var(--font-mono)">' + escHtml(cert.regBnsp) + '</dd></div>' +
                             '<div><dt>Masa Berlaku</dt><dd>' + escHtml(cert.issuedLabel) + ' s/d ' + escHtml(cert.validLabel) + '</dd></div>' +
+                            '<div><dt>Gelombang / Batch</dt><dd>' + escHtml(cert.batchLabel || '—') + '</dd></div>' +
+                            '<div><dt>Versi Template</dt><dd style="font-family:var(--font-mono)">' + escHtml(cert.templateVersion || '—') + '</dd></div>' +
                             '</dl>' +
                             '<div class="curriculum-box"><div style="font-family:var(--font-mono);font-size:10.5px;color:var(--ink-muted);margin-bottom:4px">CAP INTEGRITAS / SHA-256</div>' +
                             '<div style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink);word-break:break-all">' + escHtml(webp.groupedDigest) + '</div></div>' +

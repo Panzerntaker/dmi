@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -11,6 +12,8 @@ use Illuminate\Support\Facades\Cache;
 class Certificate extends Model
 {
     public const CACHE_SAMPLES_KEY = 'dmi:public:cert_samples:v1';
+
+    public const CURRENT_TEMPLATE_VERSION = 'v1.0';
 
     public const STATUS_ACTIVE = 'active';
     public const STATUS_REVOKED = 'revoked';
@@ -40,6 +43,10 @@ class Certificate extends Model
         'reg_bnsp',
         'tuk',
         'lsp',
+        'batch_label',
+        'batch_id',
+        'registration_code',
+        'template_version',
         'status',
         'issued_by_uid',
     ];
@@ -48,7 +55,20 @@ class Certificate extends Model
     {
         return [
             'issued' => 'date:Y-m-d',
+            'batch_id' => 'integer',
         ];
+    }
+
+    /** @return BelongsTo<ProgramBatch, $this> */
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(ProgramBatch::class, 'batch_id', 'id');
+    }
+
+    /** @return BelongsTo<Registration, $this> */
+    public function registration(): BelongsTo
+    {
+        return $this->belongsTo(Registration::class, 'registration_code', 'reg_code');
     }
 
     protected static function booted(): void

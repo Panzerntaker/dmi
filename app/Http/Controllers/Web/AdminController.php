@@ -8,9 +8,11 @@ use App\Models\Certificate;
 use App\Models\Inquiry;
 use App\Models\Partner;
 use App\Models\Program;
+use App\Models\ProgramBatch;
 use App\Models\Registration;
 use App\Models\User;
 use App\Services\BatchScheduleService;
+use App\Services\CertificateBundleService;
 use App\Services\IdentifierService;
 use App\Services\PartnerLogoStorageService;
 use App\Services\SeatQuotaService;
@@ -18,7 +20,9 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -35,6 +39,7 @@ class AdminController extends Controller
         private readonly BatchScheduleService $schedule,
         private readonly SeatQuotaService $seats,
         private readonly PartnerLogoStorageService $logoStorage,
+        private readonly CertificateBundleService $bundles,
     ) {}
 
     public function dashboard(): View
@@ -241,9 +246,13 @@ class AdminController extends Controller
         }
 
         $issuedCertKeys = [];
-        $certs = Certificate::query()->where('status', Certificate::STATUS_ACTIVE)->get(['holder', 'scheme']);
+        $issuedCertRegCodes = [];
+        $certs = Certificate::query()->where('status', Certificate::STATUS_ACTIVE)->get(['holder', 'scheme', 'registration_code']);
         foreach ($certs as $cert) {
             $issuedCertKeys[strtolower(trim((string) $cert->holder)).'__'.strtolower(trim((string) $cert->scheme))] = true;
+            if (! empty($cert->registration_code)) {
+                $issuedCertRegCodes[strtoupper(trim((string) $cert->registration_code))] = true;
+            }
         }
 
         return view('admin.enrolled', [
@@ -260,6 +269,7 @@ class AdminController extends Controller
             'visibleCount' => $visibleCount,
             'programUnits' => $programUnits,
             'issuedCertKeys' => $issuedCertKeys,
+            'issuedCertRegCodes' => $issuedCertRegCodes,
         ]);
     }
 
@@ -322,6 +332,16 @@ class AdminController extends Controller
 
         $filename = $filenamePrefix.'-'.now()->format('Ymd-His').'.csv';
 
+        Log::info('registration.exported', [
+            'uid' => (string) $request->user()?->uid,
+            'ip' => $request->ip(),
+            'scope' => $scope !== '' ? $scope : 'all',
+            'filter' => $filter,
+            'batchKey' => $batchKey,
+            'count' => $rows->count(),
+            'filename' => $filename,
+        ]);
+
         return response()->streamDownload(function () use ($rows): void {
             $out = fopen('php://output', 'w');
             // BOM agar Excel membaca UTF-8 (huruf beraksen & tanda rupiah) dengan benar.
@@ -334,7 +354,7 @@ class AdminController extends Controller
             ]);
 
             foreach ($rows as $registration) {
-                fputcsv($out, array_map($this->csvCell(...), [
+                fputcsv($out, array_map($this->bundles->csvCell(...), [
                     $registration->reg_code,
                     $registration->created_at?->format('Y-m-d H:i'),
                     $registration->full_name,
@@ -468,28 +488,40 @@ class AdminController extends Controller
         return back()->with('status', $participantName.' dipindahkan ke batch '.$movedToLabel.'.');
     }
 
-    /**
-     * Cegah spreadsheet formula injection saat CSV dibuka di Excel/Calc.
-     */
-    private function csvCell(mixed $value): string
-    {
-        $text = (string) ($value ?? '');
-
-        if ($text !== '' && preg_match('/^(?:[\t\r]| *[=+\-@])/', $text) === 1) {
-            return "'".$text;
-        }
-
-        return $text;
-    }
-
     public function certificates(Request $request): View
     {
         $q = trim((string) $request->query('q', ''));
+        $batchFilter = trim((string) $request->query('batch', 'all')) ?: 'all';
         $programs = Program::query()->orderBy('title')->get();
+        $programBatches = ProgramBatch::query()
+            ->with('program:id,title')
+            ->orderBy('program_id')
+            ->orderBy('sort_order')
+            ->get();
 
-        $prefillHolder = trim((string) $request->query('holder', ''));
-        $prefillScheme = trim((string) $request->query('scheme', ''));
+        $prefillRegCode = strtoupper(trim((string) $request->query('regCode', '')));
+        $matchedReg = $prefillRegCode !== ''
+            ? Registration::query()->whereKey($prefillRegCode)->first()
+            : null;
+
+        $prefillHolder = trim((string) $request->query('holder', $matchedReg?->full_name ?? ''));
+        $prefillScheme = trim((string) $request->query('scheme', $matchedReg?->program_title ?? ''));
         $prefillUnitGroup = trim((string) $request->query('unitGroup', ''));
+        $prefillBatchLabel = trim((string) $request->query('batchLabel', $matchedReg?->batch_label ?? ''));
+        $prefillBatchId = $request->query('batchId') !== null
+            ? (int) $request->query('batchId')
+            : null;
+
+        if ($prefillBatchId === null && $prefillBatchLabel !== '') {
+            $prefillProg = $matchedReg?->program_id
+                ?? $programs->firstWhere('title', $prefillScheme)?->id;
+            if ($prefillProg) {
+                $prefillBatchId = ProgramBatch::query()
+                    ->where('program_id', $prefillProg)
+                    ->where('label', $prefillBatchLabel)
+                    ->value('id');
+            }
+        }
 
         $defaultProgram = $programs->firstWhere('title', $prefillScheme)
             ?? $programs->firstWhere('scheme', 'bnsp')
@@ -522,20 +554,14 @@ class AdminController extends Controller
             ->values()
             ->all();
 
-        $query = Certificate::query();
-
-        if ($q !== '') {
-            $needle = '%'.$q.'%';
-            $query->where(function ($sub) use ($needle): void {
-                $sub->where('cert_id', 'like', $needle)
-                    ->orWhere('holder', 'like', $needle)
-                    ->orWhere('scheme', 'like', $needle);
-            });
-        }
+        $query = $this->filteredCertificatesQuery($batchFilter, $q);
 
         return view('admin.certificates', [
             'certificates' => $query->orderByDesc('created_at')->paginate(20)->withQueryString(),
             'programs' => $programs,
+            'programBatches' => $programBatches,
+            'batchFilterOptions' => $this->certificateBatchFilterOptions($programBatches),
+            'batchFilter' => $batchFilter,
             'q' => $q,
             'suggestedCertId' => $suggestedCertId,
             'prefill' => [
@@ -544,9 +570,39 @@ class AdminController extends Controller
                 'unitGroup' => $unitGroupValue,
                 'issued' => now()->toDateString(),
                 'regBnsp' => 'MET.000.002121.2023',
+                'batchId' => $prefillBatchId,
+                'batchLabel' => $prefillBatchLabel,
+                'registrationCode' => $prefillRegCode,
             ],
             'assessorOptions' => $assessorOptions,
         ]);
+    }
+
+    public function exportCertificateBundle(Request $request): BinaryFileResponse
+    {
+        $batchFilter = trim((string) $request->query('batch', 'all')) ?: 'all';
+        $q = trim((string) $request->query('q', ''));
+
+        $rows = $this->filteredCertificatesQuery($batchFilter, $q)
+            ->orderByDesc('issued')
+            ->orderByDesc('created_at')
+            ->get();
+
+        $uid = (string) $request->user()?->uid;
+        $bundle = $this->bundles->buildZipBundle($rows, $batchFilter, $q, $uid);
+
+        Log::info('certificate.exported', [
+            'uid' => $uid,
+            'ip' => $request->ip(),
+            'batch' => $batchFilter,
+            'q' => $q,
+            'count' => $rows->count(),
+            'filename' => $bundle['filename'],
+        ]);
+
+        return response()
+            ->download($bundle['path'], $bundle['filename'], ['Content-Type' => 'application/zip'])
+            ->deleteFileAfterSend(true);
     }
 
     public function storeCertificate(Request $request): RedirectResponse
@@ -559,6 +615,9 @@ class AdminController extends Controller
             'issued' => ['required', 'date_format:Y-m-d'],
             'assessor' => ['required', 'string', 'max:120'],
             'regBnsp' => ['required', 'string', 'max:60'],
+            'batchId' => ['nullable', 'integer', 'exists:program_batches,id'],
+            'batchLabel' => ['nullable', 'string', 'max:100'],
+            'registrationCode' => ['nullable', 'string', 'max:40'],
         ]);
 
         $certId = strtoupper(trim($data['certId']));
@@ -573,6 +632,12 @@ class AdminController extends Controller
             throw new ValidationException($validator);
         }
 
+        $meta = $this->bundles->resolveIssueMetadata(
+            isset($data['batchId']) && $data['batchId'] !== '' ? (int) $data['batchId'] : null,
+            $data['batchLabel'] ?? null,
+            $data['registrationCode'] ?? null,
+        );
+
         $existing = Certificate::query()->find($certId);
 
         $payload = [
@@ -586,7 +651,7 @@ class AdminController extends Controller
             'reg_bnsp' => trim($data['regBnsp']),
             'tuk' => Certificate::DEFAULT_TUK,
             'lsp' => Certificate::DEFAULT_LSP,
-        ];
+        ] + $meta;
 
         if ($existing !== null) {
             $existing->fill($payload)->save();
@@ -601,6 +666,96 @@ class AdminController extends Controller
         ]);
 
         return back()->with('status', 'Sertifikat '.$certId.' diterbitkan.');
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Builder<Certificate>
+     */
+    private function filteredCertificatesQuery(string $batchFilter, string $q): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = Certificate::query();
+
+        if ($batchFilter === 'none') {
+            $query->whereNull('batch_id')->where(function ($sub): void {
+                $sub->whereNull('batch_label')->orWhere('batch_label', '');
+            });
+        } elseif (str_starts_with($batchFilter, 'batch:')) {
+            $batchId = (int) substr($batchFilter, 6);
+            if ($batchId > 0) {
+                $query->where('batch_id', $batchId);
+            }
+        } elseif (str_starts_with($batchFilter, 'label:')) {
+            $label = substr($batchFilter, 6);
+            if ($label !== '') {
+                $query->where('batch_label', $label);
+            }
+        }
+
+        if ($q !== '') {
+            $needle = '%'.$q.'%';
+            $query->where(function ($sub) use ($needle): void {
+                $sub->where('cert_id', 'like', $needle)
+                    ->orWhere('holder', 'like', $needle)
+                    ->orWhere('scheme', 'like', $needle)
+                    ->orWhere('batch_label', 'like', $needle)
+                    ->orWhere('registration_code', 'like', $needle);
+            });
+        }
+
+        return $query;
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, ProgramBatch>  $programBatches
+     * @return list<array{key: string, label: string}>
+     */
+    private function certificateBatchFilterOptions(\Illuminate\Support\Collection $programBatches): array
+    {
+        $options = [];
+        $seenLabels = [];
+
+        foreach ($programBatches as $batch) {
+            $progTitle = $batch->program?->title ?? $batch->program_id;
+            $options[] = [
+                'key' => 'batch:'.$batch->id,
+                'label' => $progTitle.' — '.$batch->label,
+            ];
+            $seenLabels[strtolower(trim((string) $batch->label))] = true;
+        }
+
+        $legacyLabels = Certificate::query()
+            ->whereNotNull('batch_label')
+            ->where('batch_label', '!=', '')
+            ->distinct()
+            ->orderBy('batch_label')
+            ->pluck('batch_label');
+
+        foreach ($legacyLabels as $label) {
+            $clean = trim((string) $label);
+            if ($clean === '' || isset($seenLabels[strtolower($clean)])) {
+                continue;
+            }
+            $options[] = [
+                'key' => 'label:'.$clean,
+                'label' => $clean,
+            ];
+        }
+
+        $hasUntagged = Certificate::query()
+            ->whereNull('batch_id')
+            ->where(function ($sub): void {
+                $sub->whereNull('batch_label')->orWhere('batch_label', '');
+            })
+            ->exists();
+
+        if ($hasUntagged) {
+            $options[] = [
+                'key' => 'none',
+                'label' => 'Tanpa Batch / Arsip Lama (—)',
+            ];
+        }
+
+        return $options;
     }
 
     public function updateCertificate(Request $request, string $certId): RedirectResponse

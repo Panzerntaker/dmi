@@ -11,8 +11,16 @@
             'unitGroup' => 'J.620100',
             'issued' => now()->toDateString(),
             'regBnsp' => 'MET.000.004921 2022',
+            'batchId' => null,
+            'batchLabel' => '',
+            'registrationCode' => '',
         ];
         $defaultAssessor = old('assessor', $assessorOptions[0] ?? 'Yulianawati, SE., M.Pd., C.DMP., Gr.');
+        $selectedBatchId = old('batchId', $pf['batchId']);
+        $exportBundleParams = array_filter([
+            'batch' => ($batchFilter ?? 'all') !== 'all' ? $batchFilter : null,
+            'q' => ($q ?? '') !== '' ? $q : null,
+        ]);
     @endphp
 
     <div class="admin-cert-grid">
@@ -127,6 +135,35 @@
                     </div>
                 </div>
 
+                <div>
+                    <label for="cBatchId" style="font-size: 12px; font-weight: 500;">Gelombang / Batch <span class="muted">(opsional)</span></label>
+                    <select id="cBatchId" name="batchId">
+                        <option value="">Tanpa Batch / Manual</option>
+                        @foreach($programBatches ?? [] as $pb)
+                            <option value="{{ $pb->id }}"
+                                    data-batch-label="{{ $pb->label }}"
+                                    @selected((string) $selectedBatchId === (string) $pb->id)>
+                                {{ $pb->program?->title ?? $pb->program_id }} — {{ $pb->label }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div class="admin-form-grid-2">
+                    <div>
+                        <label for="cBatchLabel" style="font-size: 12px; font-weight: 500;">Label Batch (Snapshot)</label>
+                        <input id="cBatchLabel" name="batchLabel" type="text"
+                               value="{{ old('batchLabel', $pf['batchLabel'] ?? '') }}"
+                               placeholder="Otomatis dari batch atau isi manual">
+                    </div>
+                    <div>
+                        <label for="cRegCode" style="font-size: 12px; font-weight: 500;">Kode Pendaftaran</label>
+                        <input id="cRegCode" name="registrationCode" type="text" class="mono" style="text-transform: uppercase;"
+                               value="{{ old('registrationCode', $pf['registrationCode'] ?? '') }}"
+                               placeholder="DMI-REG-...">
+                    </div>
+                </div>
+
                 <div class="admin-digest-box" id="cDigestPreviewBox" style="display: {{ trim((string) old('holder', $pf['holder'])) !== '' ? 'block' : 'none' }};">
                     <div class="admin-digest-box__label" id="cDigestLabel">
                         Pratinjau Cap SHA-256
@@ -143,8 +180,30 @@
         </form>
 
         <div class="admin-panel">
-            <div class="admin-panel__head">
+            <div class="admin-panel__head" style="flex-wrap: wrap; gap: 12px;">
                 <h2>Registri Sertifikat ({{ $certificates->total() }})</h2>
+
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto;">
+                    <form method="GET" action="{{ route('admin.certificates') }}" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                        <select name="batch" aria-label="Filter batch sertifikat" data-testid="cert-batch-filter" data-auto-submit style="height: 34px; font-size: 12px; min-width: 190px;">
+                            <option value="all" @selected(($batchFilter ?? 'all') === 'all')>Semua Batch</option>
+                            @foreach($batchFilterOptions ?? [] as $opt)
+                                <option value="{{ $opt['key'] }}" @selected(($batchFilter ?? 'all') === $opt['key'])>{{ $opt['label'] }}</option>
+                            @endforeach
+                        </select>
+                        <input type="search" name="q" value="{{ $q ?? '' }}" placeholder="Cari ID, nama, batch..." style="height: 34px; font-size: 12px; width: 170px;">
+                    </form>
+
+                    <a href="{{ route('admin.certificates.export', $exportBundleParams) }}"
+                       data-testid="export-cert-bundle-btn"
+                       class="admin-btn-navy"
+                       style="height: 34px; padding: 0 12px; font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
+                        </svg>
+                        <span>Ekspor Bundle Batch ({{ $certificates->total() }})</span>
+                    </a>
+                </div>
             </div>
 
             <div class="admin-divider-list">
@@ -179,6 +238,14 @@
                             {{ $c->scheme }}
                             @if($c->unit_group) ({{ $c->unit_group }})@endif
                             &middot; {{ $c->issued_label }} s/d {{ $c->valid_label }}
+                        </div>
+
+                        <div style="display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--ink-muted);">
+                            <span>Batch: <strong style="color: var(--ink-soft); font-weight: 600;">{{ $c->batch_label ?: '—' }}</strong></span>
+                            <span>&middot;</span>
+                            <span class="mono">Reg: {{ $c->registration_code ?: '—' }}</span>
+                            <span>&middot;</span>
+                            <span class="mono">Template: {{ $c->template_version ?: '—' }}</span>
                         </div>
 
                         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 6px;">
@@ -282,6 +349,18 @@
             var cCustomInput = document.getElementById('cCustomAssessorInput');
             var cCustomSave = document.getElementById('cCustomAssessorSave');
             var cCustomCancel = document.getElementById('cCustomAssessorCancel');
+            var cBatchId = document.getElementById('cBatchId');
+            var cBatchLabel = document.getElementById('cBatchLabel');
+
+            if (cBatchId && cBatchLabel) {
+                cBatchId.addEventListener('change', function () {
+                    var selected = cBatchId.options[cBatchId.selectedIndex];
+                    var lbl = selected ? (selected.getAttribute('data-batch-label') || '') : '';
+                    if (lbl !== '') {
+                        cBatchLabel.value = lbl;
+                    }
+                });
+            }
             var digestBox = document.getElementById('cDigestPreviewBox');
             var digestLabel = document.getElementById('cDigestLabel');
             var digestValue = document.getElementById('cDigestValue');
