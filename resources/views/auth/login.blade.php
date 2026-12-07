@@ -1,6 +1,6 @@
 @extends('layouts.site')
 
-@section('title', 'Masuk & Daftar Akun · TUK-2121-067')
+@section('title', 'Masuk & Daftar Akun · PT Dharma Masagi Indonesia')
 
 @section('content')
 @php
@@ -10,7 +10,7 @@
     <div class="wrap" style="max-width:500px">
         <div class="section__head" style="margin-bottom:24px;padding-bottom:18px">
             <div>
-                <span class="mono">portal akun &middot; {{ config('dmi.tuk') }}</span>
+                <span class="mono">portal akun &middot; {{ config('dmi.short') }}</span>
                 <h2 style="font-size:26px" data-auth-heading>
                     {{ $activeTab === 'register' ? 'Daftar Akun Peserta' : 'Masuk Portal Dharma Masagi' }}
                 </h2>
@@ -88,12 +88,12 @@
                 <input id="regAccountEmail" name="email" type="email" required maxlength="160" autocomplete="email" placeholder="nama@email.com" value="{{ $activeTab === 'register' ? old('email') : '' }}">
             </div>
             <div class="field">
-                <label for="regAccountPassword">Kata sandi * <span style="font-weight:400;color:var(--ink-muted)">(min. 8 karakter)</span></label>
-                <input id="regAccountPassword" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="Minimal 8 karakter">
+                <label for="regAccountPassword">Kata sandi * <span style="font-weight:400;color:var(--ink-muted)">(min. 10 karakter, huruf &amp; angka)</span></label>
+                <input id="regAccountPassword" name="password" type="password" required minlength="10" autocomplete="new-password" placeholder="Minimal 10 karakter, kombinasi huruf dan angka">
             </div>
             <div class="field">
                 <label for="regAccountPasswordConfirm">Konfirmasi kata sandi *</label>
-                <input id="regAccountPasswordConfirm" name="password_confirmation" type="password" required minlength="8" autocomplete="new-password" placeholder="Ulangi kata sandi">
+                <input id="regAccountPasswordConfirm" name="password_confirmation" type="password" required minlength="10" autocomplete="new-password" placeholder="Ulangi kata sandi">
             </div>
             <button class="btn btn--accent btn--lg" type="submit" style="width:100%">Buat Akun Peserta</button>
         </form>

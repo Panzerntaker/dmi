@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 
 /**
  * Pendaftaran peserta. `reg_code` adalah primary key bisnis (dipakai frontend & admin).
@@ -13,15 +14,44 @@ class Registration extends Model
     public const STATUS_CONFIRMED = 'confirmed';
     public const STATUS_PAID = 'paid';
     public const STATUS_CANCELLED = 'cancelled';
+    /** Hold kursi kedaluwarsa sebelum dibayar/dikonfirmasi. */
+    public const STATUS_EXPIRED = 'expired';
 
     public const STATUSES = [
         self::STATUS_PENDING,
         self::STATUS_CONFIRMED,
         self::STATUS_PAID,
         self::STATUS_CANCELLED,
+        self::STATUS_EXPIRED,
+    ];
+
+    /** Status yang masih memegang kursi (kuota dianggap terpakai). */
+    public const HOLDING_STATUSES = [
+        self::STATUS_PENDING,
+        self::STATUS_CONFIRMED,
+        self::STATUS_PAID,
     ];
 
     public const AFFILIATIONS = ['Pelajar/Mahasiswa', 'Umum', 'Perusahaan'];
+
+    /** Nama indeks unik yang menjaga satu email = satu kursi aktif (lihat migrasi 2026_12_11_000014). */
+    public const ACTIVE_EMAIL_INDEX = 'uniq_reg_active_email';
+
+    /**
+     * Apakah exception ini berasal dari pelanggaran indeks unik email aktif?
+     *
+     * Pesan berbeda per mesin:
+     *  - SQLite : `UNIQUE constraint failed: index 'uniq_reg_active_email'`
+     *  - MySQL  : `Duplicate entry '...' for key 'registrations.uniq_reg_active_email'`
+     *  - MariaDB: `Duplicate entry '...' for key 'uniq_reg_active_email'`
+     *
+     * Sengaja mencocokkan NAMA INDEKS, bukan kode 1062 secara umum, agar
+     * tabrakan primary key `reg_code` tidak salah dilaporkan sebagai duplikat email.
+     */
+    public static function isDuplicateActiveEmail(QueryException $e): bool
+    {
+        return str_contains($e->getMessage(), self::ACTIVE_EMAIL_INDEX);
+    }
 
     protected $table = 'registrations';
 
@@ -48,12 +78,17 @@ class Registration extends Model
         'total_price',
         'status',
         'admin_note',
+        'hold_expires_at',
+        'consent_at',
+        'consent_ip_hash',
     ];
 
     protected function casts(): array
     {
         return [
             'total_price' => 'integer',
+            'hold_expires_at' => 'datetime',
+            'consent_at' => 'datetime',
         ];
     }
 }

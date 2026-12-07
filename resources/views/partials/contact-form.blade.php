@@ -5,7 +5,7 @@
 <div class="panel contact-form-panel" id="formulir-admisi">
     <h3 class="mono" style="margin-bottom:6px">Formulir Pesan Admisi</h3>
     <p style="font-size:13px;color:var(--ink-soft);margin-bottom:20px">
-        Jelaskan kebutuhan Anda. Pesan langsung tersimpan pada panel admisi {{ $dmi['tuk'] }} dan ditindaklanjuti pada hari kerja.
+        Jelaskan kebutuhan Anda. Pesan langsung tersimpan pada panel admisi {{ $dmi['short'] }} dan ditindaklanjuti pada hari kerja.
     </p>
 
     @include('partials.flash')

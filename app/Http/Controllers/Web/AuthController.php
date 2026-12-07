@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\Registration;
 use App\Models\User;
+use App\Rules\EmailDomainResolves;
+use App\Rules\NotDisposableEmail;
+use App\Rules\NotReservedEmail;
 use App\Services\SeatQuotaService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -15,6 +18,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
@@ -68,6 +72,13 @@ class AuthController extends Controller
             throw ValidationException::withMessages([
                 'email' => 'Terlalu banyak percobaan masuk. Coba lagi dalam '.RateLimiter::availableIn($throttleKey).' detik.',
             ]);
+        }
+
+        // Samakan biaya komputasi untuk email terdaftar maupun tidak: tanpa ini
+        // email asing lolos tanpa argon2 (~5 ms) sementara email yang ada
+        // memakan ~1,3 detik, sehingga keberadaan akun bisa ditebak dari timing.
+        if (! User::query()->where('email', $email)->exists()) {
+            Hash::check($credentials['password'], self::DUMMY_HASH);
         }
 
         $ok = Auth::attempt(
@@ -125,7 +136,12 @@ class AuthController extends Controller
             'name' => ['required', 'string', 'min:3', 'max:120'],
             // Tanpa aturan `unique`: keberadaan email tidak boleh terungkap lewat
             // pesan validasi. Pemeriksaan dilakukan manual di bawah.
-            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+            'email' => [
+                'required', 'string', 'email:rfc', 'max:160',
+                new NotDisposableEmail,
+                new EmailDomainResolves,
+                new NotReservedEmail,
+            ],
             'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
         ]);
 
@@ -201,6 +217,12 @@ class AuthController extends Controller
 
         return back()->with('status', 'Pendaftaran '.$registration->reg_code.' telah dibatalkan dan kursi dikembalikan ke jadwal.');
     }
+
+    /**
+     * Hash argon2id umpan untuk menyamakan waktu respons saat email tidak
+     * terdaftar (anti-enumerasi berbasis timing).
+     */
+    private const DUMMY_HASH = '$argon2id$v=19$m=19456,t=2,p=1$MFA0TWNubzIvTk5WamdRRg$KgZGlaxkbleQzrPymXmkRdKj/d5IvaCsZXUziyjL/64';
 
     /** Ambang kunci akun: 5 kegagalan dalam 15 menit mengunci login 10 menit. */
     private const MAX_LOGIN_FAILURES = 5;

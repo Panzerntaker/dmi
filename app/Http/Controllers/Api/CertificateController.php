@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CertificateResource;
 use App\Models\Certificate;
+use App\Services\CertificateBundleService;
 use App\Services\IdentifierService;
 use App\Services\VerificationSecurityService;
 use Illuminate\Http\JsonResponse;
@@ -24,6 +25,7 @@ class CertificateController extends Controller
     public function __construct(
         private readonly IdentifierService $ids,
         private readonly VerificationSecurityService $security,
+        private readonly CertificateBundleService $bundles,
     ) {
     }
 
@@ -35,11 +37,11 @@ class CertificateController extends Controller
         $isAdmin = $this->security->isAdminViewer($request);
         $ip = (string) ($request->ip() ?: '127.0.0.1');
 
-        if (! $isAdmin && $this->security->requiresChallenge($ip)) {
+        if (! $isAdmin && $this->security->requiresChallengeForId($ip, $certId)) {
             if (! $this->security->verifyChallenge($request)) {
                 $turnstileConfigured = $this->security->isTurnstileConfigured();
                 $payload = [
-                    'message' => 'Verifikasi keamanan diperlukan setelah beberapa pencarian sertifikat yang tidak ditemukan.',
+                    'message' => 'Verifikasi keamanan diperlukan setelah beberapa pencarian sertifikat dari koneksi Anda.',
                     'turnstileRequired' => true,
                     'turnstileConfigured' => $turnstileConfigured,
                     'misses' => $this->security->missCount($ip),
@@ -62,7 +64,7 @@ class CertificateController extends Controller
         $certificate = Certificate::query()->where('cert_id', $this->normalizeId($certId))->first();
 
         if ($certificate === null) {
-            $misses = $isAdmin ? 0 : $this->security->recordMiss($ip);
+            $misses = $isAdmin ? 0 : $this->security->recordLookup($ip);
             $turnstileRequired = ! $isAdmin && $this->security->requiresChallenge($ip);
             $turnstileConfigured = $this->security->isTurnstileConfigured();
             $payload = [
@@ -81,6 +83,11 @@ class CertificateController extends Controller
             }
 
             return response()->json($payload, 404);
+        }
+
+        // Lookup yang BERHASIL juga menaikkan penghitung (lihat SiteController).
+        if (! $isAdmin) {
+            $this->security->recordLookup($ip);
         }
 
         return response()->json(new CertificateResource($certificate));
@@ -110,17 +117,26 @@ class CertificateController extends Controller
             'issued' => ['required', 'date_format:Y-m-d'],
             'assessor' => ['required', 'string', 'max:120'],
             'regBnsp' => ['required', 'string', 'max:60'],
+            'batchId' => ['nullable', 'integer', 'exists:program_batches,id'],
+            'batchLabel' => ['nullable', 'string', 'max:100'],
+            'registrationCode' => ['nullable', 'string', 'max:40'],
         ]);
 
         $certId = $this->normalizeId($data['certId']);
 
-        if (! preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2}-\d{4}$/', $certId)) {
+        if (preg_match(IdentifierService::certificateIdPattern(), $certId) !== 1) {
             throw ValidationException::withMessages([
-                'certId' => 'Format ID sertifikat harus DMI-BNSP-YYYY-XX-0000.',
+                'certId' => 'Format ID sertifikat harus DMI-BNSP-YYYY-XX-NNNN-XXXXXXXX.',
             ]);
         }
 
-        $certificate = DB::transaction(function () use ($data, $certId, $request): Certificate {
+        $meta = $this->bundles->resolveIssueMetadata(
+            isset($data['batchId']) ? (int) $data['batchId'] : null,
+            $data['batchLabel'] ?? null,
+            $data['registrationCode'] ?? null,
+        );
+
+        $certificate = DB::transaction(function () use ($data, $certId, $request, $meta): Certificate {
             $existing = Certificate::query()->whereKey($certId)->lockForUpdate()->first();
 
             if ($existing !== null) {
@@ -136,7 +152,7 @@ class CertificateController extends Controller
                     'reg_bnsp' => trim($data['regBnsp']),
                     'tuk' => Certificate::DEFAULT_TUK,
                     'lsp' => Certificate::DEFAULT_LSP,
-                ])->save();
+                ] + $meta)->save();
 
                 return $existing;
             }
@@ -155,7 +171,7 @@ class CertificateController extends Controller
                 'lsp' => Certificate::DEFAULT_LSP,
                 'status' => Certificate::STATUS_ACTIVE,
                 'issued_by_uid' => (string) $request->user()->uid,
-            ]);
+            ] + $meta);
         });
 
         return response()->json(new CertificateResource($certificate->refresh()), 201);

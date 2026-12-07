@@ -2,7 +2,7 @@
 
 /*
 |--------------------------------------------------------------------------
-| Konten institusional TUK-2121-067
+| Konten institusional PT Dharma Masagi Indonesia
 |--------------------------------------------------------------------------
 | Data statis profil lembaga, empat pilar layanan, mitra institusi, dan
 | personel bersertifikat sesuai desain asli PT Dharma Masagi Indonesia.
@@ -11,7 +11,7 @@
 return [
     'name' => 'PT. Dharma Masagi Indonesia',
     'short' => 'Dharma Masagi',
-    'tuk' => 'TUK-2121-067',
+    'tuk' => 'PT Dharma Masagi Indonesia',
     'lsp' => 'BNSP-LSP-2121-ID',
     'parent_lsp' => 'LSP Media Informatika',
     'tagline' => 'Sahabat Kompetenmu',
@@ -39,7 +39,6 @@ return [
     'identity' => [
         ['label' => 'Lisensi Induk', 'value' => 'BNSP-LSP-2121-ID · LSP Media Informatika', 'code' => 'BNSP-LSP-2121-ID', 'rest' => ' · LSP Media Informatika'],
         ['label' => 'Kemitraan', 'value' => 'LSP TIBD'],
-        ['label' => 'Kode TUK', 'value' => 'TUK-2121-067', 'mono' => true],
         ['label' => 'Tahun Berdiri', 'value' => '2024 · Kota Bekasi'],
         ['label' => 'Pimpinan', 'value' => 'Yulianawati, SE., M.Pd., C.DMP., Gr.'],
     ],
@@ -187,6 +186,35 @@ return [
         'trim',
         explode(',', (string) env('ADMIN_IP_ALLOWLIST', ''))
     ))),
+
+    // ID contoh yang ditampilkan sebagai tombol "Uji" di halaman verifikasi.
+    // SENGAJA kosong secara default: mempublikasikan ID nyata memberi penyerang
+    // titik awal yang valid dan membocorkan sertifikat terbaru. Isi hanya dengan
+    // sertifikat demo bila memang ingin memamerkan alurnya.
+    'verify_samples' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('VERIFY_SAMPLES', ''))
+    ))),
+
+    // Masa tenggang hold kursi pendaftaran (menit). Pendaftaran `pending`
+    // memegang kursi selama ini; setelah lewat, `registrations:expire-holds`
+    // mengembalikannya ke kuota batch. Mencegah kuota terbakar oleh pendaftar
+    // anonim beremail palsu.
+    'registration_hold_minutes' => (int) env('REGISTRATION_HOLD_MINUTES', 60),
+
+    // Batas token API aktif per akun. Setiap login menerbitkan token Sanctum
+    // baru dan token lama TIDAK pernah kedaluwarsa sendiri (expiration hanya
+    // berlaku bila diset), sehingga akun yang login berulang menumpuk token
+    // valid tanpa batas. Yang tertua dicabut otomatis saat melewati batas.
+    'max_api_tokens_per_user' => (int) env('MAX_API_TOKENS_PER_USER', 5),
+
+    // Batas pendaftaran aktif (memegang kursi) dari SATU alamat IP pada
+    // program+batch yang sama. Hold melindungi dari overbooking, tetapi juga
+    // bisa dipakai membakar seluruh kuota: 11 request dari 11 IP mengunci
+    // batch 11 kursi selama satu jam. Dengan batas 1 per IP per batch,
+    // serangan itu butuh satu IP per kursi — jauh lebih mahal, dan rotasi IP
+    // tetap dibatasi limiter per IP 10/jam.
+    'max_holds_per_ip_batch' => (int) env('MAX_HOLDS_PER_IP_BATCH', 1),
 
     'default_inquiry_template' => "Halo Tim Admisi PT Dharma Masagi Indonesia,\n\nNama / Instansi: \nKeperluan: Pelatihan Vokasi / Sertifikasi BNSP / Aplikasi CBT\nSkema yang Diminati: \nPerkiraan Jumlah Peserta: ",
 ];

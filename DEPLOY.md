@@ -10,13 +10,29 @@ Target: Ubuntu 22.04/24.04, 1 vCPU, 1-2 GB RAM, 10 GB disk.
 
 | Komponen | Versi | Catatan |
 |---|---|---|
-| PHP | 8.2+ (disarankan 8.3) | ekstensi: `ctype fileinfo json mbstring openssl pdo pdo_mysql tokenizer xml curl bcmath` |
+| PHP | 8.3+ (PHP 8.2 sudah EOL 31 Des 2026) | ekstensi: `ctype fileinfo json mbstring openssl pdo pdo_mysql tokenizer xml curl bcmath` |
 | Composer | 2.x | `--no-dev` saat produksi |
 | MySQL / MariaDB | 8.0+ / 10.6+ | SQLite didukung untuk uji lokal |
 | Node.js | 20+ | hanya untuk `npm ci && npm run build` (tidak dipakai di runtime) |
 | Nginx | 1.18+ | konfigurasi: [`deploy/nginx.conf`](../deploy/nginx.conf) |
 
-Perkiraan pemakaian memori: `nginx` ~40 MB, `php-fpm` (2 worker, `pm.max_children=4`) ~180 MB, `mysqld` (tuned) ~180 MB. Total stabil di bawah 500 MB; sisa RAM dipakai page cache.
+Pemakaian memori **terukur** (bukan perkiraan; diukur dengan `docker stats` pada
+MySQL 8.0.46 / MariaDB 10.6.28, steady state setelah boot):
+
+| Komponen | RAM |
+|---|---|
+| `nginx` | ~40 MB |
+| `php-fpm` (`pm.max_children=4`) | ~180 MB |
+| `mysqld` — MySQL 8 default install | **~458 MB** |
+| `mysqld` — MySQL 8 + tuning di bawah | **~128 MB** |
+| `mysqld` — MariaDB 10.6 default | **~74 MB** |
+| SQLite | 0 MB (tanpa proses) |
+
+Total dengan MySQL 8 tuned: **~350 MB** — aman di 1 GB, lapang di 2 GB.
+Tanpa tuning, MySQL 8 sendirian memakan ~458 MB (hampir separuh RAM 1 GB).
+
+Jejak disk `datadir`: MySQL 8 ~168 MB, MariaDB ~151 MB, SQLite 272 KB.
+Hampir seluruhnya overhead tetap — database aplikasi ini hanya ~2,5 MB.
 
 ---
 
@@ -49,22 +65,35 @@ sudo mysql -e "CREATE USER 'dharmasagi'@'localhost' IDENTIFIED BY 'GANTI_PASSWOR
 sudo mysql -e "GRANT ALL PRIVILEGES ON dharmasagi_tuk.* TO 'dharmasagi'@'localhost'; FLUSH PRIVILEGES;"
 ```
 
-### Tuning MariaDB/MySQL untuk 1 GB RAM
+### Tuning MySQL/MariaDB untuk 1-2 GB RAM
 
 Edit `/etc/mysql/mysql.conf.d/mysqld.cnf`:
 
 ```ini
 [mysqld]
+# Biaya terbesar di MySQL 8 BUKAN buffer pool, melainkan performance_schema.
+# Terukur: mematikannya memangkas RSS dari ~458 MB menjadi ~128 MB.
+performance_schema      = OFF
+
 innodb_buffer_pool_size = 128M
 innodb_log_file_size    = 32M
 max_connections         = 30
-performance_schema      = OFF
 table_open_cache        = 200
 ```
 
 ```bash
 sudo systemctl restart mysql
+sudo systemctl status mysql --no-pager
 ```
+
+**Catatan hasil ukur:** menurunkan buffer pool dari 128M ke 64M hanya
+menghemat ~5 MB RSS (buffer pool dialokasikan bertahap, dan data aplikasi ini
+hanya ~2,5 MB sehingga tidak pernah terisi penuh). Selisih besar ada di
+`performance_schema`. Jadi: matikan `performance_schema`, dan 128M buffer pool
+sudah lebih dari cukup.
+
+Bila memakai **MariaDB**, RSS bawaan hanya ~74 MB sehingga tuning ini opsional —
+tetap disarankan mematikan `performance_schema` untuk menghemat ~50 MB lagi.
 
 ## 4. Konfigurasi aplikasi
 
@@ -180,7 +209,7 @@ Satukan dengan systemd (opsional) atau cron `schedule:run`:
 ```bash
 curl -s -o /dev/null -w "root=%{http_code}\n"  https://dharmasagi.example.com/
 curl -s -o /dev/null -w "api=%{http_code}\n"   -H 'Accept: application/json' https://dharmasagi.example.com/api/programs
-curl -s -o /dev/null -w "cert=%{http_code}\n"  https://dharmasagi.example.com/api/certificates/DMI-BNSP-2026-BI-0042
+curl -s -o /dev/null -w "cert=%{http_code}\n"  https://dharmasagi.example.com/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA
 ```
 
 Cek header keamanan:

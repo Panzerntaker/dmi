@@ -68,6 +68,22 @@ class SeatQuotaService
     }
 
     /**
+     * Masa tenggang hold kursi (menit) sebelum dikembalikan otomatis.
+     *
+     * Pendaftar anonim memegang kursi selama ini. Tanpa batas, email palsu
+     * cukup sekali POST untuk menghabiskan kuota batch secara permanen.
+     */
+    public function holdMinutes(): int
+    {
+        return max(5, (int) config('dmi.registration_hold_minutes', 60));
+    }
+
+    public function holdExpiryFromNow(): \Illuminate\Support\Carbon
+    {
+        return now()->addMinutes($this->holdMinutes());
+    }
+
+    /**
      * Kembalikan kursi saat pendaftaran dibatalkan.
      */
     public function releaseSeats(string $programId, string $batchLabel): void

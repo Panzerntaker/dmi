@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Perlindungan privasi (UU PDP) dan anti-enumerasi pada lookup verifikasi sertifikat publik:
@@ -17,9 +18,23 @@ use Illuminate\Support\Facades\Http;
  */
 class VerificationSecurityService
 {
+    /** Kunci cache penghitung miss global lintas IP. */
+    private const GLOBAL_MISS_KEY = 'dmi:verify:global_misses';
+
     public function missThreshold(): int
     {
         return max(1, (int) config('services.turnstile.miss_threshold', 5));
+    }
+
+    /**
+     * Ambang total miss lintas IP sebelum tantangan diberlakukan untuk semua.
+     * Lalu lintas normal situs ini hanya beberapa pencarian per jam, jadi angka
+     * ini jauh di atas pemakaian wajar namun cukup rendah untuk memotong
+     * enumerasi terdistribusi.
+     */
+    public function globalMissThreshold(): int
+    {
+        return max(10, (int) config('services.turnstile.global_miss_threshold', 150));
     }
 
     public function missTtlMinutes(): int
@@ -88,11 +103,27 @@ class VerificationSecurityService
         return $maskedTail === [] ? $first : $first.' '.implode(' ', $maskedTail);
     }
 
+    /**
+     * Cap integritas SHA-256 atas data kredensial.
+     *
+     * NAMA PEMEGANG SENGAJA TIDAK DISERTAKAN. Dulu payload-nya menyertakan
+     * `holder`; akibatnya, karena semua field lain tampil publik, siapa pun bisa
+     * menebak nama belakang lalu menghitung SHA-256 sendiri untuk memastikan
+     * tebakan benar — masking "Hans P****" jadi tidak ada gunanya. Penyerang
+     * cukup mengiterasi kamus nama.
+     *
+     * Alternatif yang sempat dipakai (HMAC dengan app.key) juga ditolak: rotasi
+     * APP_KEY akan mengubah cap SELURUH sertifikat, sehingga lembar yang sudah
+     * dicetak tidak lagi cocok dengan basis data.
+     *
+     * Yang tetap terbinding: ID, skema, grup unit, tanggal terbit, dan nomor
+     * registrasi BNSP — cukup untuk mendeteksi perubahan data kredensial.
+     * Nama diverifikasi secara visual (masked/penuh) di halaman yang sama.
+     */
     public function certificateDigestHex(Certificate $certificate): string
     {
         $payload = implode('|', [
             strtoupper((string) $certificate->cert_id),
-            (string) $certificate->holder,
             (string) $certificate->scheme,
             (string) $certificate->unit_group,
             $certificate->issued?->format('Y-m-d') ?? '',
@@ -112,17 +143,100 @@ class VerificationSecurityService
         return (int) Cache::get($this->missKey($ip), 0);
     }
 
-    public function requiresChallenge(string $ip): bool
+    /**
+     * Jumlah tebakan salah dari SELURUH IP dalam jendela waktu yang sama.
+     *
+     * Pembatas per IP saja tidak menahan enumerasi terdistribusi: penyerang
+     * dengan 1.000 IP masing-masing hanya perlu 5 tebakan sebelum tantangan
+     * muncul, sehingga total 5.000 ID bisa diuji tanpa satu pun PoW. Ambang
+     * global ini menutup celah tersebut — begitu total miss melonjak, SEMUA
+     * pengunjung diminta menyelesaikan tantangan, sehingga biaya enumerasi
+     * menjadi linear terhadap jumlah PoW yang harus diselesaikan.
+     */
+    public function globalMissCount(): int
     {
-        return $this->missCount($ip) >= $this->missThreshold();
+        return (int) Cache::get(self::GLOBAL_MISS_KEY, 0);
     }
 
-    public function recordMiss(string $ip): int
+    public function requiresChallenge(string $ip): bool
+    {
+        return $this->missCount($ip) >= $this->missThreshold()
+            || $this->globalMissCount() >= $this->globalMissThreshold();
+    }
+
+    /**
+     * Apakah tantangan wajib untuk ID tertentu.
+     *
+     * ID format lama (tanpa blok acak) berurutan sehingga bisa dienumerasi:
+     * penyerang cukup mengiterasi 0001..9999. Karena itu SETIAP pencarian
+     * dengan ID format lama langsung diwajibkan tantangan, tanpa menunggu
+     * lima miss dulu — biaya PoW melekat pada tiap tebakan, bukan pada tiap
+     * lima tebakan.
+     */
+    public function requiresChallengeForId(string $ip, ?string $certId): bool
+    {
+        if ($this->requiresChallenge($ip)) {
+            return true;
+        }
+
+        if ($certId === null || $certId === '') {
+            return false;
+        }
+
+        if (IdentifierService::isLegacyCertificateId($certId)) {
+            return (bool) config('services.turnstile.challenge_legacy_ids', true);
+        }
+
+        return false;
+    }
+
+    /**
+     * Catat SATU lookup (berhasil maupun tidak).
+     *
+     * Sebelumnya hanya lookup yang gagal (404) yang dihitung. Akibatnya
+     * penyerang yang menebak ID valid — atau yang memakai ID miliknya sendiri
+     * untuk menguji — tidak pernah menaikkan penghitung, sehingga PoW bisa
+     * dihindari sepenuhnya. Sekarang setiap pencarian berbiaya.
+     */
+    public function recordLookup(string $ip): int
     {
         $key = $this->missKey($ip);
-        Cache::add($key, 0, now()->addMinutes($this->missTtlMinutes()));
+        $ttl = now()->addMinutes($this->missTtlMinutes());
+        Cache::add($key, 0, $ttl);
+        $count = (int) Cache::increment($key);
 
-        return (int) Cache::increment($key);
+        // Penghitung kumulatif untuk kesulitan PoW adaptif. SENGAJA tidak
+        // di-reset oleh clearMisses(): kalau ikut di-reset, menyelesaikan satu
+        // tantangan akan mengembalikan kesulitan ke basis sehingga kenaikan
+        // bertahap tidak pernah tercapai.
+        $cumulativeKey = $this->cumulativeKey($ip);
+        Cache::add($cumulativeKey, 0, now()->addHours(6));
+        Cache::increment($cumulativeKey);
+
+        // Penghitung global sengaja TIDAK di-reset oleh clearMisses(): satu
+        // pengunjung yang berhasil menyelesaikan tantangan tidak boleh
+        // menghapus sinyal serangan yang sedang berlangsung.
+        Cache::add(self::GLOBAL_MISS_KEY, 0, $ttl);
+        $global = (int) Cache::increment(self::GLOBAL_MISS_KEY);
+
+        if ($global === $this->globalMissThreshold()) {
+            Log::warning('verify.enumeration_suspected', [
+                'global_misses' => $global,
+                'window_minutes' => $this->missTtlMinutes(),
+                'threshold' => $this->globalMissThreshold(),
+            ]);
+        }
+
+        return $count;
+    }
+
+    /**
+     * Alias lama. Dipertahankan supaya pemanggil yang belum diperbarui tetap
+     * menaikkan penghitung yang sama (bukan penghitung terpisah).
+     */
+    public function recordMiss(string $ip): int
+    {
+        return $this->recordLookup($ip);
     }
 
     public function clearMisses(string $ip): void
@@ -159,25 +273,70 @@ class VerificationSecurityService
     }
 
     /**
-     * Buat tantangan fallback bertanda tangan HMAC saat TURNSTILE_* belum diisi.
+     * Jumlah bit kesulitan proof-of-work fallback (hashcash).
      *
-     * @return array{question: string, token: string}
+     * 18 bit = rata-rata 262.144 hash SHA-256 per tantangan. Cukup berat untuk
+     * enumerasi massal, tetap di bawah satu detik pada perangkat modern.
+     */
+    /**
+     * Kesulitan PoW ADAPTIF.
+     *
+     * Basis 18 bit cukup untuk pengguna normal. Ketika satu IP sudah melakukan
+     * banyak pencarian dalam jendela waktu ini, biaya per tantangan dinaikkan
+     * bertahap sampai 24 bit — cukup berat untuk memindai registry, tetap
+     * selesai di bawah beberapa detik pada perangkat modern.
+     */
+    public function powBits(?string $ip = null): int
+    {
+        $base = max(8, min(28, (int) config('services.turnstile.pow_bits', 18)));
+
+        if ($ip === null || $ip === '') {
+            return $base;
+        }
+
+        $lookups = $this->cumulativeLookups($ip);
+        $surge = max(0, (int) config('services.turnstile.pow_surge_threshold', 20));
+
+        if ($lookups < $surge) {
+            return $base;
+        }
+
+        // +1 bit per 10 pencarian di atas ambang, dibatasi 24 bit.
+        $extra = intdiv($lookups - $surge, 10) + 1;
+
+        return max(8, min(24, $base + $extra));
+    }
+
+    /**
+     * Buat tantangan fallback proof-of-work bertanda tangan HMAC saat TURNSTILE_* belum diisi.
+     *
+     * Sebelumnya tantangan ini berupa soal aritmetika ("Berapa hasil 5 + 7?")
+     * sehingga jawabannya terbaca langsung dari pertanyaan: bot cukup mem-parse
+     * angka pada HTML lalu mengirimkannya, tanpa biaya komputasi apa pun.
+     * Sekarang klien harus mencari nonce yang membuat SHA-256(challenge.nonce)
+     * berawalan nol sebanyak `difficulty` bit.
+     *
+     * @return array{mode: string, challenge: string, difficulty: int, token: string, prompt: string}
      */
     public function makeFallbackChallenge(string $ip): array
     {
-        $a = random_int(2, 9);
-        $b = random_int(1, 9);
+        $challenge = bin2hex(random_bytes(16));
+        $bits = $this->powBits($ip);
         $payload = $this->base64UrlEncode((string) json_encode([
-            'a' => $a,
-            'b' => $b,
+            'c' => $challenge,
+            'd' => $bits,
             'exp' => time() + 600,
             'ip' => sha1($ip),
+            'j' => bin2hex(random_bytes(8)),
         ]));
         $sig = hash_hmac('sha256', $payload, (string) config('app.key'));
 
         return [
-            'question' => "Berapa hasil {$a} + {$b}?",
+            'mode' => 'pow',
+            'challenge' => $challenge,
+            'difficulty' => $bits,
             'token' => $payload.'.'.$sig,
+            'prompt' => 'Bukti kerja anti-bot: perangkat Anda menghitung nonce SHA-256 ('.$bits.' bit).',
         ];
     }
 
@@ -204,7 +363,7 @@ class VerificationSecurityService
 
     private function verifyFallbackChallenge(string $token, string $answer, string $ip): bool
     {
-        if (! str_contains($token, '.') || ! preg_match('/^\d+$/', $answer)) {
+        if (! str_contains($token, '.')) {
             return false;
         }
 
@@ -227,9 +386,63 @@ class VerificationSecurityService
             return false;
         }
 
-        $expectedSum = ((int) ($decoded['a'] ?? -1)) + ((int) ($decoded['b'] ?? -1));
+        $challenge = (string) ($decoded['c'] ?? '');
+        $bits = (int) ($decoded['d'] ?? 0);
 
-        return (int) $answer === $expectedSum;
+        if (preg_match('/^[0-9a-f]{32}$/', $challenge) !== 1 || $bits < 1 || $bits > 28) {
+            return false;
+        }
+
+        $nonce = trim($answer);
+        if (preg_match('/^[0-9a-f]{1,16}$/', $nonce) !== 1) {
+            return false;
+        }
+
+        // Token sekali pakai: solusi PoW yang sama tidak boleh membuka blokir
+        // berulang kali (kalau boleh, satu komputasi bisa dipakai selamanya).
+        $usedKey = 'dmi:verify:pow:used:'.hash('sha256', $token);
+        if (Cache::has($usedKey)) {
+            return false;
+        }
+
+        if (! $this->powSatisfies($challenge, $nonce, $bits)) {
+            return false;
+        }
+
+        Cache::put($usedKey, 1, now()->addMinutes($this->missTtlMinutes()));
+
+        return true;
+    }
+
+    /**
+     * True bila SHA-256(challenge.nonce) berawalan `bits` bit nol.
+     */
+    private function powSatisfies(string $challenge, string $nonce, int $bits): bool
+    {
+        $hash = hash('sha256', $challenge.$nonce);
+        $hexLen = (int) ceil($bits / 4);
+        $head = substr($hash, 0, $hexLen);
+
+        $binary = '';
+        foreach (str_split($head) as $char) {
+            $binary .= str_pad(decbin((int) hexdec($char)), 4, '0', STR_PAD_LEFT);
+        }
+
+        return substr($binary, 0, $bits) === str_repeat('0', $bits);
+    }
+
+    private function cumulativeKey(string $ip): string
+    {
+        return 'dmi:verify:cumulative:'.sha1($ip !== '' ? $ip : '127.0.0.1');
+    }
+
+    /**
+     * Total lookup dari IP ini dalam 6 jam terakhir — dipakai untuk menaikkan
+     * kesulitan PoW secara bertahap.
+     */
+    public function cumulativeLookups(string $ip): int
+    {
+        return (int) Cache::get($this->cumulativeKey($ip), 0);
     }
 
     private function missKey(string $ip): string

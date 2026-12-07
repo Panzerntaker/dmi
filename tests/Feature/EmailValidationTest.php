@@ -1,0 +1,106 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Rules\EmailDomainResolves;
+use App\Rules\NotReservedEmail;
+use App\Support\ReservedEmails;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Validator;
+use Tests\TestCase;
+
+/**
+ * Validasi email: menolak domain fiktif & alamat yang dicadangkan lembaga.
+ *
+ * `email:rfc` saja menerima `example.invalid` karena RFC 5322 hanya memeriksa
+ * sintaks. `email:rfc,dns` bawaan menolaknya, tetapi ia juga menolak domain
+ * sah begitu resolver bermasalah dan menolak domain lembaga yang belum
+ * dipublikasikan ke DNS — karena itu dipakai aturan sendiri yang fail-open.
+ */
+class EmailValidationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function fails(string $email): bool
+    {
+        return Validator::make(
+            ['email' => $email],
+            ['email' => ['required', 'email:rfc', new EmailDomainResolves, new NotReservedEmail]]
+        )->fails();
+    }
+
+    public function test_reserved_tlds_are_rejected(): void
+    {
+        $this->assertTrue($this->fails('x@example.invalid'));
+        $this->assertTrue($this->fails('x@test.local'));
+        $this->assertTrue($this->fails('x@foo.test'));
+    }
+
+    public function test_public_domains_still_accepted(): void
+    {
+        // Domain publik biasa harus lolos, termasuk yang belum tentu punya MX
+        // (fail-open saat resolver tidak bisa menjawab).
+        $this->assertFalse($this->fails('seseorang@example.com'));
+        $this->assertFalse($this->fails('orang@gmail.com'));
+    }
+
+    public function test_org_domains_are_reserved_even_though_dns_allowlisted(): void
+    {
+        // Domain lembaga ada di allowlist DNS (agar alamat staf tidak ditolak
+        // karena belum dipublikasikan), TETAPI tetap dicadangkan dari
+        // pendaftaran mandiri.
+        $this->assertTrue($this->fails('staf@dharmasagi.local'));
+        $this->assertTrue($this->fails('apa-saja@dmi.co.id'));
+    }
+
+    public function test_reserved_local_parts_are_rejected_on_public_domains(): void
+    {
+        foreach (['admin', 'info', 'support', 'tuk', 'noreply', 'postmaster'] as $local) {
+            $this->assertTrue(
+                $this->fails($local.'@gmail.com'),
+                "Local-part '{$local}' seharusnya dicadangkan."
+            );
+        }
+
+        $this->assertFalse($this->fails('nadia@example.com'));
+    }
+
+    public function test_reserved_emails_helper(): void
+    {
+        $this->assertTrue(ReservedEmails::isReserved('admin@gmail.com'));
+        $this->assertTrue(ReservedEmails::isReserved('apa-saja@dmi.co.id'));
+        $this->assertFalse(ReservedEmails::isReserved('nadia@example.com'));
+        $this->assertFalse(ReservedEmails::isReserved('bukan-email'));
+    }
+
+    public function test_register_rejects_invalid_tld_end_to_end(): void
+    {
+        $this->postJson('/api/auth/register', [
+            'name' => 'Uji Domain',
+            'email' => 'orang@example.invalid',
+            'password' => 'Rahasia123!',
+            'password_confirmation' => 'Rahasia123!',
+        ])->assertStatus(422)->assertJsonValidationErrors('email');
+
+        $this->assertSame(0, User::query()->count());
+    }
+
+    public function test_register_rejects_reserved_address_end_to_end(): void
+    {
+        $this->postJson('/api/auth/register', [
+            'name' => 'Penyusup',
+            'email' => 'admin@gmail.com',
+            'password' => 'Rahasia123!',
+            'password_confirmation' => 'Rahasia123!',
+        ])->assertStatus(422)->assertJsonValidationErrors('email');
+
+        $this->assertSame(0, User::query()->count());
+    }
+
+    public function test_admin_account_is_still_seeded_not_self_registered(): void
+    {
+        // Alamat dicadangkan, jadi pembuatan akun admin harus lewat seeder/allowlist.
+        $this->assertTrue(ReservedEmails::isReserved('hans@dharmasagi.local'));
+    }
+}

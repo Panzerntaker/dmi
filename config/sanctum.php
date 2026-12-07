@@ -50,7 +50,8 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Token Bearer kedaluwarsa 7 hari (10080 menit). Sesi web tetap 120 menit.
+    'expiration' => 60 * 24 * 7,
 
     /*
     |--------------------------------------------------------------------------

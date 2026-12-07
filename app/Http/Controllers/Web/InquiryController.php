@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\Inquiry;
+use App\Rules\NotDisposableEmail;
 use App\Services\IdentifierService;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
@@ -24,7 +25,7 @@ class InquiryController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
-            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+            'email' => ['required', 'string', 'email:rfc', 'max:160', new NotDisposableEmail],
             'topic' => ['nullable', 'string', 'max:100'],
             'message' => ['required', 'string', 'min:10', 'max:5000'],
         ]);
@@ -51,7 +52,7 @@ class InquiryController extends Controller
 
         return redirect()
             ->to($target)
-            ->with('status', 'Pesan Anda telah dicatat pada kotak masuk admisi TUK-2121-067. Tim kami membalas pada hari kerja 08.00-17.00 WIB.')
+            ->with('status', 'Pesan Anda telah dicatat pada kotak masuk admisi PT Dharma Masagi Indonesia. Tim kami membalas pada hari kerja 08.00-17.00 WIB.')
             ->with('wa_ping_url', $waUrl)
             ->with('wa_ping_label', 'Lanjut Kirim Ping ke WhatsApp Admisi')
             ->with('wa_ping_auto', true);

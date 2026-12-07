@@ -1,0 +1,19 @@
+# /etc/systemd/system/dmi-scheduler.service
+#
+# JANGAN tambahkan KillMode=process atau ubah Type. `schedule:run` dijalankan
+# sebagai oneshot; dengan KillMode=control-group (default), seluruh cgroup
+# dimatikan saat unit selesai — itulah sebabnya jadwal di routes/console.php
+# TIDAK boleh memakai ->runInBackground().
+[Unit]
+Description=Laravel scheduler (Dharma Masagi TUK)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/dharmasagi
+ExecStart=/usr/bin/php8.3 artisan schedule:run --no-interaction
+TimeoutStartSec=5min
+Nice=10
+MemoryMax=192M

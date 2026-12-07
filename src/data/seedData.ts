@@ -448,7 +448,7 @@ export const SEED_PROGRAMS: Program[] = [
 
 export const SEED_CERTIFICATES: Certificate[] = [
   {
-    certId: 'DMI-BNSP-2026-BI-0042',
+    certId: 'DMI-BNSP-2026-BI-0042-7QX9K2MA',
     holder: 'Hans Pratama',
     scheme: 'Business Intelligence Analyst',
     unitGroup: 'J.620100',
@@ -463,7 +463,7 @@ export const SEED_CERTIFICATES: Certificate[] = [
     issuedByUid: 'seed-tuk-2121-067',
   },
   {
-    certId: 'DMI-BNSP-2026-DS-0108',
+    certId: 'DMI-BNSP-2026-DS-0108-3NPM8TVW',
     holder: 'Rani Kusumawardhani',
     scheme: 'Data Science Specialist',
     unitGroup: 'J.620200',

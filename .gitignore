@@ -6,6 +6,8 @@
 .env
 .env.backup
 .env.production
+.env.*
+!.env.example
 /auth.json
 
 # Build frontend (dibangun saat deploy: `npm run build` -> public/dist)
@@ -46,3 +48,7 @@ Homestead.yaml
 /dsh-runs/
 /public/images/partners/uploaded/*
 !/public/images/partners/uploaded/.gitkeep
+
+# Tangkapan layar audit (biner besar, cukup di mesin lokal)
+/audit/screens/
+

@@ -1,0 +1,12 @@
+# /etc/systemd/system/dmi-scheduler.timer
+[Unit]
+Description=Jalankan Laravel scheduler tiap menit
+
+[Timer]
+OnCalendar=*:0/1
+AccuracySec=10s
+Persistent=true
+Unit=dmi-scheduler.service
+
+[Install]
+WantedBy=timers.target

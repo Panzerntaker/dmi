@@ -239,6 +239,7 @@ class ApiRegressionTest extends TestCase
             'email' => 'batal@example.com',
             'phone' => '081234567890',
             'affiliation' => 'Umum',
+            'consent' => '1',
         ])->assertCreated()->json('regCode');
 
         $this->assertSame($initial - 1, (int) $batch->fresh()->seats);
@@ -254,15 +255,23 @@ class ApiRegressionTest extends TestCase
 
     public function test_public_certificate_lookup_is_rate_limited(): void
     {
-        for ($i = 0; $i < 20; $i++) {
-            $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042')->assertOk();
+        // SETIAP lookup kini menaikkan penghitung, termasuk yang berhasil
+        // (sebelumnya hanya 404). Jadi tantangan muncul jauh lebih awal:
+        // setelah 5 lookup, bukan setelah 20.
+        config(['services.turnstile.miss_threshold' => 5]);
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk();
         }
 
-        $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042')->assertStatus(429);
+        $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertStatus(429);
 
-        // Halaman HTML berbagi bucket yang sama: bukan jalur alternatif untuk
-        // memanen registry saat endpoint JSON sedang dibatasi.
-        $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042')->assertStatus(429);
+        // Halaman HTML TIDAK menjadi jalur alternatif: ia berbagi penghitung
+        // yang sama, jadi lookup berikutnya langsung tertahan tantangan
+        // (bukan menampilkan data sertifikat).
+        $html = $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk()->getContent();
+        $this->assertStringContainsString('verify-challenge-blocked', $html);
+        $this->assertStringNotContainsString('Hans P****', $html);
     }
 
     public function test_login_with_array_email_returns_422_not_500(): void

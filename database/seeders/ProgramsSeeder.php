@@ -88,7 +88,7 @@ class ProgramsSeeder extends Seeder
      */
     public static function fallbackUid(): string
     {
-        return 'seed-tuk-2121-067';
+        return 'seed-dmi';
     }
 
     /**

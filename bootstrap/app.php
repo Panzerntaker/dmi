@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\LogWebTraffic;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -19,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
+        $middleware->append(LogWebTraffic::class);
 
         // Proxy (nginx/cloudflared) dipercaya HANYA untuk X-Forwarded-Proto.
         // Header X-Forwarded-For TIDAK dipercaya: nginx sudah menerjemahkan
@@ -29,6 +31,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin' => App\Http\Middleware\EnsureAdmin::class,
             'admin.web' => App\Http\Middleware\EnsureAdminWeb::class,
+            'audit.admin' => App\Http\Middleware\AuditAdminAction::class,
+            'auth.sanctum.optional' => App\Http\Middleware\OptionalSanctumAuth::class,
+            // `verified.if_enforced` — bukan `verified` bawaan. Verifikasi hanya
+            // ditegakkan bila mailer benar-benar mengirim email; lihat
+            // EnsureEmailVerifiedWhenEnforced.
+            'verified.if_enforced' => App\Http\Middleware\EnsureEmailVerifiedWhenEnforced::class,
         ]);
 
         // API murni stateless: autentikasi HANYA lewat Bearer token Sanctum.

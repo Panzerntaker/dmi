@@ -12,6 +12,12 @@ class RegistrationResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        // Catatan admin adalah memo internal (mis. status penagihan, hasil
+        // verifikasi berkas). Hanya administrator yang boleh melihatnya;
+        // peserta cukup melihat status pendaftarannya sendiri.
+        $viewer = $request->user();
+        $isAdmin = $viewer instanceof \App\Models\User && $viewer->isAdmin();
+
         return [
             'regCode' => $this->reg_code,
             'userId' => (string) $this->user_uid,
@@ -28,7 +34,7 @@ class RegistrationResource extends JsonResource
             'affiliation' => $this->affiliation,
             'totalPrice' => (int) $this->total_price,
             'status' => $this->status,
-            'adminNote' => $this->admin_note,
+            'adminNote' => $this->when($isAdmin, $this->admin_note),
             'createdAt' => optional($this->created_at)->toJSON(),
             'updatedAt' => optional($this->updated_at)->toJSON(),
         ];

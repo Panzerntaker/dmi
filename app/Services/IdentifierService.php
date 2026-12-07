@@ -46,15 +46,64 @@ class IdentifierService
     }
 
     /**
-     * @param  list<array<string, mixed>>  $units
+     * Alfabet Crockford Base32: tanpa I, L, O, U agar tidak tertukar dengan
+     * 1, 0 saat dibaca ulang dari lembar cetak.
      */
-    public function makeCertificateId(string $regCode, ?int $year = null, int $sequence = 1): string
+    private const CERT_SUFFIX_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+    private const CERT_SUFFIX_LENGTH = 8;
+
+    /**
+     * Blok acak 8 karakter (32^8 = 1,1 triliun kemungkinan) supaya ID sertifikat
+     * tidak bisa ditebak/di-enumerasi. Nomor urut 4 digit tetap dipertahankan
+     * untuk keterbacaan admin, tetapi TIDAK lagi menjadi satu-satunya penghalang.
+     */
+    public function makeCertificateSuffix(int $length = self::CERT_SUFFIX_LENGTH): string
     {
+        $max = strlen(self::CERT_SUFFIX_ALPHABET) - 1;
+        $out = '';
+        for ($i = 0; $i < max(1, $length); $i++) {
+            $out .= self::CERT_SUFFIX_ALPHABET[random_int(0, $max)];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Pola ID yang diterima: format baru ber-sufiks acak, atau format lama
+     * (tanpa sufiks) untuk sertifikat yang sudah telanjur dicetak.
+     */
+    public static function certificateIdPattern(): string
+    {
+        return '/^DMI-BNSP-\d{4}-[A-Z]{2}-\d{4}(?:-[0-9A-HJKMNP-TV-Z]{8})?$/';
+    }
+
+    /**
+     * True bila ID memakai format lama tanpa blok acak — yaitu format yang
+     * berurutan sehingga bisa dienumerasi.
+     */
+    public static function isLegacyCertificateId(string $certId): bool
+    {
+        return preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2}-\d{4}$/', strtoupper(trim($certId))) === 1;
+    }
+
+    public function makeCertificateId(
+        string $regCode,
+        ?int $year = null,
+        int $sequence = 1,
+        ?string $suffix = null,
+    ): string {
         $code = strtoupper(preg_replace('/[^A-Z]/i', '', $regCode) ?? '');
         $code = str_pad(substr($code, 0, 2), 2, 'X');
         $seq = str_pad((string) max(1, $sequence), 4, '0', STR_PAD_LEFT);
 
-        return sprintf('DMI-BNSP-%d-%s-%s', $year ?? (int) now()->year, $code, $seq);
+        return sprintf(
+            'DMI-BNSP-%d-%s-%s-%s',
+            $year ?? (int) now()->year,
+            $code,
+            $seq,
+            $suffix ?? $this->makeCertificateSuffix(),
+        );
     }
 
     /**

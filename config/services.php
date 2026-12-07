@@ -41,6 +41,25 @@ return [
         'miss_threshold' => (int) env('VERIFY_TURNSTILE_THRESHOLD', 5),
         'miss_ttl_minutes' => (int) env('VERIFY_TURNSTILE_TTL', 15),
         'mask_holder' => filter_var(env('VERIFY_MASK_HOLDER', true), FILTER_VALIDATE_BOOLEAN),
+        // Kesulitan proof-of-work fallback saat TURNSTILE_* kosong (bit nol di awal hash).
+        'pow_bits' => (int) env('VERIFY_POW_BITS', 18),
+        // Setelah sekian lookup dari satu IP, kesulitan PoW dinaikkan bertahap
+        // (+1 bit per 10 lookup, maksimum 24 bit) agar pemindaian registry
+        // menjadi mahal tanpa menghukum pengguna normal.
+        'pow_surge_threshold' => (int) env('VERIFY_POW_SURGE_THRESHOLD', 20),
+        // Ambang total tebakan salah dari SEMUA IP sebelum tantangan diberlakukan
+        // menyeluruh — menutup enumerasi terdistribusi (banyak IP, sedikit tebakan
+        // masing-masing) yang lolos dari batas per IP.
+        'global_miss_threshold' => (int) env('VERIFY_GLOBAL_MISS_THRESHOLD', 150),
+        // Wajibkan tantangan pada SETIAP pencarian ID format lama (berurutan),
+        // bukan hanya setelah 5 miss. Menutup enumerasi 0001..9999 sepenuhnya.
+        //
+        // Default false karena sertifikat demo/seed di repo ini memakai format
+        // lama; menyalakannya membuat setiap verifikasi contoh butuh dua klik
+        // (halaman challenge lalu submit). Untuk instalasi produksi yang sudah
+        // punya banyak sertifikat tercetak, nyalakan ini — atau lebih baik,
+        // terbitkan ulang dengan format ber-blok acak.
+        'challenge_legacy_ids' => filter_var(env('VERIFY_CHALLENGE_LEGACY_IDS', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
 ];

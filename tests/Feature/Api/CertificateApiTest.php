@@ -19,9 +19,9 @@ class CertificateApiTest extends TestCase
 
     public function test_public_verification_returns_camel_case_certificate(): void
     {
-        $this->getJson('/api/certificates/dmi-bnsp-2026-bi-0042')
+        $this->getJson('/api/certificates/dmi-bnsp-2026-bi-0042-7QX9K2MA')
             ->assertOk()
-            ->assertJsonPath('certId', 'DMI-BNSP-2026-BI-0042')
+            ->assertJsonPath('certId', 'DMI-BNSP-2026-BI-0042-7QX9K2MA')
             ->assertJsonPath('holder', 'Hans P****')
             ->assertJsonPath('holderMasked', true)
             ->assertJsonPath('issuedLabel', '12 Oktober 2026')
@@ -48,7 +48,7 @@ class CertificateApiTest extends TestCase
         $admin = User::factory()->admin()->create();
 
         $this->actingAs($admin, 'sanctum')
-            ->getJson('/api/certificates/DMI-BNSP-2026-BI-0042')
+            ->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')
             ->assertOk()
             ->assertJsonStructure(['issuedByUid', 'createdAt', 'updatedAt']);
     }
@@ -123,16 +123,16 @@ class CertificateApiTest extends TestCase
         $admin = User::factory()->admin()->create();
 
         $this->actingAs($admin, 'sanctum')
-            ->patchJson('/api/certificates/DMI-BNSP-2026-BI-0042', ['status' => 'revoked'])
+            ->patchJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA', ['status' => 'revoked'])
             ->assertOk()
             ->assertJsonPath('status', 'revoked');
 
-        $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042')
+        $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')
             ->assertOk()
             ->assertJsonPath('status', 'revoked');
 
         $this->actingAs($admin, 'sanctum')
-            ->patchJson('/api/certificates/DMI-BNSP-2026-BI-0042', ['status' => 'active'])
+            ->patchJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA', ['status' => 'active'])
             ->assertOk()
             ->assertJsonPath('status', 'active');
     }
@@ -142,12 +142,12 @@ class CertificateApiTest extends TestCase
         $member = User::factory()->create();
 
         $this->actingAs($member, 'sanctum')
-            ->patchJson('/api/certificates/DMI-BNSP-2026-BI-0042', ['status' => 'revoked'])
+            ->patchJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA', ['status' => 'revoked'])
             ->assertStatus(403);
 
         $this->assertSame(
             Certificate::STATUS_ACTIVE,
-            Certificate::query()->whereKey('DMI-BNSP-2026-BI-0042')->first()->status
+            Certificate::query()->whereKey('DMI-BNSP-2026-BI-0042-7QX9K2MA')->first()->status
         );
     }
 }

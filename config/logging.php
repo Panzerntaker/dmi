@@ -38,6 +38,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Web Request / IP Traffic Log (Temporary Stress-Test / Diagnostics)
+    |--------------------------------------------------------------------------
+    */
+
+    'web_traffic' => [
+        'enabled' => filter_var(env('LOG_WEB_REQUESTS', false), FILTER_VALIDATE_BOOL),
+        'channel' => env('LOG_WEB_CHANNEL', 'web_traffic'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Log Channels
     |--------------------------------------------------------------------------
     |
@@ -71,6 +82,14 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
+        ],
+
+        'web_traffic' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/web-traffic.log'),
+            'level' => 'info',
+            'days' => (int) env('LOG_WEB_DAYS', 3),
+            'replace_placeholders' => false,
         ],
 
         'slack' => [

@@ -115,4 +115,19 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+
+    /*
+    |--------------------------------------------------------------------------
+    | Apakah pengiriman email benar-benar berjalan
+    |--------------------------------------------------------------------------
+    | Driver `log`/`array` menulis email ke berkas atau menelannya, sehingga
+    | tautan verifikasi & reset tidak pernah sampai ke pengguna. Penegakan
+    | "email harus terverifikasi" hanya masuk akal bila nilai ini true.
+    */
+    'delivery_configured' => ! in_array(
+        strtolower((string) env('MAIL_MAILER', 'log')),
+        ['log', 'array'],
+        true
+    ),
+
 ];

@@ -159,13 +159,51 @@ class WebRegressionTest extends TestCase
     {
         $home = $this->get('/')->assertOk()->getContent();
         $this->assertStringContainsString('id="verifyModal"', $home);
-        $this->assertStringContainsString('data-open-verify="DMI-BNSP-2026-BI-0042"', $home);
+        $this->assertStringContainsString('data-open-verify=""', $home);
         $this->assertStringContainsString('/js/cert-renderer.js', $home);
+        // Beranda tidak boleh memuat ID sertifikat asli sebagai contoh.
+        $this->assertStringNotContainsString('data-open-verify="DMI-BNSP-2026-BI-0042-7QX9K2MA"', $home);
 
-        $verif = $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042')->assertOk()->getContent();
+        $verif = $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk()->getContent();
         $this->assertStringContainsString('id="verifikasi-webp-panel"', $verif);
         $this->assertStringContainsString('SERTIFIKAT KOMPETENSI', $verif);
         $this->assertStringContainsString('Direktur Utama', $verif);
+    }
+
+    public function test_get_daftar_redirects_to_catalog_instead_of_405(): void
+    {
+        // Sebelumnya GET /daftar -> 405 mentah ("Oops! An Error Occurred"),
+        // padahal URL itu wajar diketik/di-bookmark pengunjung.
+        $this->get('/daftar')->assertRedirect('/katalog');
+    }
+
+    public function test_verify_samples_render_only_when_configured(): void
+    {
+        $demoA = 'DMI-BNSP-2026-BI-0042-7QX9K2MA';
+        $demoB = 'DMI-BNSP-2026-DS-0108-3NPM8TVW';
+
+        // Default produksi: daftar kosong, jadi tidak ada ID nyata yang
+        // dipublikasikan sebagai titik awal enumerasi.
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('data-open-verify=""', $home);
+        $this->assertStringNotContainsString('data-open-verify="'.$demoA.'"', $home);
+        $this->assertStringNotContainsString('Coba contoh', $home);
+
+        // Setelah dikonfigurasi, tombol contoh muncul di modal beranda dan di
+        // halaman /verifikasi (dulu keduanya bisa menampilkan ID format lama
+        // yang sudah tidak ada di basis data).
+        config(['dmi.verify_samples' => [$demoA, $demoB]]);
+        $this->app->forgetInstance('dmi.resolved_config');
+
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('Coba contoh', $home);
+        $this->assertStringContainsString('data-open-verify="'.$demoA.'"', $home);
+        $this->assertStringContainsString('data-open-verify="'.$demoB.'"', $home);
+
+        $verif = $this->get('/verifikasi')->assertOk()->getContent();
+        $this->assertStringContainsString('Coba contoh', $verif);
+        $this->assertStringContainsString('cert='.$demoA, $verif);
+        $this->assertStringContainsString('cert='.$demoB, $verif);
     }
 
     public function test_member_can_register_login_and_manage_own_registrations_on_web(): void
@@ -488,5 +526,21 @@ class WebRegressionTest extends TestCase
         $afterHtml = $this->get('/katalog/bi-analyst')->assertOk()->getContent();
         $this->assertStringContainsString('Kirim Ping Pendaftaran ke WhatsApp Admisi', $afterHtml);
         $this->assertStringContainsString('data-wa-auto-ping', $afterHtml);
+    }
+
+    public function test_verify_samples_only_advertise_existing_certificates(): void
+    {
+        $existing = \App\Models\Certificate::query()->value('cert_id');
+
+        config(['dmi.verify_samples' => [$existing, 'DMI-BNSP-2026-ZZ-9999-DEADBEEF']]);
+        $this->app->forgetInstance('dmi.resolved_config');
+
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('data-open-verify="'.$existing.'"', $home);
+        $this->assertStringNotContainsString('DEADBEEF', $home, 'ID contoh yang tidak ada masih diiklankan.');
+
+        $verif = $this->get('/verifikasi')->assertOk()->getContent();
+        $this->assertStringContainsString('cert='.$existing, $verif);
+        $this->assertStringNotContainsString('DEADBEEF', $verif);
     }
 }

@@ -119,7 +119,7 @@ class SiteController extends Controller
         $challengeError = '';
 
         if ($searched) {
-            if (! $isAdmin && $this->security->requiresChallenge($ip)) {
+            if (! $isAdmin && $this->security->requiresChallengeForId($ip, $raw)) {
                 $attempted = $request->filled('cf-turnstile-response')
                     || $request->filled('_challenge_token')
                     || $request->filled('_challenge_answer');
@@ -139,24 +139,53 @@ class SiteController extends Controller
                     ->whereRaw('UPPER(cert_id) = ?', [$raw])
                     ->first();
 
-                if ($certificate === null && ! $isAdmin) {
-                    $this->security->recordMiss($ip);
+                // Dihitung untuk SETIAP pencarian, bukan hanya yang gagal:
+                // kalau hanya miss yang dihitung, penebak yang menemukan ID
+                // valid tidak pernah menaikkan penghitung dan PoW terhindari.
+                if (! $isAdmin) {
+                    $this->security->recordLookup($ip);
                 }
             }
         }
 
-        // Contoh ID yang bisa diklik: ambil dari registry nyata agar tautan tidak
-        // pernah menunjuk sertifikat yang tidak ada.
-        $samples = Cache::remember(
-            Certificate::CACHE_SAMPLES_KEY,
-            self::CACHE_TTL_SECONDS,
-            static fn (): array => Certificate::query()
-                ->where('status', Certificate::STATUS_ACTIVE)
-                ->orderByDesc('issued')
-                ->limit(3)
-                ->pluck('cert_id')
-                ->all()
-        );
+        // Contoh ID yang bisa diklik.
+        //
+        // SEBELUMNYA daftar ini diambil dari registry nyata (3 sertifikat terbaru).
+        // Itu berarti setiap pengunjung menerima tiga ID valid secara gratis —
+        // sekaligus membocorkan siapa saja yang baru disertifikasi. Sekarang
+        // contoh hanya diambil dari daftar eksplisit di config, kosong secara
+        // default, sehingga produksi tidak mempublikasikan ID nyata sama sekali.
+        // Saring ke sertifikat yang benar-benar ada & aktif, supaya tombol
+        // contoh tidak pernah menunjuk ID mati (mis. setelah reissue/seed ulang).
+        $samples = Certificate::resolveSampleIds((array) config('dmi.verify_samples', []));
+
+        $challengeRequired = ! $isAdmin && $this->security->requiresChallengeForId($ip, $raw);
+        $turnstileConfigured = $this->security->isTurnstileConfigured();
+        $fallbackChallenge = ($challengeRequired && ! $turnstileConfigured)
+            ? $this->security->makeFallbackChallenge($ip)
+            : null;
+
+        $isMasked = $certificate !== null && $this->security->shouldMaskHolder($request);
+        $displayHolder = $certificate !== null
+            ? ($isMasked ? $this->security->maskHolderName((string) $certificate->holder) : (string) $certificate->holder)
+            : '';
+        // Cap tidak menyertakan nama pemegang, jadi tidak bisa dipakai
+        // membuka masking lewat tebakan nama.
+        $hexDigest = $certificate !== null
+            ? $this->security->certificateDigestHex($certificate)
+            : null;
+        $digest = $hexDigest !== null ? $this->security->formatGroupedDigest($hexDigest) : null;
+
+        $displayTuk = null;
+        $diplomaSub = null;
+        if ($certificate !== null) {
+            $cleanTuk = trim((string) preg_replace('/^TUK-\d+-\d+\s*[-·]\s*/i', '', (string) $certificate->tuk));
+            $displayTuk = $cleanTuk !== '' ? $cleanTuk : (string) config('dmi.name');
+            $diplomaSub = strcasecmp($displayTuk, 'PT Dharma Masagi Indonesia') === 0
+                || strcasecmp($displayTuk, (string) config('dmi.name')) === 0
+                ? 'Lembaga Pelatihan & Tempat Uji Kompetensi'
+                : $displayTuk;
+        }
 
         $challengeRequired = ! $isAdmin && $this->security->requiresChallenge($ip);
         $turnstileConfigured = $this->security->isTurnstileConfigured();
@@ -177,6 +206,8 @@ class SiteController extends Controller
             'certificate' => $certificate,
             'displayHolder' => $displayHolder,
             'holderMasked' => $isMasked,
+            'displayTuk' => $displayTuk,
+            'diplomaSub' => $diplomaSub,
             // Cap integritas SHA-256 selalu dihitung dari data kanonik sertifikat.
             'digest' => $digest,
             'hexDigest' => $hexDigest,

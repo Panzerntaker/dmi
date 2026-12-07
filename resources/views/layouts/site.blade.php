@@ -14,7 +14,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="@yield('description', $dmi['intro'])">
-    <title>@yield('title', $dmi['name'].' · '.$dmi['tuk'])</title>
+    @hasSection('robots')
+        <meta name="robots" content="@yield('robots')">
+    @endif
+    <title>@yield('title', $dmi['name'])</title>
     <link rel="icon" href="{{ asset('images/dmi-brand-mark.png') }}" type="image/png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -173,9 +176,9 @@
             <div>
                 <img class="footer__logo" src="{{ asset('images/dmi-footer-logo.png') }}" alt="{{ $dmi['name'] }}">
                 <p class="footer__about">
-                    Tempat Uji Kompetensi {{ $dmi['tuk'] }} di bawah induk {{ $dmi['parent_lsp'] }} ({{ $dmi['lsp'] }}). Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.
+                    Lembaga Pelatihan Kerja dan Tempat Uji Kompetensi di bawah induk {{ $dmi['parent_lsp'] }} ({{ $dmi['lsp'] }}). Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.
                 </p>
-                <p class="footer__license">{{ $dmi['tuk'] }} · {{ $dmi['lsp'] }}</p>
+                <p class="footer__license">{{ $dmi['lsp'] }} &middot; {{ $dmi['parent_lsp'] }}</p>
             </div>
 
             <div class="footer__cols">
@@ -215,6 +218,7 @@
     </div>
 </footer>
 
+<script src="{{ asset('js/pow-solver.js') }}?v={{ filemtime(public_path('js/pow-solver.js')) }}" defer></script>
 <script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}" defer></script>
 <script nonce="@cspNonce">
 (function () {
@@ -638,18 +642,30 @@
                 modalChallengeState.challengeAnswer = '';
                 vChallengeBox.innerHTML =
                     '<div class="verify-challenge-box__head"><strong>Verifikasi Keamanan Diperlukan</strong>' +
-                    '<span>Aktif setelah beberapa percobaan pencarian gagal.</span></div>' +
-                    '<div class="verify-challenge-box__row">' +
-                    '<label>' + escHtml(meta.challenge.question || 'Hitung penjumlahan:') + '</label>' +
-                    '<input type="number" inputmode="numeric" data-modal-challenge-answer placeholder="Jawaban angka" style="width:140px;height:36px">' +
-                    '</div>';
-                var ansInput = vChallengeBox.querySelector('[data-modal-challenge-answer]');
-                if (ansInput) {
-                    ansInput.addEventListener('input', function () {
-                        modalChallengeState.challengeAnswer = ansInput.value || '';
-                    });
-                }
+                    '<span>Aktif setelah beberapa percobaan pencarian gagal. Menghitung bukti kerja…</span></div>';
+                solveModalPow(meta.challenge);
             }
+        };
+
+        // Proof-of-work: hitung nonce SHA-256 di klien agar bot tidak bisa
+        // menjawab tantangan tanpa biaya komputasi (dulu: soal aritmetika).
+        var solveModalPow = function (challenge) {
+            var label = vChallengeBox.querySelector('span');
+            var finish = function (nonce) {
+                if (!nonce) {
+                    if (label) label.textContent = 'Gagal menghitung bukti kerja. Muat ulang halaman.';
+                    return;
+                }
+                modalChallengeState.challengeAnswer = nonce;
+                if (label) label.textContent = 'Bukti kerja selesai. Klik Verifikasi untuk melanjutkan.';
+            };
+            if (!window.DmiPow) {
+                if (label) label.textContent = 'Pemecah bukti kerja tidak termuat. Muat ulang halaman.';
+                return;
+            }
+            window.setTimeout(function () {
+                finish(window.DmiPow.solve(challenge.challenge, challenge.difficulty));
+            }, 0);
         };
 
         var closeVerify = function () {
@@ -658,14 +674,14 @@
         };
 
         var renderNotFound = function (id) {
-            var wellFormed = /^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}$/.test(id);
+            var wellFormed = /^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}(-[0-9A-HJKMNP-TV-Z]{8})?$/.test(id);
             vResult.innerHTML =
                 '<div class="alert alert--error" style="margin-bottom:0"><strong>' +
                 (wellFormed ? 'ID tidak terdaftar pada basis data TUK' : 'Format ID tidak dikenali') +
                 ' (' + escHtml(id) + ')</strong><p style="margin-top:4px;font-size:13px">' +
                 (wellFormed
                     ? 'Format ID benar, namun tidak ada kredensial dengan nomor tersebut.'
-                    : 'Format yang berlaku adalah DMI-BNSP-TAHUN-KODE-NOMOR, contoh DMI-BNSP-2026-BI-0042.') +
+                    : 'Format yang berlaku adalah DMI-BNSP-TAHUN-KODE-NOMOR-BLOKACAK, contoh DMI-BNSP-2026-XX-0001-7QX9K2MA.') +
                 '</p></div>';
         };
 
@@ -742,6 +758,8 @@
                             '<div><dt>Asesor</dt><dd>' + escHtml(cert.assessor) + '</dd></div>' +
                             '<div><dt>No. Registrasi BNSP</dt><dd style="font-family:var(--font-mono)">' + escHtml(cert.regBnsp) + '</dd></div>' +
                             '<div><dt>Masa Berlaku</dt><dd>' + escHtml(cert.issuedLabel) + ' s/d ' + escHtml(cert.validLabel) + '</dd></div>' +
+                            '<div><dt>Gelombang / Batch</dt><dd>' + escHtml(cert.batchLabel || '—') + '</dd></div>' +
+                            '<div><dt>Versi Template</dt><dd style="font-family:var(--font-mono)">' + escHtml(cert.templateVersion || '—') + '</dd></div>' +
                             '</dl>' +
                             '<div class="curriculum-box"><div style="font-family:var(--font-mono);font-size:10.5px;color:var(--ink-muted);margin-bottom:4px">CAP INTEGRITAS / SHA-256</div>' +
                             '<div style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink);word-break:break-all">' + escHtml(webp.groupedDigest) + '</div></div>' +

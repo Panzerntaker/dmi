@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Web\AdminController;
 use App\Http\Controllers\Web\AuthController;
+use App\Http\Controllers\Web\EmailVerificationController;
 use App\Http\Controllers\Web\InquiryController;
 use App\Http\Controllers\Web\RegistrationController;
 use App\Http\Controllers\Web\SiteController;
@@ -31,12 +32,20 @@ Route::post('/kontak', [InquiryController::class, 'store'])
     ->name('kontak.store');
 
 Route::post('/daftar', [RegistrationController::class, 'store'])
-    ->middleware('throttle:public-forms')
+    // `registrations` = 3/jam per email + 10/jam per IP + 2/menit per IP.
+    // Kuota kursi adalah sumber daya terbatas; tanpa batas per email, satu
+    // orang bisa memesan seluruh kursi satu batch dengan email berbeda.
+    ->middleware('throttle:registrations')
     ->name('daftar.store');
+
+// Tidak ada halaman GET /daftar: formulir pendaftaran hidup di /katalog dan
+// /katalog/{program} sebagai modal. Sebelumnya GET /daftar jatuh ke 405 dan
+// pengunjung yang mengetik/menyimpan URL itu melihat halaman error mentah.
+Route::get('/daftar', fn () => redirect()->route('katalog', [], 302))->name('daftar');
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/masuk', [AuthController::class, 'create'])->name('login');
-    Route::post('/masuk', [AuthController::class, 'store'])->middleware('throttle:auth');
+    Route::post('/masuk', [AuthController::class, 'store'])->middleware('throttle:login');
     Route::get('/daftar-akun', [AuthController::class, 'createRegister'])->name('register');
     Route::post('/daftar-akun', [AuthController::class, 'register'])
         ->middleware('throttle:auth')
@@ -71,7 +80,27 @@ Route::get('/.well-known/security.txt', function (): \Illuminate\Http\Response {
     );
 })->name('security.txt');
 
+// Verifikasi email (tautan bertanda tangan dari notifikasi).
 Route::middleware('auth')->group(function (): void {
+    Route::get('/email/verifikasi', [EmailVerificationController::class, 'notice'])
+        ->name('verification.notice');
+    Route::post('/email/verifikasi/kirim-ulang', [EmailVerificationController::class, 'send'])
+        ->middleware('throttle:6,1')
+        ->name('verification.send');
+});
+
+// `signed` mencegah orang lain menandai email sebagai terverifikasi hanya
+// dengan menebak id + hash. Throttle membatasi percobaan tautan.
+Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
+    ->middleware(['signed', 'throttle:6,1'])
+    ->name('verification.verify');
+
+// `verified.if_enforced` = middleware `verified` yang hanya aktif bila
+// pengiriman email benar-benar dikonfigurasi (MAIL_MAILER bukan log/array).
+// Tanpa itu, tautan verifikasi tidak pernah sampai dan mengunci peserta di
+// luar portalnya sendiri. Dipasang pada area akun + aksi yang menyentuh kursi,
+// bukan pada pendaftaran anonim (calon peserta belum punya akun).
+Route::middleware(['auth', 'verified.if_enforced'])->group(function (): void {
     Route::post('/keluar', [AuthController::class, 'destroy'])->name('logout');
     Route::get('/akun', [AuthController::class, 'portal'])->name('account');
     Route::patch('/akun/pendaftaran/{regCode}/batal', [AuthController::class, 'cancelRegistration'])
@@ -79,8 +108,9 @@ Route::middleware('auth')->group(function (): void {
         ->name('account.cancel');
 });
 
-Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group(function (): void {
+Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.admin'])->group(function (): void {
     Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
+    Route::get('/audit', [AdminController::class, 'auditLog'])->name('audit');
 
     Route::get('/pendaftaran', [AdminController::class, 'registrations'])->name('registrations');
     Route::get('/pendaftaran/ekspor', [AdminController::class, 'exportRegistrations'])
@@ -94,6 +124,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web'])->group
     Route::get('/enrolled', [AdminController::class, 'enrolled'])->name('enrolled');
 
     Route::get('/sertifikat', [AdminController::class, 'certificates'])->name('certificates');
+    Route::get('/sertifikat/ekspor-bundle', [AdminController::class, 'exportCertificateBundle'])->name('certificates.export');
     Route::post('/sertifikat', [AdminController::class, 'storeCertificate'])->name('certificates.store');
     Route::patch('/sertifikat/{certId}', [AdminController::class, 'updateCertificate'])
         ->where('certId', '[A-Za-z0-9\-]+')
