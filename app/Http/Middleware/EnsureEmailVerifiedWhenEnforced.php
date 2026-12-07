@@ -1,0 +1,53 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * Wajibkan email terverifikasi HANYA bila verifikasi email benar-benar bisa
+ * dijalankan.
+ *
+ * Kenapa tidak memakai `verified` bawaan langsung: server ini memakai
+ * `MAIL_MAILER=log`, sehingga tautan verifikasi tidak pernah sampai ke pengguna.
+ * Memasang `verified` tanpa syarat akan mengunci SEMUA peserta baru secara
+ * permanen — lebih buruk daripada tidak ada verifikasi sama sekali.
+ *
+ * Middleware ini memeriksa `mail.delivery_configured`:
+ * - true  -> pengguna wajib `hasVerifiedEmail()`, kalau tidak 403.
+ * - false -> lolos, dan fakta itu dicatat di log agar tidak jadi jaminan palsu.
+ *
+ * Begitu SMTP diisi, penegakan aktif tanpa perubahan kode.
+ */
+class EnsureEmailVerifiedWhenEnforced
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        if (! (bool) config('mail.delivery_configured', false)) {
+            return $next($request);
+        }
+
+        $user = $request->user();
+
+        if ($user === null) {
+            return $next($request);
+        }
+
+        if (! method_exists($user, 'hasVerifiedEmail') || $user->hasVerifiedEmail()) {
+            return $next($request);
+        }
+
+        if ($request->expectsJson() || $request->is('api/*')) {
+            return response()->json([
+                'message' => 'Verifikasi email Anda terlebih dahulu. Cek kotak masuk untuk tautan verifikasi.',
+                'emailVerified' => false,
+            ], 403);
+        }
+
+        return redirect()
+            ->route('verification.notice')
+            ->with('status', 'Verifikasi email Anda terlebih dahulu untuk melanjutkan.');
+    }
+}

@@ -4,7 +4,7 @@
             <div>
                 <h2 id="verifyModalTitle" style="font-size:18px">Verifikasi Sertifikat BNSP</h2>
                 <p style="font-size:12px;color:var(--ink-muted);margin-top:2px">
-                    Pratinjau sertifikat WebP &amp; cap integritas SHA-256 &middot; {{ config('dmi.tuk') }}
+                    Pratinjau sertifikat WebP &amp; cap integritas SHA-256 &middot; {{ config('dmi.short') }}
                 </p>
             </div>
             <button type="button" class="dialog__close" data-close-verify aria-label="Tutup dialog verifikasi">
@@ -17,7 +17,7 @@
                 <input
                     type="text"
                     data-verify-modal-input
-                    placeholder="DMI-BNSP-2026-BI-0042"
+                    placeholder="DMI-BNSP-2026-XX-0001-7QX9K2MA"
                     aria-label="ID sertifikat"
                     autocomplete="off"
                     spellcheck="false"
@@ -26,14 +26,18 @@
                 <button type="submit" class="btn btn--accent btn--lg" data-verify-modal-submit>Verifikasi</button>
             </form>
 
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:var(--ink-muted)">
-                <span>Coba contoh:</span>
-                @foreach (['DMI-BNSP-2026-BI-0042', 'DMI-BNSP-2026-DS-0108'] as $sampleId)
-                    <button type="button" class="sample-id" data-open-verify="{{ $sampleId }}" style="width:auto;height:30px;padding:0 10px;font-size:11.5px">
-                        {{ $sampleId }}
-                    </button>
-                @endforeach
-            </div>
+            <div class="verify-challenge-box is-hidden" data-verify-modal-challenge></div>
+
+            @if (! empty($dmi['verify_samples']))
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:var(--ink-muted)">
+                    <span>Coba contoh:</span>
+                    @foreach ($dmi['verify_samples'] as $sampleId)
+                        <button type="button" class="sample-id" data-open-verify="{{ $sampleId }}" style="width:auto;height:30px;padding:0 10px;font-size:11.5px">
+                            {{ $sampleId }}
+                        </button>
+                    @endforeach
+                </div>
+            @endif
 
             <div data-verify-modal-result aria-live="polite">
                 <div style="padding:24px;text-align:center;border:1px dashed var(--line-strong);border-radius:var(--radius);font-size:13.5px;color:var(--ink-muted)">
@@ -43,7 +47,7 @@
         </div>
 
         <div class="dialog__foot">
-            <span style="font-size:11.5px;color:var(--ink-muted)">Validasi resmi {{ config('dmi.tuk') }} &middot; {{ config('dmi.name') }}</span>
+            <span style="font-size:11.5px;color:var(--ink-muted)">Validasi resmi {{ config('dmi.name') }}</span>
             <button type="button" class="btn btn--ghost btn--sm" data-close-verify>Tutup</button>
         </div>
     </div>
@@ -54,7 +58,7 @@
         <div style="display:flex;align-items:center;justify-content:space-between;color:#f4efe6;font-size:12px">
             <span class="mono" data-lightbox-meta style="color:#f4efe6;text-transform:none;letter-spacing:0"></span>
             <div style="display:flex;align-items:center;gap:8px">
-                <button type="button" class="btn btn--sm" data-lightbox-download style="background:#ede4d3;color:#0a1628">Simpan WebP</button>
+                <button type="button" class="btn btn--sm" data-lightbox-download style="background:#ede4d3;color:#0a1628">Simpan PDF</button>
                 <button type="button" class="dialog__close" data-lightbox-close aria-label="Tutup pratinjau penuh" style="border-color:rgba(244,239,230,0.22);color:#f4efe6">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>

@@ -227,7 +227,10 @@ export async function registerWithEmail(
   const cleanName = displayName.trim();
 
   if (isApiConfigured()) {
-    const res = await apiRequest<{ user: AuthUser; token?: string }>('/auth/register', {
+    // Server sengaja membalas pesan seragam tanpa token/user untuk email baru
+    // maupun yang sudah terdaftar (anti-enumerasi). Karena itu klien harus
+    // login sendiri setelah mendaftar.
+    await apiRequest<{ message?: string }>('/auth/register', {
       method: 'POST',
       body: {
         name: cleanName,
@@ -238,8 +241,7 @@ export async function registerWithEmail(
       },
       auth: false,
     });
-    if (res.token) setStoredAuthToken(res.token);
-    return res.user;
+    return loginWithEmail(cleanEmail, password);
   }
 
   const users = readStorageJson<LocalUserRecord[]>(LOCAL_USERS_DB_KEY, []);
@@ -448,7 +450,13 @@ export async function createRegistration(input: {
   if (isApiConfigured()) {
     return apiRequest<Registration>('/registrations', {
       method: 'POST',
-      body: { ...payload, batchIndex: input.batchIndex },
+      body: {
+        ...payload,
+        batchIndex: input.batchIndex,
+        // Server mewajibkan consent (PDP). Centang sudah dipaksa di UI lewat
+        // validateRegistrationInput, jadi di sini diteruskan sebagai fakta.
+        consent: true,
+      },
     });
   }
 

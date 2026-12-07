@@ -1,6 +1,6 @@
 @extends('layouts.site')
 
-@section('title', 'Kontak & Lokasi · TUK-2121-067')
+@section('title', 'Kontak & Lokasi · PT Dharma Masagi Indonesia')
 
 @section('content')
 @php($dmi ??= config('dmi'))

@@ -13,12 +13,22 @@ class Registration extends Model
     public const STATUS_CONFIRMED = 'confirmed';
     public const STATUS_PAID = 'paid';
     public const STATUS_CANCELLED = 'cancelled';
+    /** Hold kursi kedaluwarsa sebelum dibayar/dikonfirmasi. */
+    public const STATUS_EXPIRED = 'expired';
 
     public const STATUSES = [
         self::STATUS_PENDING,
         self::STATUS_CONFIRMED,
         self::STATUS_PAID,
         self::STATUS_CANCELLED,
+        self::STATUS_EXPIRED,
+    ];
+
+    /** Status yang masih memegang kursi (kuota dianggap terpakai). */
+    public const HOLDING_STATUSES = [
+        self::STATUS_PENDING,
+        self::STATUS_CONFIRMED,
+        self::STATUS_PAID,
     ];
 
     public const AFFILIATIONS = ['Pelajar/Mahasiswa', 'Umum', 'Perusahaan'];
@@ -48,12 +58,17 @@ class Registration extends Model
         'total_price',
         'status',
         'admin_note',
+        'hold_expires_at',
+        'consent_at',
+        'consent_ip_hash',
     ];
 
     protected function casts(): array
     {
         return [
             'total_price' => 'integer',
+            'hold_expires_at' => 'datetime',
+            'consent_at' => 'datetime',
         ];
     }
 }

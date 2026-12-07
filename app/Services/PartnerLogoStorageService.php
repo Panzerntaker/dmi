@@ -161,18 +161,72 @@ class PartnerLogoStorageService
             return false;
         }
 
-        if (preg_match('/<(script|foreignObject|iframe|object|embed)\b/i', $svg) === 1) {
+        // Normalisasi sebelum diperiksa: buang komentar dan decode entitas
+        // (termasuk double-encode seperti &amp;#115;). Tanpa langkah ini,
+        // "java&#115;cript:" lolos pemeriksaan literal tapi tetap dieksekusi
+        // peramban setelah entitas didekode.
+        $normalized = (string) preg_replace('/<!--.*?-->/s', '', $svg);
+        for ($i = 0; $i < 3; $i++) {
+            $decoded = html_entity_decode($normalized, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if ($decoded === $normalized) {
+                break;
+            }
+            $normalized = $decoded;
+        }
+
+        // Elemen aktif dan elemen yang bisa menyetel atribut/event handler.
+        if (preg_match('/<\s*(script|foreignObject|iframe|object|embed|a|animate|animateTransform|animateMotion|set|handler|discard)\b/i', $normalized) === 1) {
             return false;
         }
 
-        if (preg_match('/\son[a-z]+\s*=/i', $svg) === 1) {
+        // Atribut event (on*) apa pun.
+        if (preg_match('/\son[a-z]+\s*=/i', $normalized) === 1) {
             return false;
         }
 
-        if (preg_match('/javascript\s*:/i', $svg) === 1) {
+        // Referensi URL hanya boleh fragmen internal (#id) — mis. <use xlink:href="#ikon">
+        // untuk gradien/simbol. Nilai diekstrak eksplisit supaya tidak bisa
+        // dilewati dengan trik tanda kutip/backtracking regex.
+        if (preg_match_all('/\b(?:xlink:href|href|src)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', $normalized, $refs, PREG_SET_ORDER) > 0) {
+            foreach ($refs as $ref) {
+                $value = $this->firstGroup($ref);
+                if ($value === '' || $value[0] !== '#') {
+                    return false;
+                }
+            }
+        }
+
+        if (preg_match('/(javascript|vbscript|data)\s*:/i', $normalized) === 1) {
             return false;
+        }
+
+        // url(...) hanya boleh url(#id) (gradien/clipPath).
+        if (preg_match_all('/url\s*\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)]*))\s*\)/i', $normalized, $urls, PREG_SET_ORDER) > 0) {
+            foreach ($urls as $url) {
+                $value = $this->firstGroup($url);
+                if ($value === '' || $value[0] !== '#') {
+                    return false;
+                }
+            }
         }
 
         return true;
+    }
+
+    /**
+     * Ambil grup tangkapan pertama yang terisi dari hasil preg_match_all.
+     * Grup yang tidak ikut serta bisa tidak ada (bukan string kosong).
+     *
+     * @param  array<int, string>  $match
+     */
+    private function firstGroup(array $match): string
+    {
+        foreach ([1, 2, 3] as $index) {
+            if (isset($match[$index]) && $match[$index] !== '') {
+                return trim($match[$index]);
+            }
+        }
+
+        return '';
     }
 }

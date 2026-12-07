@@ -121,9 +121,14 @@
     }
 
     function computeDigest(cert) {
+        if (cert && cert.digest && /^[0-9a-f]{64}$/i.test(String(cert.digest).trim())) {
+            return Promise.resolve(String(cert.digest).trim().toUpperCase());
+        }
+        // Nama pemegang SENGAJA tidak disertakan: kalau disertakan, penonton
+        // anonim bisa menebak nama lalu mencocokkan hash untuk membuka masking.
+        // Harus sama persis dengan VerificationSecurityService::certificateDigestHex.
         var payload = [
             String(cert.certId || '').trim().toUpperCase(),
-            String(cert.holder || '').trim(),
             String(cert.scheme || '').trim(),
             String(cert.unitGroup || '').trim(),
             String(cert.issued || '').trim(),
@@ -150,7 +155,10 @@
         var holder = String(cert.holder || '').trim();
         var scheme = String(cert.scheme || '').trim();
         var certId = String(cert.certId || '').trim().toUpperCase();
-        var tukLine = cert.tuk || 'TUK-2121-067 - PT Dharma Masagi Indonesia';
+        var rawTuk = String(cert.tuk || 'PT Dharma Masagi Indonesia').replace(/^TUK-\d+-\d+\s*[-·]\s*/i, '').trim() || 'PT Dharma Masagi Indonesia';
+        var tukLine = /^PT\.?\s+DHARMA MASAGI INDONESIA$/i.test(rawTuk)
+            ? 'LEMBAGA PELATIHAN & UJI KOMPETENSI'
+            : rawTuk;
         var lspLine = cert.lsp || 'LSP Media Informatika (BNSP-LSP-2121-ID)';
         var validityRange = (cert.issuedLabel || cert.issued || '') + ' s/d ' + (cert.validLabel || '');
         var groupedDigest = groupHash(digestHex);
@@ -321,7 +329,7 @@
         ctx.fillText('Kota Bekasi, ' + (cert.issuedLabel || cert.issued || ''), rightSigX, sigTopY - 12);
 
         ctx.font = '600 13px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillText('Penanggung Jawab TUK-2121-067', leftSigX, sigTopY + 14);
+        ctx.fillText('Penanggung Jawab Lembaga', leftSigX, sigTopY + 14);
         ctx.fillText('Asesor Kompetensi Penguji', rightSigX, sigTopY + 14);
 
         ctx.save();
@@ -379,7 +387,7 @@
 
         ctx.fillStyle = isRevoked ? '#DC2626' : '#0F203C';
         ctx.font = '700 10.5px "JetBrains Mono", monospace';
-        ctx.fillText('TUK-2121-067', sealX, sealY - 22);
+        ctx.fillText('DHARMA MASAGI', sealX, sealY - 22);
         ctx.fillStyle = isRevoked ? '#DC2626' : '#C84B0E';
         ctx.font = '800 11px "JetBrains Mono", monospace';
         ctx.fillText(isRevoked ? 'DICABUT' : 'TERVERIFIKASI', sealX, sealY - 4);
@@ -477,19 +485,127 @@
         });
     }
 
-    function downloadWebp(certId, dataUrl) {
-        var clean = String(certId || 'SERTIFIKAT-DMI').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '-');
+    function dataUrlToBinary(dataUrl) {
+        var idx = dataUrl.indexOf(',');
+        if (idx === -1) return new Uint8Array(0);
+        var bin = atob(dataUrl.slice(idx + 1));
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) {
+            bytes[i] = bin.charCodeAt(i);
+        }
+        return bytes;
+    }
+
+    function buildPdfFromJpeg(jpegBytes, imgW, imgH) {
+        var enc = new TextEncoder();
+        var chunks = [];
+        var offset = 0;
+        var offsets = [0];
+        var pushStr = function (s) {
+            var b = enc.encode(s);
+            chunks.push(b);
+            offset += b.length;
+        };
+        var pushBytes = function (b) {
+            chunks.push(b);
+            offset += b.length;
+        };
+
+        pushStr('%PDF-1.4\n');
+        offsets.push(offset);
+        pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+        offsets.push(offset);
+        pushStr('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+
+        offsets.push(offset);
+        pushStr('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n');
+
+        offsets.push(offset);
+        pushStr('4 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + imgW + ' /Height ' + imgH + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpegBytes.length + ' >>\nstream\n');
+        pushBytes(jpegBytes);
+        pushStr('\nendstream\nendobj\n');
+
+        var content = 'q\n841.89 0 0 595.28 0 0 cm\n/Im0 Do\nQ\n';
+        offsets.push(offset);
+        pushStr('5 0 obj\n<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
+
+        var xrefOffset = offset;
+        pushStr('xref\n0 6\n0000000000 65535 f \n');
+        for (var i = 1; i <= 5; i++) {
+            var offStr = String(offsets[i]);
+            while (offStr.length < 10) offStr = '0' + offStr;
+            pushStr(offStr + ' 00000 n \n');
+        }
+        pushStr('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xrefOffset + '\n%%EOF');
+
+        var total = 0;
+        for (var c = 0; c < chunks.length; c++) total += chunks[c].length;
+        var out = new Uint8Array(total);
+        var pos = 0;
+        for (var d = 0; d < chunks.length; d++) {
+            out.set(chunks[d], pos);
+            pos += chunks[d].length;
+        }
+        return out;
+    }
+
+    function triggerDownload(url, filename) {
         var a = document.createElement('a');
-        a.href = dataUrl;
-        a.download = clean + '.webp';
+        a.href = url;
+        a.download = filename;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
     }
 
+    function downloadWebp(certId, dataUrl) {
+        var clean = String(certId || 'SERTIFIKAT-DMI').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '-');
+        triggerDownload(dataUrl, clean + '.webp');
+    }
+
+    function downloadPdf(certId, imageDataUrl) {
+        var clean = String(certId || 'SERTIFIKAT-DMI').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '-');
+        if (!imageDataUrl) return Promise.resolve();
+
+        return new Promise(function (resolve) {
+            var img = new Image();
+            img.onload = function () {
+                try {
+                    var imgW = img.naturalWidth || W;
+                    var imgH = img.naturalHeight || H;
+                    var canvas = document.createElement('canvas');
+                    canvas.width = imgW;
+                    canvas.height = imgH;
+                    var ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#FDFBF7';
+                    ctx.fillRect(0, 0, imgW, imgH);
+                    ctx.drawImage(img, 0, 0, imgW, imgH);
+
+                    var jpegUrl = canvas.toDataURL('image/jpeg', 0.92);
+                    var pdfBytes = buildPdfFromJpeg(dataUrlToBinary(jpegUrl), imgW, imgH);
+                    var blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                    var blobUrl = URL.createObjectURL(blob);
+                    triggerDownload(blobUrl, clean + '.pdf');
+                    setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 2500);
+                    resolve();
+                } catch (err) {
+                    if (typeof global.print === 'function') global.print();
+                    resolve();
+                }
+            };
+            img.onerror = function () {
+                if (typeof global.print === 'function') global.print();
+                resolve();
+            };
+            img.src = imageDataUrl;
+        });
+    }
+
     global.DmiCert = {
         renderToWebp: renderToWebp,
         downloadWebp: downloadWebp,
+        downloadPdf: downloadPdf,
         groupHash: groupHash,
         computeDigest: computeDigest
     };

@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\Program;
 use App\Models\Registration;
+use App\Rules\EmailDomainResolves;
+use App\Rules\NotDisposableEmail;
 use App\Services\BatchScheduleService;
 use App\Services\IdentifierService;
 use App\Services\ProgramPricingService;
@@ -37,7 +39,7 @@ class RegistrationController extends Controller
             'programId' => ['required', 'string', 'max:64', 'exists:programs,id'],
             'batchIndex' => ['nullable', 'integer', 'min:0', 'max:50'],
             'name' => ['required', 'string', 'min:3', 'max:120'],
-            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+            'email' => ['required', 'string', 'email:rfc', 'max:160', new NotDisposableEmail, new EmailDomainResolves],
             'phone' => ['required', 'string', 'min:8', 'max:20', 'regex:/^[0-9+()\-\s]+$/'],
             'affiliation' => ['required', Rule::in(Registration::AFFILIATIONS)],
             'consent' => ['accepted'],
@@ -55,12 +57,30 @@ class RegistrationController extends Controller
 
         $batchIndex = (int) ($data['batchIndex'] ?? 0);
         $authUser = $request->user();
+        $email = strtolower(trim((string) $data['email']));
 
         /** @var Registration $registration */
-        $registration = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $authUser, $program, $batchIndex): Registration {
+        $registration = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $authUser, $program, $batchIndex, $email, $request): Registration {
             $batch = $this->seats->resolveBatch($program->id, $batchIndex);
+            $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
+
+            // Satu email tidak boleh memegang dua kursi pada program+batch sama.
+            $duplicate = Registration::query()
+                ->where('program_id', $program->id)
+                ->where('batch_label', $batchLabel)
+                ->whereRaw('LOWER(email) = ?', [$email])
+                ->whereIn('status', Registration::HOLDING_STATUSES)
+                ->exists();
+
+            if ($duplicate) {
+                throw ValidationException::withMessages([
+                    'email' => 'Email ini sudah terdaftar pada jadwal tersebut. Cek email konfirmasi atau hubungi admisi.',
+                ]);
+            }
 
             // Kunci baris batch dan klaim kursi sebelum menyimpan pendaftaran.
+            // Kursi hanya DIPESAN: `hold_expires_at` mengembalikannya otomatis
+            // bila peserta tidak menyelesaikan pembayaran.
             $this->seats->claimSeat($batch);
 
             $regCode = $this->uniqueRegistrationCode($program->reg_code);
@@ -72,16 +92,19 @@ class RegistrationController extends Controller
                 'program_id' => $program->id,
                 'program_title' => $program->title,
                 'scheme' => $program->scheme,
-                'batch_label' => $batch?->label ?? 'Jadwal Menyusul',
+                'batch_label' => $batchLabel,
                 'batch_place' => $batch?->place ?? 'Lab TUK Bantargebang',
                 'batch_start_date' => $batchDates['startDate'] ?? null,
                 'batch_end_date' => $batchDates['endDate'] ?? null,
                 'full_name' => trim((string) $data['name']),
-                'email' => strtolower(trim((string) $data['email'])),
+                'email' => $email,
                 'phone' => trim((string) $data['phone']),
                 'affiliation' => $data['affiliation'],
                 'total_price' => $this->pricing->computeTotalPrice($program),
                 'status' => Registration::STATUS_PENDING,
+                'hold_expires_at' => $this->seats->holdExpiryFromNow(),
+                'consent_at' => now(),
+                'consent_ip_hash' => sha1((string) $request->ip()),
                 'admin_note' => '',
             ]);
         });

@@ -8,6 +8,7 @@ use App\Models\Registration;
 use App\Services\BatchScheduleService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -22,6 +23,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureRateLimiting();
+        $this->registerBladeDirectives();
 
         // Data institusi (memoized per-request + cached partner list, hindari query berulang tiap partial).
         View::composer(['layouts.site', 'site.*', 'partials.*'], function ($view): void {
@@ -80,11 +82,27 @@ class AppServiceProvider extends ServiceProvider
     /**
      * Throttle ramah VPS kecil (1-2 GB RAM) sekaligus menahan brute force & spam form.
      */
+    /**
+     * Directive @cspNonce -> nonce CSP per request.
+     *
+     * Tanpa registrasi ini, Blade mencetak atribut `nonce="@cspNonce"` secara
+     * literal sehingga SEMUA script inline diblokir CSP pada deploy bersih
+     * (halaman tampil tanpa JS). Compile cache yang lama sempat menutupi bug ini.
+     */
+    private function registerBladeDirectives(): void
+    {
+        Blade::directive('cspNonce', static fn (): string => "<?php echo e(\\App\\Support\\Csp::nonce(request())); ?>");
+    }
+
     private function configureRateLimiting(): void
     {
         // Login, register, forgot-password, resend-verification.
+        // Limiter berjalan SEBELUM validasi, jadi input mentah bisa berupa array
+        // (mis. {"email":[...]}). Jangan pernah cast langsung ke string: itu
+        // memicu "Array to string conversion" dan berakhir 500.
         RateLimiter::for('auth', function (Request $request): array {
-            $byEmail = 'auth:'.strtolower((string) $request->input('email'));
+            $email = $request->input('email');
+            $byEmail = 'auth:'.(is_string($email) ? strtolower(trim($email)) : 'invalid');
 
             return [
                 Limit::perMinute(10)->by($request->ip()),
@@ -100,11 +118,54 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // Verifikasi sertifikat publik (HTML /verifikasi + JSON /api/certificates).
+        // Kedua jalur WAJIB berbagi satu bucket: kalau hanya API yang dibatasi,
+        // penyerang bisa berganti ke halaman HTML untuk memanen registry.
+        RateLimiter::for('cert-lookup', function (Request $request): array {
+            return [
+                Limit::perMinute(20)->by('cert:min:'.$request->ip()),
+                Limit::perHour(300)->by('cert:hour:'.$request->ip()),
+            ];
+        });
+
+        // Pendaftaran peserta (web & API).
+        //
+        // Dua batas TERPISAH, bukan satu kunci gabungan `email+ip`:
+        // - per email  -> penyerang yang berganti-ganti IP untuk satu email tetap tertahan.
+        // - per IP     -> penyerang yang berganti-ganti email dari satu IP tetap tertahan.
+        // Kunci gabungan gagal menutup keduanya karena setiap kombinasi baru
+        // mendapat jatah sendiri.
+        RateLimiter::for('registrations', function (Request $request): array {
+            $email = $request->input('email');
+            $byEmail = 'reg:email:'.(is_string($email) ? strtolower(trim($email)) : 'invalid');
+
+            return [
+                Limit::perHour(3)->by($byEmail),
+                Limit::perHour(10)->by('reg:ip:'.$request->ip()),
+                Limit::perMinute(2)->by('reg:ipmin:'.$request->ip()),
+            ];
+        });
+
+        // Login: burst per IP + lockout per akun lintas IP.
+        // Limiter berbasis IP SELALU bisa dikalahkan rotasi IP; yang tidak bisa
+        // adalah penghitung per akun. Keduanya dipasang.
+        RateLimiter::for('login', function (Request $request): array {
+            $email = $request->input('email');
+            $byAccount = 'login:acct:'.(is_string($email) ? strtolower(trim($email)) : 'invalid');
+
+            return [
+                Limit::perMinute(5)->by('login:ip:'.$request->ip()),
+                Limit::perMinute(5)->by($byAccount),
+            ];
+        });
+
         // Operasi tulis terautentikasi (admin & peserta).
-        RateLimiter::for('api', function (Request $request): Limit {
-            return $request->user()
-                ? Limit::perMinute(120)->by('uid:'.$request->user()->uid)
-                : Limit::perMinute(30)->by('ip:'.$request->ip());
+        RateLimiter::for('api', function (Request $request) {
+            return [
+                $request->user()
+                    ? Limit::perMinute(120)->by('uid:'.$request->user()->uid)
+                    : Limit::perMinute(30)->by('ip:'.$request->ip()),
+            ];
         });
     }
 }

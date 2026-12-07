@@ -37,7 +37,7 @@
                 <select id="enrolledPhaseSelect"
                         name="phase"
                         data-testid="enrolled-phase-select"
-                        onchange="this.form.submit()">
+                        data-auto-submit>
                     <option value="all" @selected($phase === 'all')>Semua Batch ({{ $totalEnrolled }})</option>
                     <option value="active" @selected($phase === 'active')>Aktif &amp; Akan Datang ({{ $activeEnrolledCount }})</option>
                     <option value="ongoing" @selected($phase === 'ongoing')>Sedang Berlangsung ({{ $ongoingCount }})</option>
@@ -51,7 +51,7 @@
                 <select id="enrolledProgramSelect"
                         name="programId"
                         data-testid="enrolled-program-select"
-                        onchange="this.form.submit()">
+                        data-auto-submit>
                     <option value="all" @selected($programId === 'all')>Semua Program / Skema ({{ $totalEnrolled }})</option>
                     @foreach($programOptions as $opt)
                         <option value="{{ $opt['id'] }}" @selected($programId === $opt['id'])>
@@ -152,7 +152,8 @@
                             @foreach($group['participants'] as $r)
                                 @php
                                     $certKey = strtolower(trim((string) $r->full_name)).'__'.strtolower(trim((string) $r->program_title));
-                                    $certAlreadyIssued = isset($issuedCertKeys[$certKey]);
+                                    $regUpper = strtoupper(trim((string) $r->reg_code));
+                                    $certAlreadyIssued = isset($issuedCertRegCodes[$regUpper]) || isset($issuedCertKeys[$certKey]);
                                     $unitGroup = $programUnits[$r->program_id] ?? 'J.620100';
                                 @endphp
                                 <tr data-testid="enrolled-row-{{ $r->reg_code }}">
@@ -199,7 +200,7 @@
                                                         Sertifikat Terbit
                                                     </span>
                                                 @endif
-                                                <a href="{{ route('admin.certificates', ['holder' => $r->full_name, 'scheme' => $r->program_title, 'unitGroup' => $unitGroup]) }}"
+                                                <a href="{{ route('admin.certificates', ['holder' => $r->full_name, 'scheme' => $r->program_title, 'unitGroup' => $unitGroup, 'regCode' => $r->reg_code, 'batchLabel' => $r->batch_label]) }}"
                                                    data-testid="issue-cert-btn-{{ $r->reg_code }}"
                                                    class="admin-pill-btn" style="height: 32px; padding: 0 10px; font-size: 11px;">
                                                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--accent-ink);" aria-hidden="true">

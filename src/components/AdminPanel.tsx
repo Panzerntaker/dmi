@@ -303,7 +303,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const liveDigestPreview = useMemo(() => {
     if (!certForm.certId.trim() || !certForm.holder.trim()) return '';
     return certDigest(certForm.certId, {
-      holder: certForm.holder.trim(),
+      // holder sengaja tidak ikut: cap tidak boleh membocorkan nama.
       scheme: certForm.scheme.trim(),
       unitGroup: certForm.unitGroup.trim(),
       issued: certForm.issued.trim(),

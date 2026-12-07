@@ -103,7 +103,7 @@ class BladeDesignTest extends TestCase
 
         // Setiap logo mitra memiliki data-monogram + handler onerror.
         $this->assertGreaterThanOrEqual(14, substr_count($html, 'data-monogram='));
-        $this->assertStringContainsString("onerror=\"var box=this.parentNode;box.textContent=box.getAttribute('data-monogram');\"", $html);
+        $this->assertStringContainsString('data-monogram-fallback', $html);
         // Setiap kartu mitra memiliki fallback monogram singkatan & URL logo lokal optimal.
         $this->assertStringContainsString('data-monogram="BGN"', $html, 'Monogram fallback Badan Gizi Nasional tidak muncul.');
         $this->assertStringContainsString('/images/partners/bgn.webp', $html);
@@ -124,18 +124,25 @@ class BladeDesignTest extends TestCase
 
     // ------------------------------------------------------------ verifikasi
 
-    public function test_verification_page_lists_clickable_sample_ids(): void
+    public function test_verification_page_lists_clickable_sample_ids_when_configured(): void
     {
-        $html = $this->get('/verifikasi')->assertOk()->getContent();
+        // Default produksi: daftar contoh KOSONG — mempublikasikan ID nyata
+        // memberi penyerang titik awal yang valid.
+        $plain = $this->get('/verifikasi')->assertOk()->getContent();
+        $this->assertStringNotContainsString('class="sample-id"', $plain);
 
+        config(['dmi.verify_samples' => ['DMI-BNSP-2026-DEMO-0001']]);
+
+        $html = $this->get('/verifikasi')->assertOk()->getContent();
         $this->assertStringContainsString('sample-ids', $html);
         $this->assertStringContainsString('class="sample-id"', $html);
-        $this->assertStringContainsString('DMI-BNSP-2026-BI-0042', $html);
+        $this->assertStringContainsString('DMI-BNSP-2026-DEMO-0001', $html);
+        $this->assertStringNotContainsString('DMI-BNSP-2026-BI-0042-7QX9K2MA', $html);
     }
 
     public function test_certificate_preview_has_frame_stamp_digest_and_print(): void
     {
-        $html = $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042')->assertOk()->getContent();
+        $html = $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk()->getContent();
 
         $this->assertStringContainsString('cert__seal', $html, 'Cap segel visual hilang.');
         $this->assertStringContainsString('cert__stamp', $html);
@@ -143,18 +150,31 @@ class BladeDesignTest extends TestCase
         $this->assertStringContainsString('cap integritas sha-256', $html);
         $this->assertStringContainsString('data-print-certificate', $html);
 
-        // Digest = SHA-256 atas payload kontrak (identik certDigest frontend).
-        $certificate = Certificate::query()->whereKey('DMI-BNSP-2026-BI-0042')->firstOrFail();
-        $expected = hash('sha256', implode('|', [
+        // Cap integritas TIDAK menyertakan nama pemegang. Kalau disertakan,
+        // penonton anonim bisa menebak nama lalu mencocokkan SHA-256 untuk
+        // memastikan tebakan — masking "Hans P****" jadi tidak berguna.
+        $certificate = Certificate::query()->whereKey('DMI-BNSP-2026-BI-0042-7QX9K2MA')->firstOrFail();
+
+        $withoutHolder = strtoupper(hash('sha256', implode('|', [
+            strtoupper($certificate->cert_id),
+            $certificate->scheme,
+            $certificate->unit_group,
+            $certificate->issued->format('Y-m-d'),
+            $certificate->reg_bnsp,
+        ])));
+        $withHolder = strtoupper(hash('sha256', implode('|', [
             strtoupper($certificate->cert_id),
             $certificate->holder,
             $certificate->scheme,
             $certificate->unit_group,
             $certificate->issued->format('Y-m-d'),
             $certificate->reg_bnsp,
-        ]));
+        ])));
+
         $compact = preg_replace('/\s+/', '', (string) preg_match('/<code>([^<]+)<\/code>/', $html, $m) ? $m[1] : '');
-        $this->assertSame(strtoupper($expected), $compact);
+
+        $this->assertSame($withoutHolder, $compact, 'Cap harus dihitung tanpa nama pemegang.');
+        $this->assertNotSame($withHolder, $compact, 'Cap menyertakan nama pemegang — bisa di-brute-force.');
     }
 
     public function test_certificate_frame_uses_double_navy_tangerine_border(): void
@@ -244,8 +264,8 @@ class BladeDesignTest extends TestCase
     {
         $member = User::factory()->create();
 
-        $this->actingAs($member)->get('/admin/pendaftaran/ekspor')->assertForbidden();
-        $this->actingAs($member)->patch('/admin/program/bi-analyst/toggle')->assertForbidden();
+        $this->actingAs($member)->get('/admin/pendaftaran/ekspor')->assertNotFound();
+        $this->actingAs($member)->patch('/admin/program/bi-analyst/toggle')->assertNotFound();
     }
 
     public function test_admin_pages_render_with_new_controls(): void
@@ -286,5 +306,21 @@ class BladeDesignTest extends TestCase
         $html = $this->actingAs($admin)->get('/admin/pendaftaran')->assertOk()->getContent();
 
         $this->assertStringContainsString('badge badge--pending', $html);
+    }
+
+    public function test_tuk_code_is_removed_from_public_views_while_keeping_lsp_license(): void
+    {
+        foreach (['/', '/katalog', '/kontak', '/masuk', '/verifikasi', '/verifikasi?cert=DMI-BNSP-2026-BI-0042-7QX9K2MA'] as $url) {
+            $html = $this->get($url)->assertOk()->getContent();
+            $this->assertStringNotContainsString('TUK-2121-067', $html, "Kode TUK masih muncul pada {$url}.");
+            $this->assertStringNotContainsString('Kode TUK', $html, "Label Kode TUK masih muncul pada {$url}.");
+        }
+
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('BNSP-LSP-2121-ID', $home);
+
+        $renderer = (string) file_get_contents(public_path('js/cert-renderer.js'));
+        $this->assertStringNotContainsString('Penanggung Jawab TUK-2121-067', $renderer);
+        $this->assertStringNotContainsString("fillText('TUK-2121-067'", $renderer);
     }
 }

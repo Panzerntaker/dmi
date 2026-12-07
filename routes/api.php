@@ -18,13 +18,13 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function (): void {
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:auth');
-    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:auth');
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:login');
     Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:auth');
     Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:auth');
 
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('me', [AuthController::class, 'me']);
-        Route::post('logout', [AuthController::class, 'logout']);
+        Route::post('logout', [AuthController::class, 'logout'])->middleware('throttle:auth');
         Route::post('resend-verification', [AuthController::class, 'resendVerification'])->middleware('throttle:auth');
     });
 });
@@ -32,7 +32,7 @@ Route::prefix('auth')->group(function (): void {
 // Program & mitra institusi: baca publik, tulis khusus admin.
 Route::get('programs', [ProgramController::class, 'index']);
 Route::get('partners', [PartnerController::class, 'index']);
-Route::middleware(['auth:sanctum', EnsureAdmin::class])->group(function (): void {
+Route::middleware(['auth:sanctum', EnsureAdmin::class, 'audit.admin'])->group(function (): void {
     Route::post('programs', [ProgramController::class, 'store'])->middleware('throttle:api');
     Route::put('programs/{id}', [ProgramController::class, 'update'])->middleware('throttle:api');
     Route::delete('programs/{id}', [ProgramController::class, 'destroy'])->middleware('throttle:api');
@@ -44,7 +44,11 @@ Route::middleware(['auth:sanctum', EnsureAdmin::class])->group(function (): void
 });
 
 // Pendaftaran
-Route::post('registrations', [RegistrationController::class, 'store'])->middleware('throttle:public-forms');
+// `auth:sanctum` bersifat opsional: guest tetap boleh mendaftar, tetapi bila
+// klien mengirim Bearer token yang valid, pendaftaran HARUS tertaut ke akun
+// tersebut (kalau tidak, peserta tidak bisa melihat/membatalkan pendaftarannya).
+Route::post('registrations', [RegistrationController::class, 'store'])
+    ->middleware(['throttle:registrations', 'auth.sanctum.optional']);
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('registrations/me', [RegistrationController::class, 'mine']);
     Route::patch('registrations/{regCode}/cancel', [RegistrationController::class, 'cancel'])->middleware('throttle:api');
@@ -53,7 +57,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
 // Sertifikat: verifikasi publik + manajemen admin.
 Route::get('certificates/{certId}', [CertificateController::class, 'show'])
     ->where('certId', '[A-Za-z0-9\-]+')
-    ->middleware('throttle:public-forms');
+    ->middleware('throttle:cert-lookup');
 
 // Pesan kontak admisi
 Route::post('inquiries', [InquiryController::class, 'store'])->middleware('throttle:public-forms');
@@ -63,20 +67,20 @@ Route::post('inquiries', [InquiryController::class, 'store'])->middleware('throt
 | API admin (auth:sanctum + allowlist admins)
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth:sanctum', EnsureAdmin::class])->group(function (): void {
-    Route::get('registrations', [RegistrationController::class, 'index']);
+Route::middleware(['auth:sanctum', EnsureAdmin::class, 'audit.admin'])->group(function (): void {
+    Route::get('registrations', [RegistrationController::class, 'index'])->middleware('throttle:api');
     Route::patch('registrations/{regCode}', [RegistrationController::class, 'updateByAdmin'])->middleware('throttle:api');
 
-    Route::get('certificates', [CertificateController::class, 'index']);
+    Route::get('certificates', [CertificateController::class, 'index'])->middleware('throttle:api');
     Route::post('certificates', [CertificateController::class, 'store'])->middleware('throttle:api');
     Route::patch('certificates/{certId}', [CertificateController::class, 'update'])
         ->where('certId', '[A-Za-z0-9\-]+')
         ->middleware('throttle:api');
 
-    Route::get('inquiries', [InquiryController::class, 'index']);
+    Route::get('inquiries', [InquiryController::class, 'index'])->middleware('throttle:api');
     Route::patch('inquiries/{id}', [InquiryController::class, 'update'])->middleware('throttle:api');
 
-    Route::get('admins', [AdminController::class, 'index']);
+    Route::get('admins', [AdminController::class, 'index'])->middleware('throttle:api');
     Route::post('admins', [AdminController::class, 'store'])->middleware('throttle:api');
     Route::delete('admins/{uid}', [AdminController::class, 'destroy'])->middleware('throttle:api');
 });

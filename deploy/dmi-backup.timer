@@ -1,0 +1,19 @@
+[Unit]
+Description=Backup harian Dharma Masagi TUK (SQLite terenkripsi)
+Documentation=file:///var/www/dharmasagi/deploy/BACKUP-RESTORE.md
+After=network-online.target
+Wants=network-online.target
+
+[Timer]
+# 02:30 WIB = 19:30 UTC. Server memakai zona Asia/Jakarta, jadi jam lokal
+# dipakai langsung dan tetap konsisten terhadap DST-free WIB.
+OnCalendar=*-*-* 02:30:00
+# Kalau STB mati saat jadwal, jalankan sekali begitu hidup lagi.
+Persistent=true
+# Sebar sedikit agar tidak bertabrakan dengan rotasi log tengah malam.
+RandomizedDelaySec=300
+AccuracySec=1min
+Unit=dmi-backup.service
+
+[Install]
+WantedBy=timers.target

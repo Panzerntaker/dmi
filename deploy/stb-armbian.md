@@ -11,13 +11,30 @@ Node.js di server, tidak ada `<script>` pada HTML hasil render. CSS berupa satu 
 
 ## 1. Paket sistem (sekali)
 
+PHP 8.2 sudah EOL (security support berakhir 31 Desember 2026), jadi repo
+Sury dipakai untuk memasang PHP 8.3 — versi yang masih menerima patch
+keamanan sampai akhir 2027.
+
 ```bash
 apt-get update
-apt-get install -y nginx php8.2-fpm php8.2-cli php8.2-sqlite3 php8.2-mbstring \
-  php8.2-xml php8.2-curl php8.2-bcmath php8.2-zip php8.2-gd unzip git rsync sqlite3 curl
+apt-get install -y nginx unzip git rsync sqlite3 curl ca-certificates gnupg
+
+# Repo PHP 8.3 (Sury) untuk Debian bookworm
+curl -fsSL https://packages.sury.org/php/apt.gpg \
+  | gpg --dearmor -o /usr/share/keyrings/sury-php.gpg
+chmod 644 /usr/share/keyrings/sury-php.gpg
+echo "deb [signed-by=/usr/share/keyrings/sury-php.gpg] https://packages.sury.org/php/ bookworm main" \
+  > /etc/apt/sources.list.d/sury-php.list
+apt-get update
+apt-get install -y php8.3-fpm php8.3-cli php8.3-sqlite3 php8.3-mbstring \
+  php8.3-xml php8.3-curl php8.3-bcmath php8.3-zip php8.3-gd
+
 curl -sS https://getcomposer.org/installer -o /tmp/ci.php
-php /tmp/ci.php --install-dir=/usr/local/bin --filename=composer
+php8.3 /tmp/ci.php --install-dir=/usr/local/bin --filename=composer
 ```
+
+Verifikasi: `php8.3 -v` harus melaporkan 8.3.x dan
+`php8.3 -r 'echo defined("PASSWORD_ARGON2ID") ? "ok" : "no";'` harus `ok`.
 
 ## 2. Kode
 
@@ -61,8 +78,8 @@ ADMIN_LABEL="Super Admin Utama"
 
 ```bash
 touch database/database.sqlite
-php artisan key:generate --force
-php artisan migrate --force --seed      # AdminSeeder membaca $_ENV; jalankan sebelum config:cache
+php8.3 artisan key:generate --force
+php8.3 artisan migrate --force --seed      # AdminSeeder membaca $_ENV; jalankan sebelum config:cache
 ```
 
 ## 4. Izin berkas
@@ -80,11 +97,11 @@ terbaca `www-data` (gejala kalau terlewat: 500 dengan `require(...api.php): Perm
 ## 5. nginx + PHP-FPM
 
 - Situs: `/etc/nginx/sites-available/dharmasagi` (`listen 80`, root `public/`), default site dimatikan.
-- Pool PHP-FPM: `/etc/php/8.2/fpm/pool.d/dmi.conf` — `pm=static`, `max_children=3`,
+- Pool PHP-FPM: `/etc/php/8.3/fpm/pool.d/dmi.conf` — `pm=static`, `max_children=3`,
   `memory_limit=160M`, opcache 64 MB dengan `validate_timestamps=1`, `revalidate_freq=2`.
 
 `validate_timestamps=0` membuat worker menyajikan kode lama setelah deploy; pakai 1 (biaya
-stat() dua detik sekali tidak terasa pada kotak ini) atau `systemctl reload php8.2-fpm` setiap deploy.
+stat() dua detik sekali tidak terasa pada kotak ini) atau `systemctl reload php8.3-fpm` setiap deploy.
 
 ## 6. Deploy ulang
 
@@ -94,12 +111,12 @@ rsync -az --exclude-from=deploy/rsync-exclude.txt \
 ssh root@100.79.26.53 'cd /var/www/dharmasagi \
   && chown -R root:www-data . && chmod -R g+rX . \
   && chown -R www-data:www-data storage bootstrap/cache database \
-  && php artisan optimize:clear && php artisan config:cache && php artisan view:cache \
-  && systemctl reload php8.2-fpm'
+  && php8.3 artisan optimize:clear && php8.3 artisan config:cache && php8.3 artisan view:cache \
+  && systemctl reload php8.3-fpm'
 ```
 
 Hapus `bootstrap/cache/*.php` bila manifes paket berasal dari mesin yang punya paket `require-dev`
-(gejala: `Class "Laravel\Pail\PailServiceProvider" not found`), lalu `php artisan package:discover`.
+(gejala: `Class "Laravel\Pail\PailServiceProvider" not found`), lalu `php8.3 artisan package:discover`.
 
 ## 7. Verifikasi
 
@@ -133,3 +150,22 @@ Dua penyesuaian yang wajib menyertai tunnel:
 2. nginx site: `set_real_ip_from 127.0.0.1; real_ip_header CF-Connecting-IP;`. Tanpa ini
    seluruh trafik tunnel terlihat datang dari `127.0.0.1`, sehingga `limit_req` (30r/s publik,
    10r/m login) memakai satu ember bersama untuk semua klien.
+
+## 9. Backup harian (WAJIB)
+
+Backup terenkripsi otomatis sudah dipasang. Detail lengkap, termasuk prosedur
+pemulihan langkah demi langkah, ada di [`deploy/BACKUP-RESTORE.md`](BACKUP-RESTORE.md).
+
+```bash
+install -m 700 deploy/dmi-backup.sh /usr/local/bin/dmi-backup.sh
+install -m 644 deploy/dmi-backup.service deploy/dmi-backup.timer /etc/systemd/system/
+mkdir -p /root/.config/dmi && openssl rand -base64 48 > /root/.config/dmi/backup.key
+chmod 600 /root/.config/dmi/backup.key
+systemctl daemon-reload && systemctl enable --now dmi-backup.timer
+systemctl start dmi-backup.service && journalctl -u dmi-backup.service -n 20 --no-pager
+```
+
+Arsip ditulis ke `/var/backups/dharmasagi/`, dienkripsi AES-256 dengan kunci
+`/root/.config/dmi/backup.key`, disimpan 14 hari, dan diverifikasi
+`PRAGMA integrity_check` setelah ditulis. Simpan salinan kunci di luar server —
+tanpa kunci, arsip tidak bisa dibuka.

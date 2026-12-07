@@ -29,7 +29,8 @@ class BatchAndPrerenderTest extends TestCase
     {
         $html = $this->get('/')->assertOk()->getContent();
 
-        $this->assertStringContainsString('<script type="speculationrules">', $html);
+        // CSP nonce wajib ada pada script inline (tanpa 'unsafe-inline').
+        $this->assertMatchesRegularExpression('/<script type="speculationrules" nonce="[^"]+">/', $html);
         $this->assertStringContainsString('"prerender"', $html);
         $this->assertStringContainsString('"eagerness": "moderate"', $html);
         $this->assertStringContainsString('"/admin*"', $html);
@@ -37,10 +38,10 @@ class BatchAndPrerenderTest extends TestCase
         $this->assertStringContainsString("HTMLScriptElement.supports('speculationrules')", $html);
 
         $catalogHtml = $this->get('/katalog')->assertOk()->getContent();
-        $this->assertStringContainsString('<script type="speculationrules">', $catalogHtml);
+        $this->assertMatchesRegularExpression('/<script type="speculationrules" nonce="[^"]+">/', $catalogHtml);
     }
 
-    public function test_public_catalog_and_cert_sample_cache_flush_on_mutation(): void
+    public function test_public_catalog_cache_flushes_on_seat_claim(): void
     {
         Cache::flush();
 
@@ -60,25 +61,35 @@ class BatchAndPrerenderTest extends TestCase
         ])->assertRedirect();
 
         $this->assertFalse(Cache::has(Program::CACHE_PROGRAMS_KEY));
+    }
 
-        $this->get('/verifikasi')->assertOk();
-        $this->assertTrue(Cache::has(Certificate::CACHE_SAMPLES_KEY));
+    /**
+     * Halaman publik TIDAK boleh memuat ID sertifikat asli.
+     *
+     * Dulu /verifikasi menampilkan tiga ID terbaru dari registry sebagai tombol
+     * contoh — artinya setiap pengunjung menerima tiga ID valid gratis, plus
+     * info siapa yang baru disertifikasi. Sekarang daftar contoh kosong secara
+     * default dan hanya bisa diisi eksplisit lewat VERIFY_SAMPLES.
+     */
+    public function test_public_verification_page_does_not_leak_real_certificate_ids(): void
+    {
+        $seeded = Certificate::query()->pluck('cert_id')->all();
+        $this->assertNotEmpty($seeded, 'Seed sertifikat tidak ada; tes ini butuh data nyata.');
 
-        Certificate::create([
-            'cert_id' => 'DMI-BNSP-2026-BI-9998',
-            'holder' => 'Tester Cache Cert',
-            'scheme' => 'Business Intelligence Analyst',
-            'unit_group' => 'J.620100',
-            'issued' => '2026-11-28',
-            'issued_label' => '28 November 2026',
-            'valid_label' => '28 November 2029',
-            'assessor' => 'Yulianawati, SE., M.Pd., C.DMP., Gr.',
-            'reg_bnsp' => 'MET.000.004921 2022',
-            'status' => Certificate::STATUS_ACTIVE,
-            'issued_by_uid' => 'test',
-        ]);
+        $html = $this->get('/verifikasi')->assertOk()->getContent();
 
-        $this->assertFalse(Cache::has(Certificate::CACHE_SAMPLES_KEY));
+        foreach ($seeded as $realId) {
+            $this->assertStringNotContainsString(
+                $realId,
+                $html,
+                "ID sertifikat asli {$realId} dipublikasikan di halaman verifikasi."
+            );
+        }
+
+        // Tombol contoh muncul hanya bila daftar diisi eksplisit.
+        config(['dmi.verify_samples' => ['DMI-BNSP-2026-DEMO-0001']]);
+        $withSamples = $this->get('/verifikasi')->assertOk()->getContent();
+        $this->assertStringContainsString('sample-ids', $withSamples);
     }
 
     public function test_batch_schedule_service_parses_ranges_phases_and_groups(): void

@@ -75,11 +75,11 @@ export const VerifyBand: React.FC<VerifyBandProps> = ({ onOpenVerify }) => {
             Format ID Sertifikat
           </div>
           <code className="block font-mono text-sm font-semibold text-[#0E1F38] dark:text-[#F5935A] mb-4">
-            DMI-BNSP-YYYY-XX-NNNN
+            DMI-BNSP-YYYY-XX-NNNN-XXXXXXXX
           </code>
 
           <div className="space-y-2 mb-4">
-            {['DMI-BNSP-2026-BI-0042', 'DMI-BNSP-2026-DS-0108'].map((sampleId) => (
+            {[].map((sampleId: string) => (
               <button
                 key={sampleId}
                 type="button"
@@ -284,7 +284,7 @@ export const VerifyModal: React.FC<VerifyModalProps> = ({
                 value={certInput}
                 onChange={(e) => setCertInput(e.target.value)}
                 data-testid="verify-cert-input"
-                placeholder="DMI-BNSP-2026-BI-0042"
+                placeholder="DMI-BNSP-2026-XX-0001-7QX9K2MA"
                 aria-label="ID sertifikat"
                 className="flex-1 h-11 px-3.5 rounded-lg border border-[#C9BDA7] dark:border-[#2C4770] bg-white dark:bg-[#0C1A30] font-mono text-sm text-[#0E1F38] dark:text-[#F4EFE6] uppercase focus:outline-none focus:border-[#E05A1E] dark:focus:border-[#F27435]"
               />
@@ -300,7 +300,7 @@ export const VerifyModal: React.FC<VerifyModalProps> = ({
 
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#637083] dark:text-[#8FA0B8]">
               <span>Coba contoh:</span>
-              {['DMI-BNSP-2026-BI-0042', 'DMI-BNSP-2026-DS-0108'].map((id) => (
+              {[].map((id: string) => (
                 <button
                   key={id}
                   type="button"
@@ -339,7 +339,7 @@ export const VerifyModal: React.FC<VerifyModalProps> = ({
                     <p className="text-[#3E4F69] dark:text-[#C7BFAF] leading-relaxed">
                       {wellFormed
                         ? 'Format ID benar, namun tidak ada kredensial dengan nomor tersebut. Periksa kembali karakter pada sertifikat atau hubungi admisi.'
-                        : 'Format yang berlaku adalah DMI-BNSP-TAHUN-KODE-NOMOR, contoh DMI-BNSP-2026-BI-0042.'}
+                        : 'Format yang berlaku adalah DMI-BNSP-TAHUN-KODE-NOMOR-BLOKACAK, contoh DMI-BNSP-2026-XX-0001-7QX9K2MA.'}
                     </p>
                   </div>
                 </div>

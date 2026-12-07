@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Certificate;
 use App\Models\Partner;
 use App\Models\Program;
+use App\Services\VerificationSecurityService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
@@ -20,6 +22,8 @@ use Illuminate\Support\Facades\Cache;
 class SiteController extends Controller
 {
     private const CACHE_TTL_SECONDS = 600;
+
+    public function __construct(private readonly VerificationSecurityService $security) {}
 
     public function home(): View
     {
@@ -94,59 +98,115 @@ class SiteController extends Controller
         ]);
     }
 
-    public function verifikasi(Request $request): View
+    public function verifikasi(Request $request): View|RedirectResponse
     {
-        $raw = strtoupper(trim((string) $request->query('cert', '')));
-        $certificate = null;
-        $searched = $raw !== '';
+        $input = $request->query('cert');
 
-        if ($raw !== '') {
-            $certificate = Certificate::query()
-                ->whereRaw('UPPER(cert_id) = ?', [$raw])
-                ->first();
+        // Parameter non-string (mis. ?cert[]=x) atau kepanjangan ditolak rapi,
+        // bukan memicu TypeError 500.
+        if ($input !== null && (! is_string($input) || mb_strlen($input) > 64)) {
+            return redirect()
+                ->route('verifikasi')
+                ->withErrors(['cert' => 'Format ID sertifikat tidak valid (maksimal 64 karakter).']);
         }
 
-        // Contoh ID yang bisa diklik: ambil dari registry nyata agar tautan tidak
-        // pernah menunjuk sertifikat yang tidak ada.
-        $samples = Cache::remember(
-            Certificate::CACHE_SAMPLES_KEY,
-            self::CACHE_TTL_SECONDS,
-            static fn (): array => Certificate::query()
-                ->where('status', Certificate::STATUS_ACTIVE)
-                ->orderByDesc('issued')
-                ->limit(3)
-                ->pluck('cert_id')
-                ->all()
-        );
+        $raw = strtoupper(trim((string) $input));
+        $certificate = null;
+        $searched = $raw !== '';
+        $isAdmin = $this->security->isAdminViewer($request);
+        $ip = (string) ($request->ip() ?: '127.0.0.1');
+        $blockedByChallenge = false;
+        $challengeError = '';
+
+        if ($searched) {
+            if (! $isAdmin && $this->security->requiresChallengeForId($ip, $raw)) {
+                $attempted = $request->filled('cf-turnstile-response')
+                    || $request->filled('_challenge_token')
+                    || $request->filled('_challenge_answer');
+
+                if ($this->security->verifyChallenge($request)) {
+                    $this->security->clearMisses($ip);
+                } else {
+                    $blockedByChallenge = true;
+                    if ($attempted) {
+                        $challengeError = 'Verifikasi keamanan belum valid atau kedaluwarsa. Silakan selesaikan ulang tantangan.';
+                    }
+                }
+            }
+
+            if (! $blockedByChallenge) {
+                $certificate = Certificate::query()
+                    ->whereRaw('UPPER(cert_id) = ?', [$raw])
+                    ->first();
+
+                // Dihitung untuk SETIAP pencarian, bukan hanya yang gagal:
+                // kalau hanya miss yang dihitung, penebak yang menemukan ID
+                // valid tidak pernah menaikkan penghitung dan PoW terhindari.
+                if (! $isAdmin) {
+                    $this->security->recordLookup($ip);
+                }
+            }
+        }
+
+        // Contoh ID yang bisa diklik.
+        //
+        // SEBELUMNYA daftar ini diambil dari registry nyata (3 sertifikat terbaru).
+        // Itu berarti setiap pengunjung menerima tiga ID valid secara gratis —
+        // sekaligus membocorkan siapa saja yang baru disertifikasi. Sekarang
+        // contoh hanya diambil dari daftar eksplisit di config, kosong secara
+        // default, sehingga produksi tidak mempublikasikan ID nyata sama sekali.
+        $samples = array_values(array_filter(
+            array_map('trim', (array) config('dmi.verify_samples', [])),
+            static fn (string $id): bool => $id !== ''
+        ));
+
+        $challengeRequired = ! $isAdmin && $this->security->requiresChallengeForId($ip, $raw);
+        $turnstileConfigured = $this->security->isTurnstileConfigured();
+        $fallbackChallenge = ($challengeRequired && ! $turnstileConfigured)
+            ? $this->security->makeFallbackChallenge($ip)
+            : null;
+
+        $isMasked = $certificate !== null && $this->security->shouldMaskHolder($request);
+        $displayHolder = $certificate !== null
+            ? ($isMasked ? $this->security->maskHolderName((string) $certificate->holder) : (string) $certificate->holder)
+            : '';
+        // Cap tidak menyertakan nama pemegang, jadi tidak bisa dipakai
+        // membuka masking lewat tebakan nama.
+        $hexDigest = $certificate !== null
+            ? $this->security->certificateDigestHex($certificate)
+            : null;
+        $digest = $hexDigest !== null ? $this->security->formatGroupedDigest($hexDigest) : null;
+
+        $displayTuk = null;
+        $diplomaSub = null;
+        if ($certificate !== null) {
+            $cleanTuk = trim((string) preg_replace('/^TUK-\d+-\d+\s*[-·]\s*/i', '', (string) $certificate->tuk));
+            $displayTuk = $cleanTuk !== '' ? $cleanTuk : (string) config('dmi.name');
+            $diplomaSub = strcasecmp($displayTuk, 'PT Dharma Masagi Indonesia') === 0
+                || strcasecmp($displayTuk, (string) config('dmi.name')) === 0
+                ? 'Lembaga Pelatihan & Tempat Uji Kompetensi'
+                : $displayTuk;
+        }
 
         return view('site.verifikasi', [
             'raw' => $raw,
             'searched' => $searched,
             'certificate' => $certificate,
-            // Cap integritas SHA-256 (sama dengan certDigest pada desain OG).
-            'digest' => $certificate !== null ? $this->digest($certificate) : null,
+            'displayHolder' => $displayHolder,
+            'holderMasked' => $isMasked,
+            'displayTuk' => $displayTuk,
+            'diplomaSub' => $diplomaSub,
+            // Cap integritas SHA-256 selalu dihitung dari data kanonik sertifikat.
+            'digest' => $digest,
+            'hexDigest' => $hexDigest,
             'samples' => $samples,
+            'challengeRequired' => $challengeRequired,
+            'blockedByChallenge' => $blockedByChallenge,
+            'challengeError' => $challengeError,
+            'turnstileSiteKey' => $turnstileConfigured ? $this->security->turnstileSiteKey() : '',
+            'fallbackChallenge' => $fallbackChallenge,
+            'missThreshold' => $this->security->missThreshold(),
         ]);
-    }
-
-    /**
-     * Cap integritas: SHA-256 atas ID|holder|scheme|unitGroup|issued|regBnsp.
-     * Identik dengan certDigest() di src/utils/crypto.ts.
-     */
-    private function digest(Certificate $certificate): string
-    {
-        $payload = implode('|', [
-            strtoupper($certificate->cert_id),
-            $certificate->holder,
-            $certificate->scheme,
-            $certificate->unit_group,
-            $certificate->issued?->format('Y-m-d') ?? '',
-            $certificate->reg_bnsp,
-        ]);
-
-        $hex = hash('sha256', $payload);
-
-        return trim(chunk_split(strtoupper($hex), 8, ' '));
     }
 
     public function kontak(): View

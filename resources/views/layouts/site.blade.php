@@ -14,13 +14,40 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="@yield('description', $dmi['intro'])">
-    <title>@yield('title', $dmi['name'].' · '.$dmi['tuk'])</title>
+    @hasSection('robots')
+        <meta name="robots" content="@yield('robots')">
+    @endif
+    <title>@yield('title', $dmi['name'])</title>
     <link rel="icon" href="{{ asset('images/dmi-brand-mark.png') }}" type="image/png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" >
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"></noscript>
-    <script>
+    <script nonce="@cspNonce">
+    // Aksi generik pengganti atribut inline (CSP tanpa 'unsafe-inline').
+    document.addEventListener('change', function (ev) {
+        var el = ev.target;
+        if (el && el.hasAttribute && el.hasAttribute('data-auto-submit') && el.form) {
+            el.form.submit();
+        }
+    }, true);
+    document.addEventListener('submit', function (ev) {
+        var form = ev.target;
+        var msg = form && form.getAttribute ? form.getAttribute('data-confirm') : null;
+        if (msg && !window.confirm(msg)) {
+            ev.preventDefault();
+        }
+    }, true);
+    document.addEventListener('error', function (ev) {
+        var img = ev.target;
+        if (!img || img.tagName !== 'IMG') return;
+        if (img.hasAttribute('data-monogram-fallback')) {
+            var box = img.parentNode;
+            if (box) box.textContent = box.getAttribute('data-monogram') || '';
+        } else if (img.hasAttribute('data-remove-on-error')) {
+            img.remove();
+        }
+    }, true);
         (function () {
             try {
                 var saved = localStorage.getItem('dmi_theme');
@@ -32,7 +59,7 @@
         })();
     </script>
     <link rel="stylesheet" href="{{ asset('css/dmi.css') }}?v={{ filemtime(public_path('css/dmi.css')) }}">
-    <script type="speculationrules">
+    <script type="speculationrules" nonce="@cspNonce">
     {
         "prerender": [
             {
@@ -149,9 +176,9 @@
             <div>
                 <img class="footer__logo" src="{{ asset('images/dmi-footer-logo.png') }}" alt="{{ $dmi['name'] }}">
                 <p class="footer__about">
-                    Tempat Uji Kompetensi {{ $dmi['tuk'] }} di bawah induk {{ $dmi['parent_lsp'] }} ({{ $dmi['lsp'] }}). Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.
+                    Lembaga Pelatihan Kerja dan Tempat Uji Kompetensi di bawah induk {{ $dmi['parent_lsp'] }} ({{ $dmi['lsp'] }}). Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.
                 </p>
-                <p class="footer__license">{{ $dmi['tuk'] }} · {{ $dmi['lsp'] }}</p>
+                <p class="footer__license">{{ $dmi['lsp'] }} &middot; {{ $dmi['parent_lsp'] }}</p>
             </div>
 
             <div class="footer__cols">
@@ -191,8 +218,9 @@
     </div>
 </footer>
 
+<script src="{{ asset('js/pow-solver.js') }}?v={{ filemtime(public_path('js/pow-solver.js')) }}" defer></script>
 <script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}" defer></script>
-<script>
+<script nonce="@cspNonce">
 (function () {
     // 1. Toggle tema gelap / terang dengan Radial View Transition + fallback
     var themeTimer = null;
@@ -518,7 +546,7 @@
             certId + ' · ' + webp.width + '×' + webp.height + 'px · ' + webp.mimeType + ' (' + webp.sizeKb + ' KB)';
         var dl = lightbox.querySelector('[data-lightbox-download]');
         dl.onclick = function () {
-            if (window.DmiCert) window.DmiCert.downloadWebp(certId, webp.dataUrl);
+            if (window.DmiCert) window.DmiCert.downloadPdf(certId, webp.dataUrl);
         };
         lightbox.classList.add('is-open');
     };
@@ -547,7 +575,7 @@
                     b.addEventListener('click', function () { openLightbox(certData.certId, webp); });
                 });
                 pageWebpPanel.querySelector('[data-page-download]').addEventListener('click', function () {
-                    window.DmiCert.downloadWebp(certData.certId, webp.dataUrl);
+                    window.DmiCert.downloadPdf(certData.certId, webp.dataUrl);
                 });
                 pageWebpPanel.classList.remove('is-hidden');
                 var ssrCard = document.getElementById('kartu-sertifikat');
@@ -566,6 +594,79 @@
         var vForm = verifyModal.querySelector('[data-verify-modal-form]');
         var vResult = verifyModal.querySelector('[data-verify-modal-result]');
         var vSubmit = verifyModal.querySelector('[data-verify-modal-submit]');
+        var vChallengeBox = verifyModal.querySelector('[data-verify-modal-challenge]');
+        var modalChallengeState = { turnstileToken: '', challengeToken: '', challengeAnswer: '' };
+        var turnstileScriptLoaded = false;
+
+        var clearModalChallenge = function () {
+            modalChallengeState = { turnstileToken: '', challengeToken: '', challengeAnswer: '' };
+            if (vChallengeBox) {
+                vChallengeBox.innerHTML = '';
+                vChallengeBox.classList.add('is-hidden');
+            }
+        };
+
+        var showModalChallenge = function (meta) {
+            if (!vChallengeBox) return;
+            vChallengeBox.classList.remove('is-hidden');
+            if (meta && meta.turnstileConfigured && meta.siteKey) {
+                vChallengeBox.innerHTML =
+                    '<div class="verify-challenge-box__head"><strong>Verifikasi Keamanan Diperlukan</strong>' +
+                    '<span>Selesaikan Cloudflare Turnstile lalu klik Verifikasi kembali.</span></div>' +
+                    '<div data-modal-turnstile-slot></div>';
+                var slot = vChallengeBox.querySelector('[data-modal-turnstile-slot]');
+                var mountWidget = function () {
+                    if (window.turnstile && slot) {
+                        window.turnstile.render(slot, {
+                            sitekey: meta.siteKey,
+                            callback: function (tok) { modalChallengeState.turnstileToken = tok || ''; }
+                        });
+                    }
+                };
+                if (window.turnstile) {
+                    mountWidget();
+                } else if (!turnstileScriptLoaded) {
+                    turnstileScriptLoaded = true;
+                    window.__dmiTurnstileOnLoad = mountWidget;
+                    var tsScript = document.createElement('script');
+                    var hostNonceEl = document.querySelector('script[nonce]');
+                    if (hostNonceEl && hostNonceEl.nonce) tsScript.nonce = hostNonceEl.nonce;
+                    tsScript.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__dmiTurnstileOnLoad';
+                    tsScript.async = true;
+                    document.head.appendChild(tsScript);
+                }
+                return;
+            }
+            if (meta && meta.challenge && meta.challenge.token) {
+                modalChallengeState.challengeToken = meta.challenge.token;
+                modalChallengeState.challengeAnswer = '';
+                vChallengeBox.innerHTML =
+                    '<div class="verify-challenge-box__head"><strong>Verifikasi Keamanan Diperlukan</strong>' +
+                    '<span>Aktif setelah beberapa percobaan pencarian gagal. Menghitung bukti kerja…</span></div>';
+                solveModalPow(meta.challenge);
+            }
+        };
+
+        // Proof-of-work: hitung nonce SHA-256 di klien agar bot tidak bisa
+        // menjawab tantangan tanpa biaya komputasi (dulu: soal aritmetika).
+        var solveModalPow = function (challenge) {
+            var label = vChallengeBox.querySelector('span');
+            var finish = function (nonce) {
+                if (!nonce) {
+                    if (label) label.textContent = 'Gagal menghitung bukti kerja. Muat ulang halaman.';
+                    return;
+                }
+                modalChallengeState.challengeAnswer = nonce;
+                if (label) label.textContent = 'Bukti kerja selesai. Klik Verifikasi untuk melanjutkan.';
+            };
+            if (!window.DmiPow) {
+                if (label) label.textContent = 'Pemecah bukti kerja tidak termuat. Muat ulang halaman.';
+                return;
+            }
+            window.setTimeout(function () {
+                finish(window.DmiPow.solve(challenge.challenge, challenge.difficulty));
+            }, 0);
+        };
 
         var closeVerify = function () {
             verifyModal.classList.remove('is-open');
@@ -573,15 +674,21 @@
         };
 
         var renderNotFound = function (id) {
-            var wellFormed = /^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}$/.test(id);
+            var wellFormed = /^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}(-[0-9A-HJKMNP-TV-Z]{8})?$/.test(id);
             vResult.innerHTML =
                 '<div class="alert alert--error" style="margin-bottom:0"><strong>' +
                 (wellFormed ? 'ID tidak terdaftar pada basis data TUK' : 'Format ID tidak dikenali') +
                 ' (' + escHtml(id) + ')</strong><p style="margin-top:4px;font-size:13px">' +
                 (wellFormed
                     ? 'Format ID benar, namun tidak ada kredensial dengan nomor tersebut.'
-                    : 'Format yang berlaku adalah DMI-BNSP-TAHUN-KODE-NOMOR, contoh DMI-BNSP-2026-BI-0042.') +
+                    : 'Format yang berlaku adalah DMI-BNSP-TAHUN-KODE-NOMOR-BLOKACAK, contoh DMI-BNSP-2026-XX-0001-7QX9K2MA.') +
                 '</p></div>';
+        };
+
+        var renderChallengePrompt = function (msg) {
+            vResult.innerHTML =
+                '<div class="alert alert--warn" style="margin-bottom:0"><strong>Verifikasi Keamanan Diperlukan</strong>' +
+                '<p style="margin-top:4px;font-size:13px">' + escHtml(msg || 'Selesaikan verifikasi di atas lalu klik Verifikasi kembali.') + '</p></div>';
         };
 
         var runLookup = function (rawId) {
@@ -592,15 +699,40 @@
                 return;
             }
             if (vSubmit) { vSubmit.disabled = true; vSubmit.textContent = 'Memeriksa...'; }
-            fetch('/api/certificates/' + encodeURIComponent(clean), { headers: { 'Accept': 'application/json' } })
+            var reqHeaders = { 'Accept': 'application/json' };
+            if (modalChallengeState.turnstileToken) {
+                reqHeaders['X-Turnstile-Token'] = modalChallengeState.turnstileToken;
+            }
+            if (modalChallengeState.challengeToken && modalChallengeState.challengeAnswer) {
+                reqHeaders['X-Verify-Challenge-Token'] = modalChallengeState.challengeToken;
+                reqHeaders['X-Verify-Challenge-Answer'] = modalChallengeState.challengeAnswer;
+            }
+            fetch('/api/certificates/' + encodeURIComponent(clean), { headers: reqHeaders })
                 .then(function (res) {
-                    if (!res.ok) throw new Error('Not found');
-                    return res.json();
+                    return res.json().catch(function () { return {}; }).then(function (data) {
+                        if (res.status === 422 || res.status === 429) {
+                            showModalChallenge(data);
+                            var challengeErr = new Error(data.message || 'Verifikasi keamanan diperlukan.');
+                            challengeErr.isChallenge = true;
+                            throw challengeErr;
+                        }
+                        if (!res.ok) {
+                            if (data && data.turnstileRequired) {
+                                showModalChallenge(data);
+                            }
+                            throw new Error('Not found');
+                        }
+                        clearModalChallenge();
+                        return data;
+                    });
                 })
                 .then(function (cert) {
                     if (!window.DmiCert) return;
                     return window.DmiCert.renderToWebp(cert).then(function (webp) {
                         var isRevoked = cert.status === 'revoked';
+                        var privacyBadge = cert.holderMasked
+                            ? ' <span class="verify-privacy-note">Privasi UU PDP · Disamarkan sebagian</span>'
+                            : '';
                         vResult.innerHTML =
                             '<div class="verify-result-card ' + (isRevoked ? 'verify-result-card--revoked' : '') + '">' +
                             '<div class="verify-result-card__head">' +
@@ -613,17 +745,21 @@
                             escHtml(webp.mimeType) + ' · ' + webp.sizeKb + ' KB</span></span>' +
                             '<div style="display:flex;gap:8px">' +
                             '<button type="button" class="btn btn--soft btn--sm" data-modal-zoom>Perbesar</button>' +
-                            '<button type="button" class="btn btn--sm" data-modal-dl>Simpan WebP</button>' +
+                            '<button type="button" class="btn btn--sm" data-modal-dl>Simpan PDF</button>' +
                             '<a class="btn btn--ghost btn--sm" href="/verifikasi?cert=' + encodeURIComponent(cert.certId) + '">Halaman Cetak</a>' +
                             '</div></div>' +
                             '<div class="webp-frame"><button type="button" class="webp-frame__btn" data-modal-zoom><img src="' + webp.dataUrl + '" alt="Sertifikat ' + escHtml(cert.certId) + '"></button></div>' +
-                            '<div><div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--ink)">' + escHtml(cert.holder) + '</div>' +
+                            '<div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">' +
+                            '<div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--ink)">' + escHtml(cert.holder) + '</div>' +
+                            privacyBadge + '</div>' +
                             '<div style="font-size:13.5px;font-weight:500;color:var(--accent-strong)">' + escHtml(cert.scheme) + '</div></div>' +
                             '<dl class="verify-dl">' +
                             '<div><dt>Skema / Grup Unit</dt><dd>' + escHtml(cert.scheme) + ' / ' + escHtml(cert.unitGroup) + '</dd></div>' +
                             '<div><dt>Asesor</dt><dd>' + escHtml(cert.assessor) + '</dd></div>' +
                             '<div><dt>No. Registrasi BNSP</dt><dd style="font-family:var(--font-mono)">' + escHtml(cert.regBnsp) + '</dd></div>' +
                             '<div><dt>Masa Berlaku</dt><dd>' + escHtml(cert.issuedLabel) + ' s/d ' + escHtml(cert.validLabel) + '</dd></div>' +
+                            '<div><dt>Gelombang / Batch</dt><dd>' + escHtml(cert.batchLabel || '—') + '</dd></div>' +
+                            '<div><dt>Versi Template</dt><dd style="font-family:var(--font-mono)">' + escHtml(cert.templateVersion || '—') + '</dd></div>' +
                             '</dl>' +
                             '<div class="curriculum-box"><div style="font-family:var(--font-mono);font-size:10.5px;color:var(--ink-muted);margin-bottom:4px">CAP INTEGRITAS / SHA-256</div>' +
                             '<div style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink);word-break:break-all">' + escHtml(webp.groupedDigest) + '</div></div>' +
@@ -633,11 +769,15 @@
                             btn.addEventListener('click', function () { openLightbox(cert.certId, webp); });
                         });
                         vResult.querySelector('[data-modal-dl]').addEventListener('click', function () {
-                            window.DmiCert.downloadWebp(cert.certId, webp.dataUrl);
+                            window.DmiCert.downloadPdf(cert.certId, webp.dataUrl);
                         });
                     });
                 })
-                .catch(function () {
+                .catch(function (err) {
+                    if (err && err.isChallenge) {
+                        renderChallengePrompt(err.message);
+                        return;
+                    }
                     renderNotFound(clean);
                 })
                 .finally(function () {

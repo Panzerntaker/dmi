@@ -1,6 +1,6 @@
 @extends('layouts.site')
 
-@section('title', 'PT. Dharma Masagi Indonesia · TUK-2121-067')
+@section('title', 'PT. Dharma Masagi Indonesia')
 
 @section('content')
 @php
@@ -29,7 +29,7 @@
         <div class="hero__split">
             <div class="hero__left">
                 <div>
-                    <p class="hero__eyebrow">{{ $dmi['tuk'] }} &middot; {{ $dmi['lsp'] }} &middot; {{ $dmi['tagline'] }}</p>
+                    <p class="hero__eyebrow">{{ $dmi['lsp'] }} &middot; {{ $dmi['tagline'] }}</p>
                     <h1>{{ $dmi['headline'] }}</h1>
                     <p class="hero__lead">{{ $dmi['intro'] }}</p>
 
@@ -102,7 +102,7 @@
         <div class="visi-band">
             <div class="visi-band__head">
                 <h2>Visi &amp; Misi Perusahaan</h2>
-                <span class="visi-band__meta">Profil institusi &middot; {{ $dmi['tuk'] }}</span>
+                <span class="visi-band__meta">Profil institusi &middot; {{ $dmi['short'] }}</span>
             </div>
 
             <div class="visi-grid">
@@ -183,7 +183,7 @@
     <div class="wrap">
         <div class="section__head section__head--catalog">
             <div class="section__head-copy">
-                <span class="mono">02 &middot; Katalog Skema &middot; {{ $dmi['tuk'] }}</span>
+                <span class="mono">02 &middot; Katalog Skema &middot; {{ $dmi['short'] }}</span>
                 <h2>Katalog Program Sertifikasi &amp; Pelatihan</h2>
                 <p>Skema sertifikasi BNSP berbasis SKKNI dan pelatihan teknis mandiri. Pelaksanaan teori online dan uji kompetensi tatap muka di laboratorium TUK Bekasi.</p>
             </div>
@@ -257,7 +257,7 @@
             <span class="mono" style="display:block;margin-bottom:8px">03 &middot; Verifikasi Sertifikat</span>
             <h2 style="font-size:clamp(24px,3vw,32px);margin-bottom:12px">Periksa keaslian sertifikat dalam satu langkah.</h2>
             <p class="verify-band-lead">
-                Setiap sertifikat yang diterbitkan {{ $dmi['tuk'] }} memiliki ID unik, pratinjau sertifikat terformat, dan cap integritas SHA-256 atas data pemegangnya. Pemeriksaan tidak memerlukan akun dan tidak menampilkan data melebihi yang tercetak pada sertifikat.
+                Setiap sertifikat yang diterbitkan {{ $dmi['name'] }} memiliki ID unik, pratinjau sertifikat terformat, dan cap integritas SHA-256 atas data pemegangnya. Pemeriksaan tidak memerlukan akun dan tidak menampilkan data melebihi yang tercetak pada sertifikat.
             </p>
 
             <ol class="steps-list">
@@ -286,16 +286,18 @@
 
         <div class="spec-card">
             <div class="spec-card__label">Format ID Sertifikat</div>
-            <code class="spec-card__format">DMI-BNSP-YYYY-XX-NNNN</code>
+            <code class="spec-card__format">DMI-BNSP-YYYY-XX-NNNN-XXXXXXXX</code>
 
-            <div class="sample-ids">
-                @foreach (['DMI-BNSP-2026-BI-0042', 'DMI-BNSP-2026-DS-0108'] as $sampleId)
-                    <button type="button" class="sample-id" data-open-verify="{{ $sampleId }}">
-                        <span>{{ $sampleId }}</span>
-                        <span class="sample-id__cta">Uji</span>
-                    </button>
-                @endforeach
-            </div>
+            @if (! empty($dmi['verify_samples']))
+                <div class="sample-ids">
+                    @foreach ($dmi['verify_samples'] as $sampleId)
+                        <button type="button" class="sample-id" data-open-verify="{{ $sampleId }}">
+                            <span>{{ $sampleId }}</span>
+                            <span class="sample-id__cta">Uji</span>
+                        </button>
+                    @endforeach
+                </div>
+            @endif
 
             <div class="scheme-legend">
                 <div><code>BI</code><span>Business Intelligence</span></div>
@@ -336,7 +338,7 @@
                                 loading="lazy"
                                 decoding="async"
                                 referrerpolicy="no-referrer"
-                                onerror="var box=this.parentNode;box.textContent=box.getAttribute('data-monogram');"
+                                data-monogram-fallback
                             >
                         @else
                             <span>{{ $partner['shortCode'] }}</span>
@@ -380,7 +382,7 @@
                             decoding="async"
                             referrerpolicy="no-referrer"
                             style="object-position:{{ $person['focal'] }}"
-                            onerror="this.remove();"
+                            data-remove-on-error
                         >
                         <div class="person__scrim" aria-hidden="true"></div>
                     </div>

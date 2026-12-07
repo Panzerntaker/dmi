@@ -6,6 +6,8 @@
 .env
 .env.backup
 .env.production
+.env.*
+!.env.example
 /auth.json
 
 # Build frontend (dibangun saat deploy: `npm run build` -> public/dist)

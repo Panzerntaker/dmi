@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Http\Controllers\Api\AuthController;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -10,7 +11,7 @@ class AuthApiTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_register_returns_camel_case_user_and_token(): void
+    public function test_register_creates_account_with_uniform_response(): void
     {
         $response = $this->postJson('/api/auth/register', [
             'name' => 'Peserta Baru',
@@ -19,25 +20,70 @@ class AuthApiTest extends TestCase
             'password_confirmation' => 'Rahasia123!',
         ]);
 
-        $response->assertCreated()
-            ->assertJsonStructure(['user' => ['uid', 'email', 'displayName', 'role', 'emailVerified'], 'token'])
-            ->assertJsonPath('user.email', 'peserta.baru@example.com')
-            ->assertJsonPath('user.role', 'member')
-            ->assertJsonPath('user.displayName', 'Peserta Baru');
+        // Respons sengaja tidak memuat user/token: bentuk respons harus sama
+        // dengan kasus email duplikat, kalau tidak perbedaannya jadi oracle.
+        $response->assertCreated()->assertJsonStructure(['message']);
+        $response->assertJsonMissingPath('token');
+        $response->assertJsonMissingPath('user');
 
         $this->assertDatabaseHas('users', ['email' => 'peserta.baru@example.com', 'role' => 'member']);
+
+        // Akun yang baru dibuat bisa langsung dipakai lewat endpoint login.
+        $this->postJson('/api/auth/login', [
+            'email' => 'peserta.baru@example.com',
+            'password' => 'Rahasia123!',
+        ])->assertOk()->assertJsonStructure(['user' => ['uid', 'email', 'displayName', 'role', 'emailVerified'], 'token']);
     }
 
-    public function test_register_rejects_duplicate_email(): void
+    public function test_register_duplicate_email_response_is_indistinguishable(): void
     {
         User::factory()->create(['email' => 'ganda@example.com']);
 
-        $this->postJson('/api/auth/register', [
+        $payload = [
             'name' => 'Peserta Ganda',
             'email' => 'ganda@example.com',
             'password' => 'Rahasia123!',
             'password_confirmation' => 'Rahasia123!',
-        ])->assertStatus(422)->assertJsonValidationErrors('email');
+        ];
+
+        $duplicate = $this->postJson('/api/auth/register', $payload);
+
+        // Status dan body harus identik dengan pendaftaran yang berhasil.
+        $duplicate->assertCreated()->assertJsonStructure(['message']);
+
+        $fresh = $this->postJson('/api/auth/register', [
+            'name' => 'Peserta Lain',
+            'email' => 'lain@example.com',
+            'password' => 'Rahasia123!',
+            'password_confirmation' => 'Rahasia123!',
+        ]);
+
+        $this->assertSame(
+            $fresh->getContent(),
+            $duplicate->getContent(),
+            'Body respons daftar untuk email duplikat berbeda dari email baru (oracle enumerasi).'
+        );
+        $this->assertSame($fresh->getStatusCode(), $duplicate->getStatusCode());
+    }
+
+    public function test_register_rejects_disposable_email_domains(): void
+    {
+        foreach (['orang@mailinator.com', 'orang@guerrillamail.com', 'orang@tempmail.net'] as $email) {
+            $this->postJson('/api/auth/register', [
+                'name' => 'Peserta Temp',
+                'email' => $email,
+                'password' => 'Rahasia123!',
+                'password_confirmation' => 'Rahasia123!',
+            ])->assertStatus(422)->assertJsonValidationErrors('email');
+        }
+
+        // Domain institusi / penyedia normal tetap diterima.
+        $this->postJson('/api/auth/register', [
+            'name' => 'Peserta Sah',
+            'email' => 'peserta.sah@gmail.com',
+            'password' => 'Rahasia123!',
+            'password_confirmation' => 'Rahasia123!',
+        ])->assertCreated();
     }
 
     public function test_register_rejects_password_confirmation_mismatch(): void
@@ -130,5 +176,104 @@ class AuthApiTest extends TestCase
             ->postJson('/api/auth/resend-verification')
             ->assertOk()
             ->assertJsonStructure(['message']);
+    }
+
+    public function test_login_takes_similar_time_for_unknown_email(): void
+    {
+        // Anti-enumerasi berbasis waktu: email tak terdaftar harus tetap
+        // menjalankan satu verifikasi argon2id (dummy hash), bukan langsung
+        // menolak. Tanpa ini selisihnya lebih dari satu detik.
+        $existing = User::factory()->create(['password' => \Illuminate\Support\Facades\Hash::make('Str0ngPass!7781')]);
+
+        $timeFor = function (string $email) {
+            $start = hrtime(true);
+            $this->postJson('/api/auth/login', [
+                'email' => $email,
+                'password' => 'salah-total-123',
+            ])->assertStatus(422);
+            return (hrtime(true) - $start) / 1_000_000;
+        };
+
+        $known = $timeFor($existing->email);
+        $unknown = $timeFor('tidak-ada-'.uniqid().'@example.com');
+
+        // Toleransi lebar: yang diuji adalah "tidak ada jalan pintas instan",
+        // bukan konstanta waktu yang presisi.
+        $this->assertGreaterThan(
+            0.4,
+            $unknown,
+            'Login untuk email tak terdaftar kembali terlalu cepat (timing oracle).'
+        );
+        $this->assertLessThan(
+            400,
+            abs($known - $unknown),
+            'Selisih waktu login email ada vs tidak ada terlalu besar.'
+        );
+    }
+
+    /**
+     * Invarian yang mudah rusak tanpa terasa: konstanta DUMMY_HASH harus
+     * memakai parameter argon2id yang SAMA dengan config/hashing.php.
+     *
+     * Kalau biaya hash diturunkan (mis. m=65536 -> m=19456) tetapi DUMMY_HASH
+     * tidak ikut diperbarui, jalur "email tidak terdaftar" menjadi jauh lebih
+     * lambat daripada jalur normal — timing oracle terbuka kembali, justru
+     * sebagai efek samping dari penghematan RAM. Sebaliknya, kalau DUMMY_HASH
+     * lebih murah daripada hash tersimpan, email asing terdeteksi dari cepatnya
+     * respons. Uji ini mengunci keduanya.
+     */
+    public function test_dummy_hash_cost_matches_configured_cost(): void
+    {
+        $reflection = new \ReflectionClass(AuthController::class);
+        $dummy = $reflection->getConstant('DUMMY_HASH');
+
+        $this->assertIsString($dummy);
+        $this->assertStringStartsWith('$argon2id$', $dummy, 'DUMMY_HASH bukan argon2id.');
+
+        preg_match('/m=(\d+),t=(\d+),p=(\d+)/', $dummy, $m);
+
+        $this->assertSame(
+            (int) config('hashing.argon.memory'),
+            (int) ($m[1] ?? 0),
+            'Parameter memory DUMMY_HASH tidak sama dengan config hashing.argon.memory.'
+        );
+        $this->assertSame(
+            (int) config('hashing.argon.time'),
+            (int) ($m[2] ?? 0),
+            'Parameter time DUMMY_HASH tidak sama dengan config hashing.argon.time.'
+        );
+        $this->assertSame(
+            (int) config('hashing.argon.threads'),
+            (int) ($m[3] ?? 0),
+            'Parameter threads DUMMY_HASH tidak sama dengan config hashing.argon.threads.'
+        );
+    }
+
+    public function test_stored_hash_is_rehashed_to_current_cost_on_login(): void
+    {
+        // Hash lama berbiaya tinggi (m=65536,t=4) tetap bisa diverifikasi, tetapi
+        // setelah login sukses harus dinaikkan ke biaya konfigurasi sekarang.
+        $legacy = password_hash('Rahasia123!', PASSWORD_ARGON2ID, [
+            'memory_cost' => 65536,
+            'time_cost' => 4,
+            'threads' => 1,
+        ]);
+
+        // Ditulis lewat query builder, bukan model: cast `hashed` menolak nilai
+        // yang parameternya berbeda dari konfigurasi sekarang (RuntimeException),
+        // sehingga hash warisan hanya bisa disimulasikan di lapisan DB.
+        $user = User::factory()->create(['email' => 'lama@example.com']);
+        User::query()->whereKey($user->getKey())->update(['password' => $legacy]);
+
+        $this->postJson('/api/auth/login', [
+            'email' => 'lama@example.com',
+            'password' => 'Rahasia123!',
+        ])->assertOk();
+
+        $hash = (string) $user->fresh()->password;
+        preg_match('/m=(\d+),t=(\d+)/', $hash, $m);
+
+        $this->assertSame((int) config('hashing.argon.memory'), (int) ($m[1] ?? 0), 'Hash lama tidak di-rehash.');
+        $this->assertSame((int) config('hashing.argon.time'), (int) ($m[2] ?? 0), 'Hash lama tidak di-rehash.');
     }
 }

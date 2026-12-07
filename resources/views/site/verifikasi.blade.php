@@ -1,6 +1,11 @@
 @extends('layouts.site')
 
-@section('title', 'Verifikasi Sertifikat · TUK-2121-067')
+@section('title', 'Verifikasi Sertifikat · PT Dharma Masagi Indonesia')
+
+{{-- Halaman hasil verifikasi tidak boleh diindeks: URL-nya memuat ID sertifikat,
+     dan ID yang terindeks mesin pencari = daftar target siap pakai untuk
+     ditebak/diverifikasi otomatis. --}}
+@section('robots', 'noindex, nofollow, noarchive')
 
 @section('content')
 @php
@@ -8,6 +13,7 @@
 @endphp
 <section class="section section--plain">
     <div class="wrap">
+        @include('partials.flash')
         <div class="verify-shell">
             <div class="section__head section__head--catalog">
                 <div class="section__head-copy">
@@ -17,49 +23,91 @@
                 </div>
                 <div class="section__right">
                     <span class="section__right-label">Lembaga Penerbit</span>
-                    <span class="section__right-value">{{ $dmi['tuk'] }}</span>
+                    <span class="section__right-value">{{ $dmi['short'] }}</span>
                 </div>
             </div>
 
-            <form class="verify-form" method="GET" action="{{ route('verifikasi') }}" style="margin-bottom:14px">
-                <input
-                    type="text"
-                    name="cert"
-                    value="{{ $raw }}"
-                    placeholder="DMI-BNSP-2026-BI-0042"
-                    aria-label="ID Sertifikat"
-                    autocomplete="off"
-                    spellcheck="false"
-                    required
-                >
-                <button class="btn btn--accent btn--lg" type="submit">Verifikasi</button>
+            <form class="verify-form-wrap" method="GET" action="{{ route('verifikasi') }}" style="margin-bottom:14px">
+                <div class="verify-form">
+                    <input
+                        type="text"
+                        name="cert"
+                        value="{{ $raw }}"
+                        placeholder="DMI-BNSP-2026-XX-0001-7QX9K2MA"
+                        aria-label="ID Sertifikat"
+                        autocomplete="off"
+                        spellcheck="false"
+                        required
+                    >
+                    <button class="btn btn--accent btn--lg" type="submit">Verifikasi</button>
+                </div>
+
+                @if ($challengeRequired)
+                    <div class="verify-challenge-box" data-verify-challenge-box>
+                        <div class="verify-challenge-box__head">
+                            <strong>Verifikasi Keamanan Diperlukan</strong>
+                            <span>Aktif setelah {{ $missThreshold }} pencarian sertifikat dari koneksi Anda. Setiap pencarian dihitung, berhasil maupun tidak.</span>
+                        </div>
+                        @if ($turnstileSiteKey !== '')
+                            <div class="cf-turnstile" data-sitekey="{{ $turnstileSiteKey }}" data-theme="auto"></div>
+                            <script nonce="@cspNonce" src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+                        @elseif ($fallbackChallenge !== null)
+                            <div class="verify-challenge-box__row" data-pow-box
+                                 data-pow-challenge="{{ $fallbackChallenge['challenge'] }}"
+                                 data-pow-difficulty="{{ $fallbackChallenge['difficulty'] }}">
+                                <label for="verifyChallengeAnswer">
+                                    {{ $fallbackChallenge['prompt'] }}
+                                    <span data-pow-status style="display:block;font-size:12px;color:var(--ink-muted);margin-top:2px">Menghitung bukti kerja…</span>
+                                </label>
+                                <input type="hidden" name="_challenge_token" value="{{ $fallbackChallenge['token'] }}">
+                                <input type="hidden" name="_challenge_answer" value="" data-pow-answer>
+                                <noscript>
+                                    <span style="font-size:12.5px;color:var(--danger)">
+                                        JavaScript diperlukan untuk menyelesaikan verifikasi keamanan.
+                                    </span>
+                                </noscript>
+                            </div>
+                        @endif
+                    </div>
+                @endif
             </form>
 
-            <div class="sample-ids" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:24px">
-                <span style="font-size:12px;color:var(--ink-muted)">Coba contoh:</span>
-                @foreach ($samples as $sample)
-                    <a class="sample-id" href="{{ route('verifikasi', ['cert' => $sample]) }}" style="width:auto;height:32px;padding:0 12px;font-size:11.5px">
-                        <span>{{ $sample }}</span>
-                    </a>
-                @endforeach
-            </div>
+            @if (! empty($samples))
+                <div class="sample-ids" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:24px">
+                    <span style="font-size:12px;color:var(--ink-muted)">Coba contoh:</span>
+                    @foreach ($samples as $sample)
+                        <a class="sample-id" href="{{ route('verifikasi', ['cert' => $sample]) }}" style="width:auto;height:32px;padding:0 12px;font-size:11.5px">
+                            <span>{{ $sample }}</span>
+                        </a>
+                    @endforeach
+                </div>
+            @endif
 
-            @if (! $searched)
+            @if ($blockedByChallenge)
+                <div class="alert alert--warn" data-testid="verify-challenge-blocked" role="status">
+                    <strong>{{ $challengeError !== '' ? $challengeError : 'Pencarian sementara membutuhkan verifikasi keamanan.' }}</strong>
+                    <span style="display:block;margin-top:4px;font-size:13px">
+                        Selesaikan verifikasi di atas lalu klik tombol Verifikasi untuk melanjutkan.
+                    </span>
+                </div>
+            @elseif (! $searched)
                 <div class="spec-card">
                     <div class="spec-card__label">Format ID Sertifikat</div>
-                    <code class="spec-card__format">DMI-BNSP-YYYY-XX-NNNN</code>
+                    <code class="spec-card__format">DMI-BNSP-YYYY-XX-NNNN-XXXXXXXX</code>
                     <p style="font-size:13.5px;color:var(--ink-soft)">
                         Pilih salah satu ID contoh di atas atau ketik nomor sertifikat pada kolom pencarian untuk menampilkan pratinjau sertifikat resmi serta cap integritas SHA-256.
                     </p>
                 </div>
             @elseif ($certificate === null)
-                @php($validFormat = preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}$/', $raw) === 1)
+                @php
+                    $validFormat = preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2,4}-\d{4}(-[0-9A-HJKMNP-TV-Z]{8})?$/', $raw) === 1;
+                @endphp
                 <div class="alert alert--error" role="status">
                     <strong>Sertifikat tidak ditemukan ({{ $raw }})</strong>
                     @if (! $validFormat)
-                        Format yang berlaku adalah <code>DMI-BNSP-TAHUN-KODE-NOMOR</code>, contoh <code>DMI-BNSP-2026-BI-0042</code>.
+                        Format yang berlaku adalah <code>DMI-BNSP-TAHUN-KODE-NOMOR-BLOKACAK</code>, contoh <code>DMI-BNSP-2026-XX-0001-7QX9K2MA</code>.
                     @else
-                        Format ID sesuai, namun belum terdaftar pada basis data {{ $dmi['tuk'] }}. Hubungi admisi untuk konfirmasi.
+                        Format ID sesuai, namun belum terdaftar pada basis data {{ $dmi['name'] }}. Hubungi admisi untuk konfirmasi.
                     @endif
                 </div>
             @else
@@ -69,7 +117,8 @@
                     class="verify-result-card {{ $certificate->status === 'revoked' ? 'verify-result-card--revoked' : '' }} is-hidden"
                     data-page-cert='{!! json_encode([
                         'certId' => $certificate->cert_id,
-                        'holder' => $certificate->holder,
+                        'holder' => $displayHolder,
+                        'holderMasked' => $holderMasked,
                         'scheme' => $certificate->scheme,
                         'unitGroup' => $certificate->unit_group,
                         'issued' => $certificate->issued?->format('Y-m-d'),
@@ -77,9 +126,10 @@
                         'validLabel' => $certificate->valid_label,
                         'assessor' => $certificate->assessor,
                         'regBnsp' => $certificate->reg_bnsp,
-                        'tuk' => $certificate->tuk,
+                        'tuk' => $displayTuk,
                         'lsp' => $certificate->lsp,
                         'status' => $certificate->status,
+                        'digest' => $hexDigest,
                     ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!}'
                     style="margin-bottom:20px"
                 >
@@ -98,19 +148,24 @@
                             </span>
                             <div style="display:flex;flex-wrap:wrap;gap:8px">
                                 <button type="button" class="btn btn--soft btn--sm" data-page-zoom>Perbesar</button>
-                                <button type="button" class="btn btn--sm" data-page-download>Simpan WebP</button>
+                                <button type="button" class="btn btn--sm" data-page-download>Simpan PDF</button>
                                 <button type="button" class="btn btn--ghost btn--sm" data-print-certificate>Cetak Sertifikat</button>
                             </div>
                         </div>
 
                         <div class="webp-frame">
                             <button type="button" class="webp-frame__btn" data-page-zoom aria-label="Perbesar pratinjau sertifikat">
-                                <img data-page-webp-img src="" alt="Sertifikat Kompetensi {{ $certificate->cert_id }} atas nama {{ $certificate->holder }}">
+                                <img data-page-webp-img src="" alt="Sertifikat Kompetensi {{ $certificate->cert_id }} atas nama {{ $displayHolder }}">
                             </button>
                         </div>
 
                         <div>
-                            <div style="font-family:var(--font-display);font-size:19px;font-weight:700;color:var(--ink)">{{ $certificate->holder }}</div>
+                            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                                <div data-testid="verify-holder-name" style="font-family:var(--font-display);font-size:19px;font-weight:700;color:var(--ink)">{{ $displayHolder }}</div>
+                                @if ($holderMasked)
+                                    <span class="verify-privacy-note">Privasi UU PDP · Disamarkan sebagian</span>
+                                @endif
+                            </div>
                             <div style="font-size:14px;font-weight:500;color:var(--accent-strong)">{{ $certificate->scheme }}</div>
                         </div>
 
@@ -133,11 +188,19 @@
                             </div>
                             <div>
                                 <dt>Lembaga</dt>
-                                <dd>{{ $certificate->tuk }}</dd>
+                                <dd>{{ $displayTuk }}</dd>
                             </div>
                             <div>
                                 <dt>Induk LSP</dt>
                                 <dd>{{ $certificate->lsp }}</dd>
+                            </div>
+                            <div>
+                                <dt>Gelombang / Batch</dt>
+                                <dd>{{ $certificate->batch_label ?: '—' }}</dd>
+                            </div>
+                            <div>
+                                <dt>Versi Template</dt>
+                                <dd style="font-family:var(--font-mono)">{{ $certificate->template_version ?: '—' }}</dd>
                             </div>
                         </dl>
 
@@ -166,7 +229,7 @@
                             <img src="{{ asset('images/dmi-brand-mark.png') }}" alt="{{ $dmi['name'] }}">
                             <div>
                                 <div class="cert__brand-title">PT DHARMA MASAGI INDONESIA</div>
-                                <div class="cert__brand-sub">{{ $certificate->tuk }}</div>
+                                <div class="cert__brand-sub">{{ $diplomaSub }}</div>
                                 <div class="cert__brand-lsp">Induk Sertifikasi: {{ $certificate->lsp }}</div>
                             </div>
                         </div>
@@ -184,7 +247,7 @@
                             Diberikan sebagai pengakuan resmi atas pencapaian Standar Kompetensi Kerja Nasional Indonesia (SKKNI) kepada:
                         </p>
 
-                        <div class="cert__holder">{{ $certificate->holder }}</div>
+                        <div class="cert__holder">{{ $displayHolder }}</div>
 
                         <div class="cert__scheme-panel">
                             <span class="mono" style="color:#647082;font-size:10px">Dinyatakan kompeten pada skema sertifikasi okupasi</span>
@@ -199,13 +262,13 @@
 
                     <div class="cert__sigs">
                         <div>
-                            <div class="cert__sig-role">Penanggung Jawab {{ $dmi['tuk'] }}</div>
+                            <div class="cert__sig-role">Penanggung Jawab Lembaga</div>
                             <div class="cert__sig-name">{{ $dmi['leader'] }}</div>
                             <div class="cert__sig-sub">Direktur Utama &middot; PT Dharma Masagi Indonesia</div>
                         </div>
 
                         <div class="cert__seal" aria-hidden="true">
-                            {{ $dmi['tuk'] }}<br>
+                            DHARMA MASAGI<br>
                             {{ $certificate->status === 'revoked' ? 'DICABUT' : 'TERVERIFIKASI' }}<br>
                             SHA-256 SEAL
                         </div>
@@ -236,4 +299,26 @@
 </section>
 
 @include('partials.verify-modal')
+
+<script nonce="@cspNonce">
+(function () {
+    // Selesaikan proof-of-work tantangan fallback lalu isi field tersembunyi.
+    var box = document.querySelector('[data-pow-box]');
+    if (!box || !window.DmiPow) return;
+    var status = box.querySelector('[data-pow-status]');
+    var answer = box.querySelector('[data-pow-answer]');
+    var challenge = box.getAttribute('data-pow-challenge') || '';
+    var difficulty = parseInt(box.getAttribute('data-pow-difficulty'), 10) || 0;
+
+    window.setTimeout(function () {
+        var nonce = window.DmiPow.solve(challenge, difficulty);
+        if (!nonce) {
+            if (status) status.textContent = 'Gagal menghitung bukti kerja. Muat ulang halaman.';
+            return;
+        }
+        if (answer) answer.value = nonce;
+        if (status) status.textContent = 'Bukti kerja selesai. Klik Verifikasi untuk melanjutkan.';
+    }, 0);
+})();
+</script>
 @endsection

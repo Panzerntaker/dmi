@@ -1,6 +1,6 @@
 @extends('layouts.site')
 
-@section('title', 'Katalog Skema & Pelatihan · TUK-2121-067')
+@section('title', 'Katalog Skema & Pelatihan · PT Dharma Masagi Indonesia')
 
 @section('content')
 @php
@@ -26,7 +26,7 @@
     <div class="wrap">
         <div class="section__head section__head--catalog">
             <div class="section__head-copy">
-                <span class="mono">02 &middot; Katalog Skema &middot; {{ $dmi['tuk'] }}</span>
+                <span class="mono">02 &middot; Katalog Skema &middot; {{ $dmi['short'] }}</span>
                 <h2>Katalog Program Sertifikasi &amp; Pelatihan</h2>
                 <p>Skema sertifikasi BNSP berbasis SKKNI dan pelatihan teknis mandiri. Pelaksanaan teori online dan uji kompetensi tatap muka di laboratorium TUK Bekasi.</p>
             </div>

@@ -1,4 +1,4 @@
-# Laravel / PHP REST API Contract (PT Dharma Masagi Indonesia — TUK-2121-067)
+# Laravel / PHP REST API Contract (PT Dharma Masagi Indonesia)
 
 Frontend calls `VITE_API_BASE_URL` (e.g. `/api` on the same Laravel domain or `https://api.domain.com/api`).
 When `VITE_API_BASE_URL` is empty, the frontend automatically falls back to browser `localStorage` for offline/local preview.
@@ -11,7 +11,11 @@ Import `database/mysql-schema.sql` into MySQL 8.0+ / MariaDB 10.6+ (or translate
 ## Endpoints
 
 ### Authentication (`/api/auth/*`)
-- `POST /api/auth/register` — body: `{ name, email, password, password_confirmation }` -> `{ user, token }`
+- `POST /api/auth/register` — body: `{ name, email, password, password_confirmation }` -> `201 { message }`
+  - **Tidak** mengembalikan `user` maupun `token`. Respons identik untuk email baru dan
+    email yang sudah terdaftar (anti-enumerasi), jadi klien harus memanggil
+    `/api/auth/login` setelah mendaftar.
+  - Email dari penyedia surat sementara (temp mail) ditolak `422` pada field `email`.
 - `POST /api/auth/login` — body: `{ email, password }` -> `{ user, token }`
 - `GET /api/auth/me` (auth) -> `{ user }`
 - `POST /api/auth/logout` (auth) -> `204`

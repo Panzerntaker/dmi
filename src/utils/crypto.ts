@@ -77,12 +77,18 @@ export function isValidCertificateId(id: string): boolean {
   return CERT_ID_PATTERN.test(id.trim().toUpperCase());
 }
 
+/**
+ * Cap integritas atas data kredensial. Nama pemegang sengaja TIDAK disertakan:
+ * bila disertakan, penonton anonim dapat menebak nama lalu mencocokkan hash
+ * untuk membuka masking. Harus sama dengan
+ * VerificationSecurityService::certificateDigestHex di sisi server.
+ */
 export function certDigest(
   certId: string,
-  cert: Pick<Certificate, 'holder' | 'scheme' | 'unitGroup' | 'issued' | 'regBnsp'>
+  cert: Pick<Certificate, 'scheme' | 'unitGroup' | 'issued' | 'regBnsp'>
 ): string {
   return sha256(
-    [certId.trim().toUpperCase(), cert.holder, cert.scheme, cert.unitGroup, cert.issued, cert.regBnsp].join('|')
+    [certId.trim().toUpperCase(), cert.scheme, cert.unitGroup, cert.issued, cert.regBnsp].join('|')
   );
 }
 
@@ -131,10 +137,34 @@ export function generateRegistrationId(regCode: string, now: Date = new Date(), 
   return `DMI-REG-${ym}-${cleanCode}-${num}`;
 }
 
-export function generateCertificateId(regCode: string, year: number, sequence: number): string {
+/**
+ * Alfabet Crockford Base32 (tanpa I, L, O, U) supaya tidak tertukar dengan
+ * 1/0 saat dibaca ulang dari lembar cetak. Harus sama dengan
+ * IdentifierService::CERT_SUFFIX_ALPHABET di sisi server.
+ */
+const CERT_SUFFIX_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+export function randomCertSuffix(length = 8): string {
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let out = '';
+  for (let i = 0; i < length; i++) out += CERT_SUFFIX_ALPHABET[bytes[i] % CERT_SUFFIX_ALPHABET.length];
+  return out;
+}
+
+export function generateCertificateId(
+  regCode: string,
+  year: number,
+  sequence: number,
+  suffix: string = randomCertSuffix()
+): string {
   const code = regCode.replace(/[^A-Z]/gi, '').toUpperCase().padEnd(2, 'X').slice(0, 2);
   const seq = String(Math.max(1, Math.floor(sequence))).padStart(4, '0');
-  return `DMI-BNSP-${year}-${code}-${seq}`;
+  return `DMI-BNSP-${year}-${code}-${seq}-${suffix}`;
 }
 
 export function filterPrograms(

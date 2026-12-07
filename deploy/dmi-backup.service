@@ -1,0 +1,23 @@
+[Unit]
+Description=Backup harian Dharma Masagi TUK
+Documentation=file:///var/www/dharmasagi/deploy/BACKUP-RESTORE.md
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dmi-backup.sh
+User=root
+# Backup harus selesai utuh; jangan pernah dianggap sukses kalau dihentikan.
+TimeoutStartSec=15min
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Batasi memori agar tidak menekan php-fpm pada perangkat 1.7 GB.
+MemoryMax=256M
+# Catat ke journal agar `journalctl -u dmi-backup` bisa diperiksa.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dmi-backup
+
+[Install]
+WantedBy=multi-user.target

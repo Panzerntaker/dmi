@@ -6,14 +6,18 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\RegistrationResource;
 use App\Models\Program;
 use App\Models\Registration;
+use App\Rules\EmailDomainResolves;
+use App\Rules\NotDisposableEmail;
 use App\Services\BatchScheduleService;
 use App\Services\IdentifierService;
 use App\Services\ProgramPricingService;
 use App\Services\SeatQuotaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Pendaftaran peserta.
@@ -41,31 +45,60 @@ class RegistrationController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'programId' => ['required', 'string', 'max:64', 'exists:programs,id'],
+            // Hanya program yang AKTIF yang boleh didaftari; `exists` saja akan
+            // menerima program nonaktif yang id-nya masih ada di DB.
+            'programId' => [
+                'required', 'string', 'max:64',
+                Rule::exists('programs', 'id')->where('active', true),
+            ],
             'batchIndex' => ['sometimes', 'integer', 'min:0', 'max:50'],
             'name' => ['required', 'string', 'min:3', 'max:120'],
-            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+            'email' => ['required', 'string', 'email:rfc', 'max:160', new NotDisposableEmail, new EmailDomainResolves],
             'phone' => ['required', 'string', 'min:8', 'max:20', 'regex:/^[0-9+()\-\s]+$/'],
             'affiliation' => ['required', Rule::in(Registration::AFFILIATIONS)],
+            'consent' => ['accepted'],
+        ], [
+            'consent.accepted' => 'Persetujuan pemrosesan data wajib dicentang.',
         ]);
 
         $authUser = $request->user();
         $program = Program::query()->findOrFail($data['programId']);
-
-        if (! $program->active) {
-            return response()->json([
-                'message' => 'Program ini sedang tidak dibuka untuk pendaftaran.',
-                'errors' => ['programId' => ['Program ini sedang tidak dibuka untuk pendaftaran.']],
-            ], 422);
-        }
-
+        $email = strtolower(trim((string) $data['email']));
         $batchIndex = (int) ($data['batchIndex'] ?? 0);
 
+        // Idempotency: tombol submit ganda / retry jaringan mengirim header yang
+        // sama dan harus mendapat hasil yang sama, bukan dua pendaftaran.
+        $idempotencyKey = $this->idempotencyKey($request);
+        if ($idempotencyKey !== null) {
+            $cached = Cache::get($idempotencyKey);
+            if (is_array($cached)) {
+                return response()->json($cached, 201);
+            }
+        }
+
         /** @var Registration $registration */
-        $registration = DB::transaction(function () use ($data, $authUser, $program, $batchIndex): Registration {
+        $registration = DB::transaction(function () use ($data, $authUser, $program, $batchIndex, $email, $request): Registration {
             $batch = $this->seats->resolveBatch($program->id, $batchIndex);
+            $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
+
+            // Tolak pendaftaran ganda: satu email tidak boleh memegang dua kursi
+            // pada program+batch yang sama selama salah satunya masih aktif.
+            $duplicate = Registration::query()
+                ->where('program_id', $program->id)
+                ->where('batch_label', $batchLabel)
+                ->whereRaw('LOWER(email) = ?', [$email])
+                ->whereIn('status', Registration::HOLDING_STATUSES)
+                ->exists();
+
+            if ($duplicate) {
+                throw ValidationException::withMessages([
+                    'email' => 'Email ini sudah terdaftar pada jadwal tersebut. Cek email konfirmasi atau hubungi admisi.',
+                ]);
+            }
 
             // Kunci baris batch lalu klaim kursi sebelum menulis pendaftaran.
+            // Kursi TIDAK permanen: `hold_expires_at` membuatnya kembali sendiri
+            // bila peserta tidak menyelesaikan pembayaran.
             $this->seats->claimSeat($batch);
 
             $regCode = $this->uniqueRegistrationCode($program->reg_code);
@@ -77,21 +110,55 @@ class RegistrationController extends Controller
                 'program_id' => $program->id,
                 'program_title' => $program->title,
                 'scheme' => $program->scheme,
-                'batch_label' => $batch?->label ?? 'Jadwal Menyusul',
+                'batch_label' => $batchLabel,
                 'batch_place' => $batch?->place ?? 'Lab TUK Bantargebang',
                 'batch_start_date' => $batchDates['startDate'] ?? null,
                 'batch_end_date' => $batchDates['endDate'] ?? null,
                 'full_name' => trim((string) $data['name']),
-                'email' => strtolower(trim((string) $data['email'])),
+                'email' => $email,
                 'phone' => trim((string) $data['phone']),
                 'affiliation' => $data['affiliation'],
                 'total_price' => $this->pricing->computeTotalPrice($program),
                 'status' => Registration::STATUS_PENDING,
+                'hold_expires_at' => $this->seats->holdExpiryFromNow(),
+                'consent_at' => now(),
+                // IP disimpan sebagai hash: cukup untuk pembuktian PDP, tidak
+                // menyimpan alamat mentah peserta.
+                'consent_ip_hash' => sha1((string) $request->ip()),
                 'admin_note' => '',
             ]);
         });
 
-        return response()->json(new RegistrationResource($registration), 201);
+        $payload = (new RegistrationResource($registration))->resolve();
+
+        if ($idempotencyKey !== null) {
+            Cache::put($idempotencyKey, $payload, now()->addDay());
+        }
+
+        return response()->json($payload, 201);
+    }
+
+    /**
+     * Kunci cache idempotensi dari header `Idempotency-Key`.
+     *
+     * Dibatasi per user (atau per IP untuk tamu) supaya satu klien tidak bisa
+     * menebak/menimpa kunci milik klien lain.
+     */
+    private function idempotencyKey(Request $request): ?string
+    {
+        $raw = $request->header('Idempotency-Key');
+        if (! is_string($raw)) {
+            return null;
+        }
+
+        $clean = trim($raw);
+        if ($clean === '' || strlen($clean) > 128) {
+            return null;
+        }
+
+        $scope = $request->user()?->uid ?? ('ip:'.$request->ip());
+
+        return 'dmi:reg:idem:'.sha1($scope.'|'.$clean);
     }
 
     /**
@@ -127,9 +194,22 @@ class RegistrationController extends Controller
             return response()->json(new RegistrationResource($registration));
         }
 
+        // Pembatalan WAJIB memeriksa ulang status di dalam transaksi dengan
+        // lockForUpdate(). Tanpa itu, dua request bersamaan sama-sama melihat
+        // status 'pending' lalu sama-sama memanggil releaseSeats() -> kursi
+        // kembali dua kali (lost update pada kuota batch).
         DB::transaction(function () use ($registration): void {
-            $registration->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
-            $this->seats->releaseSeats($registration->program_id, $registration->batch_label);
+            $locked = Registration::query()
+                ->whereKey($registration->reg_code)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status === Registration::STATUS_CANCELLED) {
+                return;
+            }
+
+            $locked->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
+            $this->seats->releaseSeats($locked->program_id, $locked->batch_label);
         });
 
         return response()->json(new RegistrationResource($registration->refresh()));

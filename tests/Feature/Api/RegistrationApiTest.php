@@ -27,6 +27,7 @@ class RegistrationApiTest extends TestCase
             'email' => 'Nadia@Example.com',
             'phone' => '081288441920',
             'affiliation' => 'Perusahaan',
+            'consent' => '1',
             // Semua field berikut adalah upaya manipulasi dan HARUS diabaikan server.
             'totalPrice' => 1,
             'status' => 'paid',
@@ -38,7 +39,9 @@ class RegistrationApiTest extends TestCase
         $response->assertJsonPath('totalPrice', 575000)
             ->assertJsonPath('status', 'pending')
             ->assertJsonPath('userId', '')
-            ->assertJsonPath('adminNote', '')
+            // Catatan admin adalah memo internal: peserta tidak boleh menerimanya
+            // sama sekali (bukan sekadar kosong).
+            ->assertJsonMissingPath('adminNote')
             ->assertJsonPath('email', 'nadia@example.com')
             ->assertJsonPath('batchLabel', '14-15 Nov 2026');
 
@@ -101,8 +104,14 @@ class RegistrationApiTest extends TestCase
         $user = User::factory()->create();
         $other = User::factory()->create();
 
-        $this->actingAs($user, 'sanctum')->postJson('/api/registrations', $this->registrationPayload())->assertCreated();
-        $this->actingAs($other, 'sanctum')->postJson('/api/registrations', $this->registrationPayload())->assertCreated();
+        // Email harus berbeda: satu email tidak boleh memegang dua kursi pada
+        // program+batch yang sama (lihat RegistrationController::store).
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/registrations', $this->registrationPayload(['email' => 'nadia@example.com']))
+            ->assertCreated();
+        $this->actingAs($other, 'sanctum')
+            ->postJson('/api/registrations', $this->registrationPayload(['email' => 'andi@example.com']))
+            ->assertCreated();
 
         $mine = $this->actingAs($user, 'sanctum')->getJson('/api/registrations/me')->assertOk()->json();
 
@@ -166,6 +175,76 @@ class RegistrationApiTest extends TestCase
             ->assertJsonPath('adminNote', 'Lunas via transfer bank.');
     }
 
+    public function test_double_cancel_does_not_release_seats_twice(): void
+    {
+        $member = User::factory()->create();
+
+        $this->actingAs($member, 'sanctum')
+            ->postJson('/api/registrations', $this->registrationPayload())
+            ->assertCreated();
+
+        $registration = Registration::query()->firstOrFail();
+        $regCode = $registration->reg_code;
+
+        $batch = \App\Models\ProgramBatch::query()
+            ->where('program_id', $registration->program_id)
+            ->where('label', $registration->batch_label)
+            ->firstOrFail();
+
+        $seatsAfterRegistration = (int) $batch->fresh()->seats;
+
+        // Permintaan batal pertama mengembalikan tepat satu kursi.
+        $this->actingAs($member, 'sanctum')
+            ->patchJson("/api/registrations/{$regCode}/cancel")
+            ->assertOk();
+
+        $afterFirst = (int) $batch->fresh()->seats;
+        $this->assertSame($seatsAfterRegistration + 1, $afterFirst);
+
+        // Pembatalan berikutnya idempoten: tidak menambah kursi lagi.
+        for ($i = 0; $i < 3; $i++) {
+            $this->actingAs($member, 'sanctum')
+                ->patchJson("/api/registrations/{$regCode}/cancel")
+                ->assertOk();
+        }
+
+        $this->assertSame($afterFirst, (int) $batch->fresh()->seats);
+    }
+
+    public function test_member_never_receives_internal_admin_note(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $member = User::factory()->create();
+
+        $this->actingAs($member, 'sanctum')
+            ->postJson('/api/registrations', $this->registrationPayload())
+            ->assertCreated();
+
+        $regCode = Registration::query()->firstOrFail()->reg_code;
+
+        $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/registrations/{$regCode}", [
+                'status' => Registration::STATUS_CONFIRMED,
+                'adminNote' => 'INTERNAL: jangan dikonfirmasi sebelum pelunasan.',
+            ])
+            ->assertOk();
+
+        $mine = $this->actingAs($member, 'sanctum')
+            ->getJson('/api/registrations/me')
+            ->assertOk();
+
+        $this->assertCount(1, $mine->json());
+        $this->assertArrayNotHasKey('adminNote', $mine->json('0'));
+        $this->assertStringNotContainsString('INTERNAL', $mine->getContent());
+
+        // Admin tetap melihat memo tersebut pada daftar admin.
+        $list = $this->actingAs($admin, 'sanctum')->getJson('/api/registrations')->assertOk();
+        $this->assertSame(
+            'INTERNAL: jangan dikonfirmasi sebelum pelunasan.',
+            $list->json('0.adminNote')
+        );
+    }
+
     public function test_admin_update_rejects_invalid_status(): void
     {
         $admin = User::factory()->admin()->create();
@@ -209,6 +288,7 @@ class RegistrationApiTest extends TestCase
             'email' => 'nadia@example.com',
             'phone' => '081288441920',
             'affiliation' => 'Umum',
+            'consent' => '1',
         ], $overrides);
     }
 }

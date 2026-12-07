@@ -149,7 +149,7 @@
                                     <select name="status"
                                             data-testid="status-select-{{ $r->reg_code }}"
                                             aria-label="Status untuk {{ $r->full_name }}"
-                                            onchange="this.form.submit()"
+                                            data-auto-submit
                                             style="height: 36px; font-size: 12px;">
                                         @foreach($statuses as $s)
                                             <option value="{{ $s }}" @selected($r->status === $s)>
@@ -201,7 +201,7 @@
                                 @endif
 
                                 @if($r->scheme === 'bnsp')
-                                    <a href="{{ route('admin.certificates', ['holder' => $r->full_name, 'scheme' => $r->program_title]) }}"
+                                    <a href="{{ route('admin.certificates', ['holder' => $r->full_name, 'scheme' => $r->program_title, 'regCode' => $r->reg_code, 'batchLabel' => $r->batch_label]) }}"
                                        class="admin-pill-btn"
                                        style="height: 28px; padding: 0 9px; font-size: 10.5px;">
                                         <span>Terbitkan Sertifikat</span>

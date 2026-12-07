@@ -6,10 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AuthUserResource;
 use App\Models\Admin;
 use App\Models\User;
+use App\Rules\EmailDomainResolves;
+use App\Rules\NotDisposableEmail;
+use App\Rules\NotReservedEmail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
@@ -20,6 +25,29 @@ use Illuminate\Validation\ValidationException;
 class AuthController extends Controller
 {
     /**
+     * Hash argon2id umpan untuk menyamakan waktu respons saat email tidak
+     * terdaftar (anti-enumerasi berbasis timing).
+     *
+     * Parameter hash ini HARUS sama dengan config/hashing.php (`ARGON_MEMORY`,
+     * `ARGON_TIME`). Bila biaya hash diturunkan tetapi konstanta ini tidak ikut
+     * diperbarui, jalur "email tidak ada" justru menjadi jauh lebih lambat
+     * daripada jalur normal dan timing oracle kembali terbuka.
+     */
+    private const DUMMY_HASH = '$argon2id$v=19$m=19456,t=2,p=1$MFA0TWNubzIvTk5WamdRRg$KgZGlaxkbleQzrPymXmkRdKj/d5IvaCsZXUziyjL/64';
+
+    /**
+     * Balasan pendaftaran yang SERAGAM. Dipakai baik untuk email baru (201 +
+     * user + token) maupun email yang sudah terdaftar (201 + pesan ini), agar
+     * endpoint register tidak bisa dipakai menebak akun mana yang ada.
+     */
+    /** Ambang kegagalan sebelum akun dikunci sementara (lintas IP). */
+    private const MAX_LOGIN_FAILURES = 10;
+
+    private const LOGIN_LOCK_SECONDS = 900;
+
+    private const REGISTER_GENERIC_MESSAGE = 'Pendaftaran diterima. Jika email tersebut belum terdaftar, akun Anda sudah aktif dan siap digunakan.';
+
+    /**
      * POST /api/auth/register
      */
     public function register(Request $request): JsonResponse
@@ -27,12 +55,39 @@ class AuthController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'display_name' => ['sometimes', 'nullable', 'string', 'min:2', 'max:120'],
-            'email' => ['required', 'string', 'email:rfc', 'max:160', 'unique:users,email'],
-            'password' => ['required', 'string', 'confirmed', PasswordRule::min(8)],
+            // Tanpa aturan `unique`: pesan "Email sudah terdaftar" adalah oracle
+            // enumerasi akun. Pemeriksaan duplikat dilakukan manual di bawah dan
+            // responsnya dibuat identik dengan pendaftaran yang berhasil.
+            'email' => [
+                'required', 'string', 'email:rfc', 'max:160',
+                new NotDisposableEmail,
+                new EmailDomainResolves,
+                new NotReservedEmail,
+            ],
+            'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
         ]);
 
         $displayName = trim((string) ($data['display_name'] ?? $data['name']));
         $email = Str::lower(trim((string) $data['email']));
+
+        // Respons SERAGAM untuk email baru maupun yang sudah terdaftar.
+        //
+        // Endpoint ini sengaja TIDAK lagi menerbitkan token dan TIDAK
+        // mengembalikan objek `user`: kalau email duplikat dibalas tanpa token
+        // sementara email baru dibalas dengan token, selisih bentuk respons itu
+        // sendiri sudah menjadi oracle enumerasi akun. Klien harus login
+        // setelah mendaftar (sama seperti alur web /daftar-akun).
+        if (User::query()->where('email', $email)->exists()) {
+            Log::info('auth.register_duplicate', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
+
+            // Samakan biaya komputasi dengan jalur "email baru" (satu argon2id),
+            // supaya keberadaan akun tidak bisa disimpulkan dari waktu respons.
+            Hash::make($data['password']);
+
+            return response()->json([
+                'message' => self::REGISTER_GENERIC_MESSAGE,
+            ], 201);
+        }
 
         $user = DB::transaction(function () use ($displayName, $email, $data): User {
             $user = User::create([
@@ -51,7 +106,10 @@ class AuthController extends Controller
             return $user;
         });
 
-        // Verifikasi email opsional: aktif hanya bila mailer dikonfigurasi non-log/array.
+        // Verifikasi email: `email_verified_at` dibiarkan NULL bila pengiriman
+        // email benar-benar berjalan — tautan verifikasi harus diklik dulu.
+        // Bila mailer hanya `log`/`array`, akun ditandai terverifikasi supaya
+        // pengguna tidak terkunci pada tautan yang tidak pernah dikirim.
         if ($this->emailVerificationEnabled()) {
             try {
                 $user->sendEmailVerificationNotification();
@@ -59,15 +117,13 @@ class AuthController extends Controller
                 report($e);
             }
         } else {
-            // Tanpa jalur email, akun dianggap terverifikasi agar peserta tidak terkunci.
             $user->forceFill(['email_verified_at' => now()])->save();
         }
 
-        $token = $user->createToken($this->tokenName($request))->plainTextToken;
+        Log::info('auth.register_created', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
 
         return response()->json([
-            'user' => new AuthUserResource($user->fresh()),
-            'token' => $token,
+            'message' => self::REGISTER_GENERIC_MESSAGE,
         ], 201);
     }
 
@@ -81,17 +137,53 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        // Pembatasan laju login ditangani limiter `auth` pada route
-        // (throttle:auth = 10/menit per IP + 5/menit per email). Tidak ada
-        // RateLimiter manual di sini agar tidak terjadi penghitungan ganda
-        // yang membuat percobaan login yang sah ikut terblokir lebih cepat.
+        // Pembatasan laju login ada dua lapis:
+        // 1. limiter `login` pada route (5/menit per IP + 5/menit per akun).
+        // 2. lockout progresif per akun di bawah, yang TIDAK bisa dikalahkan
+        //    rotasi IP — inilah yang sebenarnya menahan brute force terdistribusi.
         $email = Str::lower(trim((string) $data['email']));
+
+        $lockKey = 'login:fail:'.sha1($email);
+        $lockedUntil = Cache::get($lockKey.':until');
+        if (is_int($lockedUntil) && $lockedUntil > time()) {
+            $minutes = max(1, (int) ceil(($lockedUntil - time()) / 60));
+            Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
+
+            throw ValidationException::withMessages([
+                'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
+            ])->status(429);
+        }
+
         $user = User::query()->where('email', $email)->first();
 
+        // Samakan biaya komputasi untuk email yang ada maupun tidak ada.
+        // Tanpa ini, respons untuk email terdaftar butuh ~1,3 detik (argon2id)
+        // sementara email asing ~5 ms, sehingga penyerang bisa memetakan akun
+        // hanya dari waktu respons walau pesan galatnya identik.
+        if ($user === null) {
+            Hash::check($data['password'], self::DUMMY_HASH);
+        }
+
         if ($user === null || ! Hash::check($data['password'], $user->password)) {
+            $this->registerFailedLogin($lockKey, $email, $request);
+
             throw ValidationException::withMessages([
                 'email' => 'Email atau kata sandi tidak sesuai.',
             ]);
+        }
+
+        Cache::forget($lockKey);
+        Cache::forget($lockKey.':until');
+
+        // Naikkan hash lama ke parameter argon2id yang berlaku sekarang.
+        //
+        // Login API memakai Hash::check manual (bukan Auth::attempt), sehingga
+        // `rehash_on_login` milik Laravel TIDAK berjalan di jalur ini. Tanpa
+        // blok berikut, akun yang hash-nya dibuat dengan biaya lama akan tetap
+        // memakai biaya lama selamanya — dan selisih waktu verifikasinya
+        // (1.4 s vs 0.2 s) kembali menjadi oracle "email ini ada".
+        if (Hash::needsRehash($user->password)) {
+            $user->forceFill(['password' => $data['password']])->save();
         }
 
         // Sinkronkan peran dari allowlist admin agar pencabutan akses langsung berlaku.
@@ -170,7 +262,7 @@ class AuthController extends Controller
         $data = $request->validate([
             'token' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
-            'password' => ['required', 'string', 'confirmed', PasswordRule::min(8)],
+            'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
         ]);
 
         $status = Password::reset(
@@ -247,6 +339,37 @@ class AuthController extends Controller
         }
 
         return response()->json(['message' => 'Tautan verifikasi email baru telah dikirim.']);
+    }
+
+    /**
+     * Catat kegagalan login dan kunci akun setelah ambang terlampaui.
+     *
+     * Penghitung ini per AKUN (bukan per IP), jadi penyerang dengan 1.000 IP
+     * tetap hanya mendapat jumlah percobaan yang sama terhadap satu akun.
+     */
+    private function registerFailedLogin(string $lockKey, string $email, Request $request): void
+    {
+        Cache::add($lockKey, 0, now()->addHour());
+        $failures = (int) Cache::increment($lockKey);
+
+        if ($failures < self::MAX_LOGIN_FAILURES) {
+            Log::info('auth.login_failed', [
+                'email_hash' => sha1($email),
+                'ip' => $request->ip(),
+                'failures' => $failures,
+            ]);
+
+            return;
+        }
+
+        Cache::put($lockKey.':until', time() + self::LOGIN_LOCK_SECONDS, now()->addHour());
+        Cache::forget($lockKey);
+
+        Log::warning('auth.account_locked', [
+            'email_hash' => sha1($email),
+            'ip' => $request->ip(),
+            'failures' => $failures,
+        ]);
     }
 
     private function emailVerificationEnabled(): bool

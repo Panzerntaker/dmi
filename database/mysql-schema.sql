@@ -1,4 +1,4 @@
--- PT Dharma Masagi Indonesia (TUK-2121-067)
+-- PT Dharma Masagi Indonesia
 -- Skema MySQL 8.0 / MariaDB 10.6+ — SINKRON dengan database/migrations/.
 --
 -- Catatan penting:
@@ -156,13 +156,20 @@ CREATE TABLE IF NOT EXISTS certificates (
   valid_label VARCHAR(60) NOT NULL,
   assessor VARCHAR(120) NOT NULL,
   reg_bnsp VARCHAR(60) NOT NULL,
-  tuk VARCHAR(140) NOT NULL DEFAULT 'TUK-2121-067 - PT Dharma Masagi Indonesia',
+  tuk VARCHAR(140) NOT NULL DEFAULT 'PT Dharma Masagi Indonesia',
   lsp VARCHAR(140) NOT NULL DEFAULT 'LSP Media Informatika (BNSP-LSP-2121-ID)',
+  batch_label VARCHAR(100) NULL DEFAULT NULL,
+  batch_id BIGINT UNSIGNED NULL DEFAULT NULL,
+  registration_code VARCHAR(40) NULL DEFAULT NULL,
+  template_version VARCHAR(24) NULL DEFAULT NULL,
   status ENUM('active', 'revoked') NOT NULL DEFAULT 'active',
   issued_by_uid VARCHAR(128) NOT NULL,
   created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_cert_status (status)
+  CONSTRAINT fk_cert_batch FOREIGN KEY (batch_id) REFERENCES program_batches(id) ON DELETE SET NULL,
+  INDEX idx_cert_status (status),
+  INDEX idx_cert_batch_id (batch_id),
+  INDEX idx_cert_reg_code (registration_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 9. Pesan kontak admisi ----------------------------------------------------

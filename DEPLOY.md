@@ -10,7 +10,7 @@ Target: Ubuntu 22.04/24.04, 1 vCPU, 1-2 GB RAM, 10 GB disk.
 
 | Komponen | Versi | Catatan |
 |---|---|---|
-| PHP | 8.2+ (disarankan 8.3) | ekstensi: `ctype fileinfo json mbstring openssl pdo pdo_mysql tokenizer xml curl bcmath` |
+| PHP | 8.3+ (PHP 8.2 sudah EOL 31 Des 2026) | ekstensi: `ctype fileinfo json mbstring openssl pdo pdo_mysql tokenizer xml curl bcmath` |
 | Composer | 2.x | `--no-dev` saat produksi |
 | MySQL / MariaDB | 8.0+ / 10.6+ | SQLite didukung untuk uji lokal |
 | Node.js | 20+ | hanya untuk `npm ci && npm run build` (tidak dipakai di runtime) |
@@ -180,7 +180,7 @@ Satukan dengan systemd (opsional) atau cron `schedule:run`:
 ```bash
 curl -s -o /dev/null -w "root=%{http_code}\n"  https://dharmasagi.example.com/
 curl -s -o /dev/null -w "api=%{http_code}\n"   -H 'Accept: application/json' https://dharmasagi.example.com/api/programs
-curl -s -o /dev/null -w "cert=%{http_code}\n"  https://dharmasagi.example.com/api/certificates/DMI-BNSP-2026-BI-0042
+curl -s -o /dev/null -w "cert=%{http_code}\n"  https://dharmasagi.example.com/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA
 ```
 
 Cek header keamanan:
