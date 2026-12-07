@@ -12,6 +12,7 @@ use App\Services\IdentifierService;
 use App\Services\ProgramPricingService;
 use App\Services\SeatQuotaService;
 use App\Services\WhatsAppService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -60,6 +61,7 @@ class RegistrationController extends Controller
         $email = strtolower(trim((string) $data['email']));
 
         /** @var Registration $registration */
+        try {
         $registration = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $authUser, $program, $batchIndex, $email, $request): Registration {
             $batch = $this->seats->resolveBatch($program->id, $batchIndex);
             $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
@@ -108,6 +110,17 @@ class RegistrationController extends Controller
                 'admin_note' => '',
             ]);
         });
+        } catch (QueryException $e) {
+            // Indeks unik parsial `uniq_reg_active_email`: dua POST bersamaan
+            // dengan email sama hanya boleh menghasilkan satu baris aktif.
+            if (! str_contains($e->getMessage(), 'UNIQUE constraint failed')) {
+                throw $e;
+            }
+
+            throw ValidationException::withMessages([
+                'email' => 'Email ini sudah terdaftar pada jadwal tersebut. Cek email konfirmasi atau hubungi admisi.',
+            ]);
+        }
 
         $waUrl = $this->whatsapp->buildRegistrationUrl($registration);
 

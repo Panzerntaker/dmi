@@ -206,4 +206,52 @@ class SeatHoldAndLockoutTest extends TestCase
         $this->assertFalse($target->runInBackground, 'Jadwal tidak boleh runInBackground di unit oneshot.');
         $this->assertSame(10, $target->expiresAt, 'TTL mutex harus pendek agar kunci macet cepat hilang.');
     }
+
+    /**
+     * Indeks unik parsial menutup race dua POST bersamaan dengan email sama:
+     * pengecekan `exists()` di controller bisa dilewati keduanya.
+     */
+    public function test_unique_index_blocks_second_active_row_for_same_email(): void
+    {
+        $payload = $this->payload(['email' => 'Balapan@Example.com']);
+
+        $this->post('/daftar', $payload)->assertRedirect();
+
+        // Pendaftaran kedua lewat jalur normal sudah ditolak aturan aplikasi.
+        $this->post('/daftar', $payload)->assertSessionHasErrors('email');
+
+        // Simulasikan penulis yang melewati pengecekan aplikasi: basis data
+        // harus tetap menolak, bukan menyimpan baris kedua.
+        $this->expectException(\Illuminate\Database\QueryException::class);
+
+        \App\Models\Registration::create([
+            'reg_code' => 'DMI-REG-202612-BR-9999',
+            'user_uid' => '',
+            'program_id' => 'bi-analyst',
+            'program_title' => 'Business Intelligence Analyst',
+            'scheme' => 'Business Intelligence Analyst',
+            'batch_label' => \App\Models\Registration::query()->value('batch_label'),
+            'full_name' => 'Duplikat',
+            'email' => 'balapan@example.com',
+            'phone' => '081200000999',
+            'affiliation' => 'Umum',
+            'total_price' => 500000,
+            'status' => \App\Models\Registration::STATUS_PENDING,
+            'hold_expires_at' => now()->addHour(),
+            'admin_note' => '',
+        ]);
+    }
+
+    public function test_email_can_register_again_after_the_previous_row_expires(): void
+    {
+        $payload = $this->payload(['email' => 'ulang@example.com']);
+        $this->post('/daftar', $payload)->assertRedirect();
+
+        $row = \App\Models\Registration::query()->where('email', 'ulang@example.com')->firstOrFail();
+        $row->forceFill(['status' => \App\Models\Registration::STATUS_EXPIRED])->save();
+
+        // Baris lama tidak lagi memegang kursi, jadi email yang sama boleh daftar lagi.
+        $this->post('/daftar', $payload)->assertRedirect();
+        $this->assertSame(2, \App\Models\Registration::query()->where('email', 'ulang@example.com')->count());
+    }
 }

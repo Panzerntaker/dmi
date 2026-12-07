@@ -95,7 +95,12 @@ Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 've
     ->middleware(['signed', 'throttle:6,1'])
     ->name('verification.verify');
 
-Route::middleware('auth')->group(function (): void {
+// `verified.if_enforced` = middleware `verified` yang hanya aktif bila
+// pengiriman email benar-benar dikonfigurasi (MAIL_MAILER bukan log/array).
+// Tanpa itu, tautan verifikasi tidak pernah sampai dan mengunci peserta di
+// luar portalnya sendiri. Dipasang pada area akun + aksi yang menyentuh kursi,
+// bukan pada pendaftaran anonim (calon peserta belum punya akun).
+Route::middleware(['auth', 'verified.if_enforced'])->group(function (): void {
     Route::post('/keluar', [AuthController::class, 'destroy'])->name('logout');
     Route::get('/akun', [AuthController::class, 'portal'])->name('account');
     Route::patch('/akun/pendaftaran/{regCode}/batal', [AuthController::class, 'cancelRegistration'])

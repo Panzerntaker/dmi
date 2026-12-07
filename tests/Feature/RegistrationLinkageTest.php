@@ -78,4 +78,50 @@ class RegistrationLinkageTest extends TestCase
             ->patchJson("/api/registrations/{$regCode}/cancel")
             ->assertOk();
     }
+
+    /**
+     * Gerbang verifikasi email pada aksi yang melepas kursi.
+     *
+     * Default server ini `MAIL_MAILER=log`, jadi penegakan NONAKTIF — kalau
+     * dipaksa aktif, peserta baru akan terkunci permanen karena tautan
+     * verifikasi tidak pernah terkirim. Tes ini mengunci kedua sisi.
+     */
+    public function test_cancel_requires_verified_email_only_when_delivery_is_configured(): void
+    {
+        config(['mail.delivery_configured' => false]);
+
+        $user = User::factory()->create(['email_verified_at' => null]);
+        $token = $user->createToken('test')->plainTextToken;
+
+        $regCode = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/registrations', $this->payload('gate@example.com'))
+            ->assertCreated()->json('regCode');
+
+        // Pengiriman email belum aktif -> tidak boleh memblokir apa pun.
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->patchJson("/api/registrations/{$regCode}/cancel")
+            ->assertOk();
+
+        // Setelah SMTP dikonfigurasi, akun tanpa verifikasi ditolak.
+        config(['mail.delivery_configured' => true]);
+
+        $regCode2 = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/registrations', $this->payload('gate2@example.com'))
+            ->assertCreated()->json('regCode');
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->patchJson("/api/registrations/{$regCode2}/cancel")
+            ->assertStatus(403)
+            ->assertJsonPath('emailVerified', false);
+
+        // Setelah email diverifikasi, aksi kembali diizinkan.
+        $user->forceFill(['email_verified_at' => now()])->save();
+        // Guard menyimpan objek user dari request sebelumnya; buang cache-nya
+        // supaya request berikutnya membaca baris yang sudah diverifikasi.
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->patchJson("/api/registrations/{$regCode2}/cancel")
+            ->assertOk();
+    }
 }

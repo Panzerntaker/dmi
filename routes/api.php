@@ -51,7 +51,10 @@ Route::post('registrations', [RegistrationController::class, 'store'])
     ->middleware(['throttle:registrations', 'auth.sanctum.optional']);
 Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('registrations/me', [RegistrationController::class, 'mine']);
-    Route::patch('registrations/{regCode}/cancel', [RegistrationController::class, 'cancel'])->middleware('throttle:api');
+    // Membatalkan pendaftaran = melepas kursi. Endpoint ini hanya untuk akun
+    // yang emailnya terverifikasi saat pengiriman email aktif.
+    Route::patch('registrations/{regCode}/cancel', [RegistrationController::class, 'cancel'])
+        ->middleware(['throttle:api', 'verified.if_enforced']);
 });
 
 // Sertifikat: verifikasi publik + manajemen admin.

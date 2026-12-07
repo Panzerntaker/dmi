@@ -17,7 +17,9 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Middleware ini memeriksa `mail.delivery_configured`:
  * - true  -> pengguna wajib `hasVerifiedEmail()`, kalau tidak 403.
- * - false -> lolos, dan fakta itu dicatat di log agar tidak jadi jaminan palsu.
+ * - false -> lolos tanpa syarat. Konsekuensinya verifikasi email BELUM menjadi
+ *   jaminan identitas di deployment ini; jangan menganggapnya sebagai kontrol
+ *   keamanan sampai SMTP diisi.
  *
  * Begitu SMTP diisi, penegakan aktif tanpa perubahan kode.
  */

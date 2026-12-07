@@ -15,6 +15,7 @@ use App\Services\SeatQuotaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -77,6 +78,7 @@ class RegistrationController extends Controller
         }
 
         /** @var Registration $registration */
+        try {
         $registration = DB::transaction(function () use ($data, $authUser, $program, $batchIndex, $email, $request): Registration {
             $batch = $this->seats->resolveBatch($program->id, $batchIndex);
             $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
@@ -128,6 +130,17 @@ class RegistrationController extends Controller
                 'admin_note' => '',
             ]);
         });
+        } catch (QueryException $e) {
+            // Indeks unik parsial `uniq_reg_active_email` menolak duplikat yang
+            // lolos pengecekan aplikasi karena dua permintaan bersamaan.
+            if (! str_contains($e->getMessage(), 'UNIQUE constraint failed')) {
+                throw $e;
+            }
+
+            throw ValidationException::withMessages([
+                'email' => 'Email ini sudah terdaftar pada jadwal tersebut. Cek email konfirmasi atau hubungi admisi.',
+            ]);
+        }
 
         $payload = (new RegistrationResource($registration))->resolve();
 
