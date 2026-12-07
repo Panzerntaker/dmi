@@ -38,9 +38,13 @@ return [
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
-            'busy_timeout' => null,
-            'journal_mode' => null,
-            'synchronous' => null,
+            // WAL: pembaca tidak lagi diblokir oleh penulis. Penting karena
+            // PHP-FPM melayani banyak worker paralel di berkas SQLite yang sama.
+            // Backup tetap aman: `deploy/dmi-backup.sh` memakai `sqlite3 .backup`,
+            // bukan `cp`, sehingga checkpoint WAL ikut terbawa.
+            'busy_timeout' => (int) env('DB_BUSY_TIMEOUT', 10000),
+            'journal_mode' => env('DB_JOURNAL_MODE', 'WAL'),
+            'synchronous' => env('DB_SYNCHRONOUS', 'NORMAL'),
             'transaction_mode' => 'DEFERRED',
         ],
 

@@ -97,11 +97,46 @@ terbaca `www-data` (gejala kalau terlewat: 500 dengan `require(...api.php): Perm
 ## 5. nginx + PHP-FPM
 
 - Situs: `/etc/nginx/sites-available/dharmasagi` (`listen 80`, root `public/`), default site dimatikan.
-- Pool PHP-FPM: `/etc/php/8.3/fpm/pool.d/dmi.conf` — `pm=static`, `max_children=3`,
-  `memory_limit=160M`, opcache 64 MB dengan `validate_timestamps=1`, `revalidate_freq=2`.
+- Pool PHP-FPM: `deploy/php-fpm-dmi.conf` -> `/etc/php/8.3/fpm/pool.d/dmi.conf`.
+  `pm=dynamic`, `max_children=24` (ukuran dari RSS terukur: ~38 MB/worker di
+  kotak 1,8 GB), `memory_limit=192M`, opcache 192 MB / 20.000 berkas,
+  `request_terminate_timeout=30s`, slowlog 5 s di `/var/log/php-fpm/dmi-slow.log`.
+- `deploy/nginx.conf` memakai `upstream php_dmi` + `fastcgi_keep_conn on`, jadi
+  koneksi ke FPM dipakai ulang antar request.
+- `/etc/nginx/nginx.conf`: `worker_connections 2048`, `multi_accept on`
+  (default Debian 768 terlalu kecil untuk burst + keepalive).
 
-`validate_timestamps=0` membuat worker menyajikan kode lama setelah deploy; pakai 1 (biaya
-stat() dua detik sekali tidak terasa pada kotak ini) atau `systemctl reload php8.3-fpm` setiap deploy.
+**Jangan** menjalankan `php artisan serve` / `php -S` di server ini. Server PHP
+bawaan itu satu proses satu request; puluhan request paralel akan antre sampai
+melewati timeout dan nginx melaporkannya sebagai 5xx. Yang dipakai selalu
+PHP-FPM + soket unix.
+
+`opcache.validate_timestamps=0` membuat worker menyajikan kode lama setelah
+deploy — **setiap deploy wajib `systemctl reload php8.3-fpm`** (sudah ada di
+prosedur §6). Konsekuensi lain: restart FPM menghanguskan opcache, jadi 1-2
+request pertama setelah restart lebih lambat (gejala ini muncul di slowlog
+sebagai `bootstrapWith` > 5 s).
+
+
+### 5a. SQLite dan konkurensi
+
+`config/database.php` menyetel `journal_mode=WAL`, `busy_timeout=10000`,
+`synchronous=NORMAL` (bisa dioverride `DB_JOURNAL_MODE`, `DB_BUSY_TIMEOUT`,
+`DB_SYNCHRONOUS`). WAL membuat pembaca tidak diblokir penulis — penting karena
+sekarang ada sampai 24 worker FPM. Backup aman karena `deploy/dmi-backup.sh`
+memakai `sqlite3 .backup`, bukan `cp`; menyalin berkas mentah saat mode WAL
+justru bisa menghasilkan arsip tanpa isi terbaru.
+
+**Session driver: tetap `file`, jangan `database`.** Di SQLite hanya ada satu
+penulis pada satu waktu, jadi menyimpan sesi di tabel berarti setiap request web
+mengantre pada kunci tulis global — lebih buruk daripada kunci per-berkas pada
+driver `file`. `database` baru masuk akal setelah pindah ke MySQL/Postgres.
+Kalau kelak pindah ke Redis: `SESSION_DRIVER=redis`, `CACHE_STORE=redis`,
+`QUEUE_CONNECTION=redis`.
+
+Queue masih `sync` dan `MAIL_MAILER=log`. Begitu SMTP diisi, pindahkan
+pengiriman email (reset password, verifikasi) ke queue database + jalankan
+worker, supaya SMTP yang lambat tidak menahan worker FPM.
 
 ## 6. Deploy ulang
 

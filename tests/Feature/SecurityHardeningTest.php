@@ -142,4 +142,20 @@ class SecurityHardeningTest extends TestCase
         $this->assertStringContainsString('email', strtolower(implode(' ', $errors)));
         $this->assertStringNotContainsString('must be a valid email address', implode(' ', $errors));
     }
+
+    /**
+     * Setelan SQLite untuk konkurensi FPM.
+     *
+     * Tanpa WAL, satu penulis memblokir semua pembaca. Dengan sampai 24 worker
+     * FPM di berkas yang sama, halaman yang membaca kuota batch akan mengantre
+     * di belakang setiap penulisan pendaftaran/sesi.
+     */
+    public function test_sqlite_connection_uses_wal_and_busy_timeout(): void
+    {
+        $conn = config('database.connections.sqlite');
+
+        $this->assertSame('WAL', strtoupper((string) $conn['journal_mode']));
+        $this->assertGreaterThanOrEqual(10000, (int) $conn['busy_timeout'], 'busy_timeout terlalu pendek untuk burst FPM.');
+        $this->assertSame('NORMAL', strtoupper((string) $conn['synchronous']));
+    }
 }
