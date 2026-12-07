@@ -170,6 +170,35 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString('Direktur Utama', $verif);
     }
 
+    public function test_verify_samples_render_only_when_configured(): void
+    {
+        $demoA = 'DMI-BNSP-2026-BI-0042-7QX9K2MA';
+        $demoB = 'DMI-BNSP-2026-DS-0108-3NPM8TVW';
+
+        // Default produksi: daftar kosong, jadi tidak ada ID nyata yang
+        // dipublikasikan sebagai titik awal enumerasi.
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('data-open-verify=""', $home);
+        $this->assertStringNotContainsString('data-open-verify="'.$demoA.'"', $home);
+        $this->assertStringNotContainsString('Coba contoh', $home);
+
+        // Setelah dikonfigurasi, tombol contoh muncul di modal beranda dan di
+        // halaman /verifikasi (dulu keduanya bisa menampilkan ID format lama
+        // yang sudah tidak ada di basis data).
+        config(['dmi.verify_samples' => [$demoA, $demoB]]);
+        $this->app->forgetInstance('dmi.resolved_config');
+
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('Coba contoh', $home);
+        $this->assertStringContainsString('data-open-verify="'.$demoA.'"', $home);
+        $this->assertStringContainsString('data-open-verify="'.$demoB.'"', $home);
+
+        $verif = $this->get('/verifikasi')->assertOk()->getContent();
+        $this->assertStringContainsString('Coba contoh', $verif);
+        $this->assertStringContainsString('cert='.$demoA, $verif);
+        $this->assertStringContainsString('cert='.$demoB, $verif);
+    }
+
     public function test_member_can_register_login_and_manage_own_registrations_on_web(): void
     {
         $batch = ProgramBatch::query()
