@@ -158,26 +158,19 @@ class BladeDesignTest extends TestCase
         // memastikan tebakan — masking "Hans P****" jadi tidak berguna.
         $certificate = Certificate::query()->whereKey('DMI-BNSP-2026-BI-0042-7QX9K2MA')->firstOrFail();
 
-        $withoutHolder = strtoupper(hash('sha256', implode('|', [
-            strtoupper($certificate->cert_id),
-            $certificate->scheme,
-            $certificate->unit_group,
-            $certificate->issued->format('Y-m-d'),
-            $certificate->reg_bnsp,
-        ])));
-        $withHolder = strtoupper(hash('sha256', implode('|', [
-            strtoupper($certificate->cert_id),
-            $certificate->holder,
-            $certificate->scheme,
-            $certificate->unit_group,
-            $certificate->issued->format('Y-m-d'),
-            $certificate->reg_bnsp,
-        ])));
+        // Cap v2: HMAC kunci server atas payload yang memuat nama, masa
+        // berlaku, dan status. Halaman harus menampilkan nilai kanonik itu.
+        $svc = app(\App\Services\VerificationSecurityService::class);
+        $expected = $svc->certificateDigestHex($certificate);
 
         $compact = preg_replace('/\s+/', '', (string) preg_match('/<code>([^<]+)<\/code>/', $html, $m) ? $m[1] : '');
 
-        $this->assertSame($withoutHolder, $compact, 'Cap harus dihitung tanpa nama pemegang.');
-        $this->assertNotSame($withHolder, $compact, 'Cap menyertakan nama pemegang — bisa di-brute-force.');
+        $this->assertSame($expected, $compact, 'Cap di halaman harus sama dengan cap kanonik server.');
+        $this->assertNotSame(
+            strtoupper(hash('sha256', $svc->certificateDigestPayload($certificate))),
+            $compact,
+            'Cap harus HMAC, bukan SHA-256 terbuka.'
+        );
     }
 
     public function test_certificate_frame_uses_double_navy_tangerine_border(): void

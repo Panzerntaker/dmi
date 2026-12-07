@@ -125,6 +125,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.
 
     Route::get('/sertifikat', [AdminController::class, 'certificates'])->name('certificates');
     Route::get('/sertifikat/ekspor-bundle', [AdminController::class, 'exportCertificateBundle'])->name('certificates.export');
+    Route::post('/sertifikat/pratinjau-digest', [AdminController::class, 'previewCertificateDigest'])
+        ->middleware('throttle:api')
+        ->name('certificates.preview-digest');
     Route::post('/sertifikat', [AdminController::class, 'storeCertificate'])->name('certificates.store');
     Route::patch('/sertifikat/{certId}', [AdminController::class, 'updateCertificate'])
         ->where('certId', '[A-Za-z0-9\-]+')

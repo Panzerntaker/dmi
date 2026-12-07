@@ -364,6 +364,7 @@
             var digestBox = document.getElementById('cDigestPreviewBox');
             var digestLabel = document.getElementById('cDigestLabel');
             var digestValue = document.getElementById('cDigestValue');
+            var digestTimer = null;
 
             function fmtIndo(iso) {
                 var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -419,18 +420,41 @@
                 if (digestLabel) {
                     digestLabel.textContent = 'Pratinjau Cap SHA-256 (' + issuedLbl + ' s/d ' + validLbl + ')';
                 }
-                window.DmiCert.computeDigest({
-                    certId: cId.value.trim(),
-                    holder: cHolder.value.trim(),
-                    scheme: cScheme.value.trim(),
-                    unitGroup: cGroup.value.trim(),
-                    issuedLabel: issuedLbl,
-                    validLabel: validLbl,
-                    tuk: 'PT Dharma Masagi Indonesia',
-                    lsp: 'LSP Media Informatika (BNSP-LSP-2121-ID)'
-                }).then(function (hex) {
-                    digestValue.textContent = window.DmiCert.groupHash(hex);
-                });
+                // Cap v2 = HMAC dengan kunci server dan mengikat nama pemegang
+                // + masa berlaku + status, jadi tidak bisa dihitung di peramban.
+                // Minta ke server (di-debounce) agar yang tampil sama dengan
+                // yang akan tercetak.
+                if (digestValue) digestValue.textContent = 'menghitung…';
+                if (digestTimer) window.clearTimeout(digestTimer);
+                digestTimer = window.setTimeout(function () {
+                    var meta = document.querySelector('meta[name="csrf-token"]');
+                    fetch('{{ route('admin.certificates.preview-digest') }}', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': meta ? meta.getAttribute('content') : ''
+                        },
+                        body: JSON.stringify({
+                            certId: cId.value.trim(),
+                            holder: cHolder.value.trim(),
+                            scheme: cScheme.value.trim(),
+                            unitGroup: cGroup.value.trim(),
+                            issued: cIssued.value,
+                            validLabel: validLbl,
+                            regBnsp: cRegBnsp.value.trim(),
+                            status: 'active'
+                        })
+                    }).then(function (r) {
+                        if (!r.ok) throw new Error('http_' + r.status);
+                        return r.json();
+                    }).then(function (data) {
+                        if (digestValue) digestValue.textContent = data.grouped || 'TIDAK TERSEDIA';
+                    }).catch(function () {
+                        if (digestValue) digestValue.textContent = 'TIDAK TERSEDIA';
+                    });
+                }, 350);
             }
 
             if (cId) {

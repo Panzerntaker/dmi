@@ -120,17 +120,57 @@ class VerificationSecurityService
      * registrasi BNSP — cukup untuk mendeteksi perubahan data kredensial.
      * Nama diverifikasi secara visual (masked/penuh) di halaman yang sama.
      */
-    public function certificateDigestHex(Certificate $certificate): string
+    /** Versi skema cap integritas. Naikkan bila urutan/isi field berubah. */
+    public const DIGEST_VERSION = 'v2';
+
+    /**
+     * Payload kanonik cap integritas.
+     *
+     * WAJIB memuat identitas pemegang, masa berlaku, dan status:
+     * - tanpa `holder`, siapa pun bisa mengganti nama pada sertifikat cetak dan
+     *   cap lama tetap "cocok" — cap tidak membuktikan pemiliknya;
+     * - tanpa `status`, sertifikat yang dicabut bisa disajikan sebagai active
+     *   dengan cap yang sama, sehingga overlay REVOKED tidak pernah muncul.
+     *
+     * Urutan field adalah kontrak: jangan diubah tanpa menaikkan DIGEST_VERSION.
+     */
+    public function certificateDigestPayload(Certificate $certificate): string
     {
-        $payload = implode('|', [
+        return implode('|', [
+            self::DIGEST_VERSION,
             strtoupper((string) $certificate->cert_id),
+            (string) $certificate->holder,
             (string) $certificate->scheme,
             (string) $certificate->unit_group,
             $certificate->issued?->format('Y-m-d') ?? '',
+            (string) $certificate->valid_label,
             (string) $certificate->reg_bnsp,
+            (string) $certificate->status,
         ]);
+    }
 
-        return strtoupper(hash('sha256', $payload));
+    /**
+     * Cap integritas = HMAC-SHA256 dengan kunci aplikasi.
+     *
+     * Kenapa HMAC, bukan SHA-256 biasa atas payload yang memuat nama: hash
+     * tanpa kunci atas nama lengkap bisa diuji offline dengan daftar nama
+     * Indonesia, sehingga penonton anonim dapat membuka masking UU PDP.
+     * Dengan HMAC, cap tetap mengikat nama (diubah -> cap berubah) tetapi
+     * tidak bisa dipakai untuk menebak nama.
+     *
+     * Konsekuensi: klien TIDAK boleh menghitung cap sendiri; nilainya selalu
+     * dari server (API/HTML) dan hanya bisa dibandingkan, bukan direkonstruksi.
+     */
+    public function certificateDigestHex(Certificate $certificate): string
+    {
+        return strtoupper(hash_hmac('sha256', $this->certificateDigestPayload($certificate), $this->digestKey()));
+    }
+
+    private function digestKey(): string
+    {
+        // Kunci turunan dari APP_KEY: rotasi APP_KEY mengubah semua cap (dan
+        // memang seharusnya — cap lama tidak lagi dipercaya).
+        return hash('sha256', 'dmi-cert-digest|'.(string) config('app.key'), true);
     }
 
     public function formatGroupedDigest(string $hex): string

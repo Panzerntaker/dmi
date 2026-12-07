@@ -124,27 +124,13 @@
         if (cert && cert.digest && /^[0-9a-f]{64}$/i.test(String(cert.digest).trim())) {
             return Promise.resolve(String(cert.digest).trim().toUpperCase());
         }
-        // Nama pemegang SENGAJA tidak disertakan: kalau disertakan, penonton
-        // anonim bisa menebak nama lalu mencocokkan hash untuk membuka masking.
-        // Harus sama persis dengan VerificationSecurityService::certificateDigestHex.
-        var payload = [
-            String(cert.certId || '').trim().toUpperCase(),
-            String(cert.scheme || '').trim(),
-            String(cert.unitGroup || '').trim(),
-            String(cert.issued || '').trim(),
-            String(cert.regBnsp || '').trim()
-        ].join('|');
 
-        if (!global.crypto || !global.crypto.subtle) {
-            return Promise.resolve(sha256FallbackHex(payload));
-        }
-        var bytes = new TextEncoder().encode(payload);
-        return global.crypto.subtle.digest('SHA-256', bytes).then(function (buf) {
-            var arr = Array.prototype.slice.call(new Uint8Array(buf));
-            return arr.map(function (b) { return b.toString(16).padStart(2, '0'); }).join('').toUpperCase();
-        }).catch(function () {
-            return sha256FallbackHex(payload);
-        });
+        // Cap integritas v2 dihitung SERVER sebagai HMAC-SHA256 atas payload
+        // yang memuat nama pemegang, masa berlaku, dan status. Klien tidak
+        // memegang kuncinya, jadi menghitung sendiri hanya akan menghasilkan
+        // angka yang tidak pernah cocok dengan cap resmi. Lebih baik kosong
+        // (ditampilkan "TIDAK TERSEDIA") daripada angka yang menyesatkan.
+        return Promise.resolve('');
     }
 
     function paintCertificate(canvas, cert, digestHex, brandImg) {
@@ -161,7 +147,7 @@
             : rawTuk;
         var lspLine = cert.lsp || 'LSP Media Informatika (BNSP-LSP-2121-ID)';
         var validityRange = (cert.issuedLabel || cert.issued || '') + ' s/d ' + (cert.validLabel || '');
-        var groupedDigest = groupHash(digestHex);
+        var groupedDigest = groupHash(digestHex) || 'TIDAK TERSEDIA';
 
         ctx.save();
         ctx.scale(canvas.width / W, canvas.height / H);
