@@ -48,3 +48,7 @@ Homestead.yaml
 /dsh-runs/
 /public/images/partners/uploaded/*
 !/public/images/partners/uploaded/.gitkeep
+
+# Tangkapan layar audit (biner besar, cukup di mesin lokal)
+/audit/screens/
+

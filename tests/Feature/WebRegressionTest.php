@@ -170,6 +170,13 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString('Direktur Utama', $verif);
     }
 
+    public function test_get_daftar_redirects_to_catalog_instead_of_405(): void
+    {
+        // Sebelumnya GET /daftar -> 405 mentah ("Oops! An Error Occurred"),
+        // padahal URL itu wajar diketik/di-bookmark pengunjung.
+        $this->get('/daftar')->assertRedirect('/katalog');
+    }
+
     public function test_verify_samples_render_only_when_configured(): void
     {
         $demoA = 'DMI-BNSP-2026-BI-0042-7QX9K2MA';

@@ -118,6 +118,33 @@ ssh root@100.79.26.53 'cd /var/www/dharmasagi \
 Hapus `bootstrap/cache/*.php` bila manifes paket berasal dari mesin yang punya paket `require-dev`
 (gejala: `Class "Laravel\Pail\PailServiceProvider" not found`), lalu `php8.3 artisan package:discover`.
 
+### 6a. Scheduler (hold kursi pendaftaran)
+
+Unit `dmi-scheduler.service` + `dmi-scheduler.timer` ada di `deploy/`. Pasang sekali:
+
+```bash
+install -m 644 deploy/dmi-scheduler.service deploy/dmi-scheduler.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now dmi-scheduler.timer
+```
+
+**Jangan pernah memakai `->runInBackground()` di `routes/console.php`.** Unit ini
+`Type=oneshot` dengan `KillMode=control-group`: saat `schedule:run` selesai, systemd
+mematikan seluruh cgroup, anak latar ikut terbunuh sebelum memanggil `schedule:finish`,
+dan mutex `withoutOverlapping` tertinggal terkunci. Gejalanya senyap — hold
+kedaluwarsa tidak pernah dilepas (pernah kejadian: 5 baris `pending` menahan kursi
+lebih dari 8 jam, `/daftar` tetap menolak "batch penuh"). Perintah hold selesai
+dalam ~20 ms, jadi jalankan inline dengan `->withoutOverlapping(10)`.
+
+Cek cepat: `journalctl -u dmi-scheduler.service -n 5` harus memuat
+`Running ['artisan' registrations:expire-holds] ... DONE`, bukan
+`No scheduled commands are ready to run` terus-menerus.
+
+**Jangan jalankan `php artisan` sebagai root** di direktori ini. Berkas cache
+hasil perintah root menjadi milik root dan `www-data` gagal menulis
+(`LockableFile.php: Failed to open stream: Permission denied` → unit scheduler
+gagal start). Setelah perintah artisan manual sebagai root, jalankan
+`chown -R www-data:www-data storage bootstrap/cache`.
+
 ## 7. Verifikasi
 
 ```bash

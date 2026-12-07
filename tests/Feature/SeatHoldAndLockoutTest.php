@@ -179,4 +179,31 @@ class SeatHoldAndLockoutTest extends TestCase
 
         $this->assertSame(429, $locked->getStatusCode(), 'Lockout per akun lintas IP tidak aktif.');
     }
+
+    /**
+     * Jadwal hold TIDAK boleh dijalankan di latar belakang.
+     *
+     * Unit systemd `dmi-scheduler.service` memakai Type=oneshot + KillMode=
+     * control-group: begitu `schedule:run` selesai, systemd membunuh seluruh
+     * cgroup, termasuk proses anak `runInBackground()`, sehingga
+     * `schedule:finish` tidak pernah jalan dan mutex `withoutOverlapping`
+     * tertinggal terkunci. Gejalanya senyap: hold kedaluwarsa tidak pernah
+     * dilepas dan kuota kursi menggantung.
+     */
+    public function test_expire_holds_is_scheduled_inline_with_short_mutex_ttl(): void
+    {
+        $events = app(\Illuminate\Console\Scheduling\Schedule::class)->events();
+        $target = null;
+        foreach ($events as $event) {
+            if (str_contains((string) $event->command, 'registrations:expire-holds')) {
+                $target = $event;
+                break;
+            }
+        }
+
+        $this->assertNotNull($target, 'Jadwal registrations:expire-holds tidak terdaftar.');
+        $this->assertSame('*/5 * * * *', $target->expression);
+        $this->assertFalse($target->runInBackground, 'Jadwal tidak boleh runInBackground di unit oneshot.');
+        $this->assertSame(10, $target->expiresAt, 'TTL mutex harus pendek agar kunci macet cepat hilang.');
+    }
 }

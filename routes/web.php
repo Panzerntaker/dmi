@@ -38,6 +38,11 @@ Route::post('/daftar', [RegistrationController::class, 'store'])
     ->middleware('throttle:registrations')
     ->name('daftar.store');
 
+// Tidak ada halaman GET /daftar: formulir pendaftaran hidup di /katalog dan
+// /katalog/{program} sebagai modal. Sebelumnya GET /daftar jatuh ke 405 dan
+// pengunjung yang mengetik/menyimpan URL itu melihat halaman error mentah.
+Route::get('/daftar', fn () => redirect()->route('katalog', [], 302))->name('daftar');
+
 Route::middleware('guest')->group(function (): void {
     Route::get('/masuk', [AuthController::class, 'create'])->name('login');
     Route::post('/masuk', [AuthController::class, 'store'])->middleware('throttle:login');

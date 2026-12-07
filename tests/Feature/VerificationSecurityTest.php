@@ -498,6 +498,31 @@ class VerificationSecurityTest extends TestCase
     /**
      * Kesulitan PoW naik setelah banyak lookup dari IP yang sama.
      */
+    public function test_pow_driver_waits_for_deferred_solver_script(): void
+    {
+        config([
+            'services.turnstile.site_key' => '',
+            'services.turnstile.secret_key' => '',
+            'services.turnstile.miss_threshold' => 5,
+            'services.turnstile.pow_bits' => 8,
+        ]);
+
+        for ($i = 1; $i <= 5; $i++) {
+            $this->get('/verifikasi?cert=DMI-BNSP-2026-XX-100'.$i)->assertOk();
+        }
+
+        $html = $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk()->getContent();
+        $this->assertStringContainsString('data-pow-box', $html);
+
+        // pow-solver.js dimuat dengan `defer`, jadi window.DmiPow BELUM ada
+        // saat skrip inline berjalan. Driver harus menunggu, bukan menyerah
+        // sekali jalan — kalau tidak, status tertinggal di "Menghitung bukti
+        // kerja…" selamanya dan tidak ada yang bisa lolos tantangan.
+        $this->assertMatchesRegularExpression('/var boot = function \(\)/', $html);
+        $this->assertMatchesRegularExpression('/if \(!window\.DmiPow\)/', $html);
+        $this->assertStringNotContainsString('if (!box || !window.DmiPow) return;', $html);
+    }
+
     public function test_pow_difficulty_rises_after_many_lookups(): void
     {
         config([
