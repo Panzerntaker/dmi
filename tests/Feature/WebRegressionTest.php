@@ -306,7 +306,7 @@ class WebRegressionTest extends TestCase
             'id' => 'inq_testbadge01',
             'full_name' => 'Siti Aminah',
             'email' => 'siti@example.com',
-            'topic' => 'Jadwal BNSP',
+            'topic' => 'Sertifikasi Kompetensi BNSP',
             'message' => 'Mohon info jadwal terdekat.',
             'status' => 'new',
         ]);
@@ -490,7 +490,7 @@ class WebRegressionTest extends TestCase
         $response = $this->from('/kontak')->post('/kontak', [
             'name' => 'Andi Wijaya',
             'email' => 'andi@example.com',
-            'topic' => 'Jadwal BNSP',
+            'topic' => 'Sertifikasi Kompetensi BNSP',
             'message' => 'Mohon informasi jadwal uji kompetensi bulan depan.',
         ]);
 

@@ -115,4 +115,25 @@ class RateLimitPerIpTest extends TestCase
             ->getJson('/api/registrations/me')
             ->assertOk();
     }
+
+    public function test_inquiry_topic_must_match_the_contact_form_allowlist(): void
+    {
+        $payload = [
+            'name' => 'Pengunjung',
+            'email' => 'topik@example.com',
+            'topic' => 'Sertifikasi Kompetensi BNSP',
+            'message' => 'Mohon informasi jadwal uji kompetensi terdekat.',
+        ];
+
+        $this->postJson('/api/inquiries', $payload)->assertCreated();
+
+        // Topik karangan dan kosong tidak boleh masuk basis data.
+        $this->postJson('/api/inquiries', array_merge($payload, ['topic' => 'TOPIK NGAWUR']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('topic');
+
+        $this->postJson('/api/inquiries', array_merge($payload, ['topic' => '']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('topic');
+    }
 }

@@ -30,7 +30,11 @@ class InquiryController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'email' => ['required', 'string', 'email:rfc', 'max:160', new NotDisposableEmail],
-            'topic' => ['sometimes', 'nullable', 'string', 'max:100'],
+            // Topik wajib salah satu dari allowlist form kontak; tanpa ini
+            // isian bebas ("TOPIK NGAWUR", "") masuk ke basis data.
+            // Bila topic dikirim, wajib salah satu allowlist form kontak dan
+            // tidak boleh kosong. Tidak dikirim sama sekali tetap boleh.
+            'topic' => ['sometimes', 'required', 'string', Rule::in(config('dmi.inquiry_topics'))],
             'message' => ['required', 'string', 'min:10', 'max:5000'],
         ]);
 

@@ -206,7 +206,7 @@ return [
     // baru dan token lama TIDAK pernah kedaluwarsa sendiri (expiration hanya
     // berlaku bila diset), sehingga akun yang login berulang menumpuk token
     // valid tanpa batas. Yang tertua dicabut otomatis saat melewati batas.
-    'max_api_tokens_per_user' => (int) env('MAX_API_TOKENS_PER_USER', 5),
+    'max_api_tokens_per_user' => (int) env('MAX_API_TOKENS_PER_USER', 3),
 
     // Batas pendaftaran aktif (memegang kursi) dari SATU alamat IP pada
     // program+batch yang sama. Hold melindungi dari overbooking, tetapi juga
