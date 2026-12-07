@@ -102,6 +102,23 @@ class RegistrationController extends Controller
                 ]);
             }
 
+            // Batasi berapa banyak kursi yang bisa DIPESAN dari satu IP pada
+            // batch yang sama. Tanpa ini, hold berbatas waktu menjadi senjata:
+            // cukup beberapa IP untuk mengunci seluruh kuota selama satu jam.
+            $ipHash = sha1((string) $request->ip());
+            $holdsFromIp = Registration::query()
+                ->where('program_id', $program->id)
+                ->where('batch_label', $batchLabel)
+                ->where('consent_ip_hash', $ipHash)
+                ->whereIn('status', Registration::HOLDING_STATUSES)
+                ->count();
+
+            if ($holdsFromIp >= max(1, (int) config('dmi.max_holds_per_ip_batch', 1))) {
+                throw ValidationException::withMessages([
+                    'email' => 'Sudah ada pendaftaran aktif untuk jadwal ini dari koneksi Anda. Selesaikan atau batalkan dulu sebelum mendaftar lagi.',
+                ]);
+            }
+
             // Kunci baris batch lalu klaim kursi sebelum menulis pendaftaran.
             // Kursi TIDAK permanen: `hold_expires_at` membuatnya kembali sendiri
             // bila peserta tidak menyelesaikan pembayaran.

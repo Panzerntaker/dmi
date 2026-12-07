@@ -295,4 +295,26 @@ class SeatHoldAndLockoutTest extends TestCase
         $this->withHeader('Authorization', 'Bearer '.$tokens[0])->getJson('/api/auth/me')->assertStatus(401);
         $this->withHeader('Authorization', 'Bearer '.$tokens[2])->getJson('/api/auth/me')->assertOk();
     }
+
+    /**
+     * Hold tidak boleh menjadi senjata pembakar kuota: satu IP hanya boleh
+     * memegang satu kursi aktif per batch. Rotasi IP tetap harus melewati
+     * limiter per IP dan per email.
+     */
+    public function test_one_ip_can_only_hold_one_seat_per_batch(): void
+    {
+        $first = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.10'])
+            ->post('/daftar', $this->payload(['email' => 'hold1@example.com']));
+        $first->assertRedirect();
+
+        $second = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.10'])
+            ->post('/daftar', $this->payload(['email' => 'hold2@example.com']));
+
+        $second->assertSessionHasErrors('email');
+
+        // IP lain tetap boleh mendaftar pada batch yang sama.
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.11'])
+            ->post('/daftar', $this->payload(['email' => 'hold3@example.com']))
+            ->assertRedirect();
+    }
 }

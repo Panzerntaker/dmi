@@ -109,7 +109,10 @@ class RegistrationApiTest extends TestCase
         $this->actingAs($user, 'sanctum')
             ->postJson('/api/registrations', $this->registrationPayload(['email' => 'nadia@example.com']))
             ->assertCreated();
-        $this->actingAs($other, 'sanctum')
+        // IP berbeda: satu IP hanya boleh memegang satu kursi aktif per batch
+        // (lihat config dmi.max_holds_per_ip_batch).
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.77'])
+            ->actingAs($other, 'sanctum')
             ->postJson('/api/registrations', $this->registrationPayload(['email' => 'andi@example.com']))
             ->assertCreated();
 

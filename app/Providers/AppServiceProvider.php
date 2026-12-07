@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Models\Inquiry;
 use App\Models\Partner;
+use App\Models\Certificate;
 use App\Models\Registration;
 use App\Services\BatchScheduleService;
 use App\Database\ImmediateSqliteConnection;
@@ -80,6 +81,8 @@ class AppServiceProvider extends ServiceProvider
 
         $dmi = config('dmi');
         $dmi['partners'] = Partner::cachedPublicList();
+        // Modal beranda memakai daftar ini: saring ke sertifikat yang ada.
+        $dmi['verify_samples'] = Certificate::resolveSampleIds((array) ($dmi['verify_samples'] ?? []));
 
         app()->instance('dmi.resolved_config', $dmi);
 

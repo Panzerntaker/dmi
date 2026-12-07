@@ -208,5 +208,13 @@ return [
     // valid tanpa batas. Yang tertua dicabut otomatis saat melewati batas.
     'max_api_tokens_per_user' => (int) env('MAX_API_TOKENS_PER_USER', 5),
 
+    // Batas pendaftaran aktif (memegang kursi) dari SATU alamat IP pada
+    // program+batch yang sama. Hold melindungi dari overbooking, tetapi juga
+    // bisa dipakai membakar seluruh kuota: 11 request dari 11 IP mengunci
+    // batch 11 kursi selama satu jam. Dengan batas 1 per IP per batch,
+    // serangan itu butuh satu IP per kursi — jauh lebih mahal, dan rotasi IP
+    // tetap dibatasi limiter per IP 10/jam.
+    'max_holds_per_ip_batch' => (int) env('MAX_HOLDS_PER_IP_BATCH', 1),
+
     'default_inquiry_template' => "Halo Tim Admisi PT Dharma Masagi Indonesia,\n\nNama / Instansi: \nKeperluan: Pelatihan Vokasi / Sertifikasi BNSP / Aplikasi CBT\nSkema yang Diminati: \nPerkiraan Jumlah Peserta: ",
 ];

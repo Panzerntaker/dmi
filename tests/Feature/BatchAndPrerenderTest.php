@@ -86,8 +86,10 @@ class BatchAndPrerenderTest extends TestCase
             );
         }
 
-        // Tombol contoh muncul hanya bila daftar diisi eksplisit.
-        config(['dmi.verify_samples' => ['DMI-BNSP-2026-DEMO-0001']]);
+        // Tombol contoh muncul hanya bila daftar diisi eksplisit DENGAN ID yang
+        // benar-benar ada (ID karangan disaring agar tidak menampilkan 404).
+        $seededId = \App\Models\Certificate::query()->value('cert_id');
+        config(['dmi.verify_samples' => [$seededId]]);
         $withSamples = $this->get('/verifikasi')->assertOk()->getContent();
         $this->assertStringContainsString('sample-ids', $withSamples);
     }

@@ -131,13 +131,16 @@ class BladeDesignTest extends TestCase
         $plain = $this->get('/verifikasi')->assertOk()->getContent();
         $this->assertStringNotContainsString('class="sample-id"', $plain);
 
-        config(['dmi.verify_samples' => ['DMI-BNSP-2026-DEMO-0001']]);
+        // Hanya ID yang benar-benar terdaftar yang boleh tampil sebagai contoh.
+        $certIds = \App\Models\Certificate::query()->orderBy('cert_id')->pluck('cert_id')->all();
+        config(['dmi.verify_samples' => [$certIds[0]]]);
 
         $html = $this->get('/verifikasi')->assertOk()->getContent();
         $this->assertStringContainsString('sample-ids', $html);
         $this->assertStringContainsString('class="sample-id"', $html);
-        $this->assertStringContainsString('DMI-BNSP-2026-DEMO-0001', $html);
-        $this->assertStringNotContainsString('DMI-BNSP-2026-BI-0042-7QX9K2MA', $html);
+        $this->assertStringContainsString($certIds[0], $html);
+        // Sertifikat lain yang tidak dikonfigurasi tidak ikut diiklankan.
+        $this->assertStringNotContainsString($certIds[1] ?? 'DMI-BNSP-2026-XX-0000-NONE', $html);
     }
 
     public function test_certificate_preview_has_frame_stamp_digest_and_print(): void

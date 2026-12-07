@@ -105,6 +105,16 @@ terbaca `www-data` (gejala kalau terlewat: 500 dengan `require(...api.php): Perm
   koneksi ke FPM dipakai ulang antar request.
 - `/etc/nginx/nginx.conf`: `worker_connections 2048`, `multi_accept on`
   (default Debian 768 terlalu kecil untuk burst + keepalive).
+- `limit_conn` dipasang DUA lapis: per IP (20) dan total server (`dmi_total`,
+  24 = `pm.max_children`). Tanpa batas total, 6 IP x 20 koneksi = 120 request
+  paralel pada 24 worker; sisanya menggantung di antrean FastCGI sampai
+  timeout dan klien mencatatnya sebagai `000`. Dengan batas total, kelebihan
+  dijawab 429 seketika.
+
+**Hold kursi juga perlu dibatasi per IP.** `dmi.max_holds_per_ip_batch`
+(default 1) menolak pendaftaran kedua dari IP yang sama pada batch yang sama.
+Tanpa itu, 11 request dari 11 IP mengunci seluruh kuota batch 11 kursi selama
+satu jam — hold melindungi dari overbooking tetapi sekaligus menjadi senjata.
 
 **Jangan** menjalankan `php artisan serve` / `php -S` di server ini. Server PHP
 bawaan itu satu proses satu request; puluhan request paralel akan antre sampai

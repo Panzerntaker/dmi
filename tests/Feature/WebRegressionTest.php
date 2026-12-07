@@ -527,4 +527,20 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString('Kirim Ping Pendaftaran ke WhatsApp Admisi', $afterHtml);
         $this->assertStringContainsString('data-wa-auto-ping', $afterHtml);
     }
+
+    public function test_verify_samples_only_advertise_existing_certificates(): void
+    {
+        $existing = \App\Models\Certificate::query()->value('cert_id');
+
+        config(['dmi.verify_samples' => [$existing, 'DMI-BNSP-2026-ZZ-9999-DEADBEEF']]);
+        $this->app->forgetInstance('dmi.resolved_config');
+
+        $home = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('data-open-verify="'.$existing.'"', $home);
+        $this->assertStringNotContainsString('DEADBEEF', $home, 'ID contoh yang tidak ada masih diiklankan.');
+
+        $verif = $this->get('/verifikasi')->assertOk()->getContent();
+        $this->assertStringContainsString('cert='.$existing, $verif);
+        $this->assertStringNotContainsString('DEADBEEF', $verif);
+    }
 }

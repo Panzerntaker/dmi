@@ -15,6 +15,53 @@ class Certificate extends Model
 
     public const CURRENT_TEMPLATE_VERSION = 'v1.0';
 
+    /**
+     * Saring daftar ID contoh ("Coba contoh" di /verifikasi dan modal beranda)
+     * agar hanya berisi sertifikat yang benar-benar ada dan aktif.
+     *
+     * Tanpa ini, ID contoh yang sudah dihapus/diterbitkan ulang tetap
+     * ditampilkan dan pengunjung pertama langsung melihat "Sertifikat tidak
+     * ditemukan" pada fitur andalan situs. Hasil di-cache 10 menit supaya
+     * tidak menambah query di setiap halaman.
+     *
+     * @param  array<int, string>  $configured
+     * @return array<int, string>
+     */
+    public static function resolveSampleIds(array $configured): array
+    {
+        $configured = array_values(array_filter(array_map(
+            static fn ($id): string => trim((string) $id),
+            $configured
+        ), static fn (string $id): bool => $id !== ''));
+
+        if ($configured === []) {
+            return [];
+        }
+
+        $key = 'dmi:public:verify_samples:v2:'.sha1(implode('|', $configured));
+
+        try {
+            return Cache::remember($key, now()->addMinutes(10), static function () use ($configured): array {
+                $existing = self::query()
+                    ->whereIn('cert_id', $configured)
+                    ->where('status', self::STATUS_ACTIVE)
+                    ->pluck('cert_id')
+                    ->all();
+
+                $set = array_flip($existing);
+
+                return array_values(array_filter(
+                    $configured,
+                    static fn (string $id): bool => isset($set[$id])
+                ));
+            });
+        } catch (\Throwable) {
+            // Tabel belum ada (migrate:fresh, instalasi baru): jangan tampilkan
+            // contoh yang belum bisa diverifikasi.
+            return [];
+        }
+    }
+
     public const STATUS_ACTIVE = 'active';
     public const STATUS_REVOKED = 'revoked';
 

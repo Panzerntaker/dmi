@@ -155,10 +155,9 @@ class SiteController extends Controller
         // sekaligus membocorkan siapa saja yang baru disertifikasi. Sekarang
         // contoh hanya diambil dari daftar eksplisit di config, kosong secara
         // default, sehingga produksi tidak mempublikasikan ID nyata sama sekali.
-        $samples = array_values(array_filter(
-            array_map('trim', (array) config('dmi.verify_samples', [])),
-            static fn (string $id): bool => $id !== ''
-        ));
+        // Saring ke sertifikat yang benar-benar ada & aktif, supaya tombol
+        // contoh tidak pernah menunjuk ID mati (mis. setelah reissue/seed ulang).
+        $samples = Certificate::resolveSampleIds((array) config('dmi.verify_samples', []));
 
         $challengeRequired = ! $isAdmin && $this->security->requiresChallengeForId($ip, $raw);
         $turnstileConfigured = $this->security->isTurnstileConfigured();
