@@ -222,15 +222,22 @@ class SeatHoldAndLockoutTest extends TestCase
 
         // Simulasikan penulis yang melewati pengecekan aplikasi: basis data
         // harus tetap menolak, bukan menyimpan baris kedua.
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        // Assertion memakai helper agar tidak salah menganggap error lain
+        // (mis. kolom NOT NULL di MySQL strict mode) sebagai pelanggaran unik.
+        $rejected = false;
 
-        \App\Models\Registration::create([
+        try {
+            \App\Models\Registration::create([
             'reg_code' => 'DMI-REG-202612-BR-9999',
             'user_uid' => '',
             'program_id' => 'bi-analyst',
             'program_title' => 'Business Intelligence Analyst',
-            'scheme' => 'Business Intelligence Analyst',
+            // Kolom registrations.scheme VARCHAR(16): SQLite tidak menegakkan
+            // panjang string, MySQL strict mode menolak (error 1406). Nilai
+            // harus sama dengan yang ditulis controller: 'bnsp' | 'mandiri'.
+            'scheme' => 'bnsp',
             'batch_label' => \App\Models\Registration::query()->value('batch_label'),
+            'batch_place' => 'Lab TUK Bantargebang',
             'full_name' => 'Duplikat',
             'email' => 'balapan@example.com',
             'phone' => '081200000999',
@@ -239,7 +246,16 @@ class SeatHoldAndLockoutTest extends TestCase
             'status' => \App\Models\Registration::STATUS_PENDING,
             'hold_expires_at' => now()->addHour(),
             'admin_note' => '',
-        ]);
+            ]);
+        } catch (\Illuminate\Database\QueryException $e) {
+            $this->assertTrue(
+                \App\Models\Registration::isDuplicateActiveEmail($e),
+                'Exception bukan pelanggaran indeks unik: '.$e->getMessage()
+            );
+            $rejected = true;
+        }
+
+        $this->assertTrue($rejected, 'Basis data menerima baris kedua untuk email yang sama.');
     }
 
     public function test_email_can_register_again_after_the_previous_row_expires(): void
@@ -253,5 +269,30 @@ class SeatHoldAndLockoutTest extends TestCase
         // Baris lama tidak lagi memegang kursi, jadi email yang sama boleh daftar lagi.
         $this->post('/daftar', $payload)->assertRedirect();
         $this->assertSame(2, \App\Models\Registration::query()->where('email', 'ulang@example.com')->count());
+    }
+
+    /**
+     * Tiga login berurutan tidak boleh meninggalkan tiga token API yang
+     * semuanya masih valid: hanya N terbaru yang bertahan.
+     */
+    public function test_repeated_logins_do_not_accumulate_api_tokens(): void
+    {
+        config(['dmi.max_api_tokens_per_user' => 2]);
+
+        $user = User::factory()->create(['password' => 'Rahasia123!']);
+        $tokens = [];
+
+        for ($i = 0; $i < 3; $i++) {
+            $tokens[] = $this->postJson('/api/auth/login', [
+                'email' => $user->email,
+                'password' => 'Rahasia123!',
+            ])->assertOk()->json('token');
+        }
+
+        $this->assertSame(2, $user->tokens()->count(), 'Token lama tidak dicabut saat melewati batas.');
+
+        // Token pertama sudah dicabut; dua terakhir masih berlaku.
+        $this->withHeader('Authorization', 'Bearer '.$tokens[0])->getJson('/api/auth/me')->assertStatus(401);
+        $this->withHeader('Authorization', 'Bearer '.$tokens[2])->getJson('/api/auth/me')->assertOk();
     }
 }

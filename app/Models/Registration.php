@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 
 /**
  * Pendaftaran peserta. `reg_code` adalah primary key bisnis (dipakai frontend & admin).
@@ -32,6 +33,25 @@ class Registration extends Model
     ];
 
     public const AFFILIATIONS = ['Pelajar/Mahasiswa', 'Umum', 'Perusahaan'];
+
+    /** Nama indeks unik yang menjaga satu email = satu kursi aktif (lihat migrasi 2026_12_11_000014). */
+    public const ACTIVE_EMAIL_INDEX = 'uniq_reg_active_email';
+
+    /**
+     * Apakah exception ini berasal dari pelanggaran indeks unik email aktif?
+     *
+     * Pesan berbeda per mesin:
+     *  - SQLite : `UNIQUE constraint failed: index 'uniq_reg_active_email'`
+     *  - MySQL  : `Duplicate entry '...' for key 'registrations.uniq_reg_active_email'`
+     *  - MariaDB: `Duplicate entry '...' for key 'uniq_reg_active_email'`
+     *
+     * Sengaja mencocokkan NAMA INDEKS, bukan kode 1062 secara umum, agar
+     * tabrakan primary key `reg_code` tidak salah dilaporkan sebagai duplikat email.
+     */
+    public static function isDuplicateActiveEmail(QueryException $e): bool
+    {
+        return str_contains($e->getMessage(), self::ACTIVE_EMAIL_INDEX);
+    }
 
     protected $table = 'registrations';
 

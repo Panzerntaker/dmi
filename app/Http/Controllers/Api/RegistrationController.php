@@ -12,6 +12,7 @@ use App\Services\BatchScheduleService;
 use App\Services\IdentifierService;
 use App\Services\ProgramPricingService;
 use App\Services\SeatQuotaService;
+use App\Support\DbRetry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -79,7 +80,10 @@ class RegistrationController extends Controller
 
         /** @var Registration $registration */
         try {
-        $registration = DB::transaction(function () use ($data, $authUser, $program, $batchIndex, $email, $request): Registration {
+        // Ulangi bila SQLite sedang memegang kunci tulis (dua pendaftar
+        // bersamaan). Transaksi diulang utuh, jadi kursi percobaan gagal
+        // sudah dikembalikan lebih dulu.
+        $registration = DbRetry::run(fn () => DB::transaction(function () use ($data, $authUser, $program, $batchIndex, $email, $request): Registration {
             $batch = $this->seats->resolveBatch($program->id, $batchIndex);
             $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
 
@@ -129,11 +133,11 @@ class RegistrationController extends Controller
                 'consent_ip_hash' => sha1((string) $request->ip()),
                 'admin_note' => '',
             ]);
-        });
+        }));
         } catch (QueryException $e) {
             // Indeks unik parsial `uniq_reg_active_email` menolak duplikat yang
             // lolos pengecekan aplikasi karena dua permintaan bersamaan.
-            if (! str_contains($e->getMessage(), 'UNIQUE constraint failed')) {
+            if (! Registration::isDuplicateActiveEmail($e)) {
                 throw $e;
             }
 

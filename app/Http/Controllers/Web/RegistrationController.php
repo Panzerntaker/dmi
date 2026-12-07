@@ -11,6 +11,7 @@ use App\Services\BatchScheduleService;
 use App\Services\IdentifierService;
 use App\Services\ProgramPricingService;
 use App\Services\SeatQuotaService;
+use App\Support\DbRetry;
 use App\Services\WhatsAppService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
@@ -62,7 +63,9 @@ class RegistrationController extends Controller
 
         /** @var Registration $registration */
         try {
-        $registration = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $authUser, $program, $batchIndex, $email, $request): Registration {
+        // SQLite: penulis kedua menunggu lewat busy_timeout, tetapi masih bisa
+        // gagal bila kunci dipegang lebih lama. Ulangi transaksi utuh.
+        $registration = DbRetry::run(fn () => \Illuminate\Support\Facades\DB::transaction(function () use ($data, $authUser, $program, $batchIndex, $email, $request): Registration {
             $batch = $this->seats->resolveBatch($program->id, $batchIndex);
             $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
 
@@ -109,11 +112,11 @@ class RegistrationController extends Controller
                 'consent_ip_hash' => sha1((string) $request->ip()),
                 'admin_note' => '',
             ]);
-        });
+        }));
         } catch (QueryException $e) {
             // Indeks unik parsial `uniq_reg_active_email`: dua POST bersamaan
             // dengan email sama hanya boleh menghasilkan satu baris aktif.
-            if (! str_contains($e->getMessage(), 'UNIQUE constraint failed')) {
+            if (! Registration::isDuplicateActiveEmail($e)) {
                 throw $e;
             }
 
