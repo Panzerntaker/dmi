@@ -195,6 +195,7 @@ class AuthController extends Controller
         }
 
         $token = $user->createToken($this->tokenName($request))->plainTextToken;
+        $this->pruneApiTokens($user);
 
         return response()->json([
             'user' => new AuthUserResource($user->fresh()),
@@ -382,5 +383,24 @@ class AuthController extends Controller
     private function tokenName(Request $request): string
     {
         return Str::limit('web:'.($request->userAgent() ?: 'unknown'), 200, '');
+    }
+
+    /**
+     * Cabut token API terlama bila melewati batas per akun.
+     *
+     * Tanpa ini, tiga login berurutan meninggalkan tiga token yang semuanya
+     * tetap valid sampai kedaluwarsa/lokal logout — permukaan pencurian token
+     * tumbuh seiring pemakaian normal.
+     */
+    private function pruneApiTokens(User $user): void
+    {
+        $keep = max(1, (int) config('dmi.max_api_tokens_per_user', 5));
+
+        $keepIds = $user->tokens()
+            ->orderByDesc('id')
+            ->limit($keep)
+            ->pluck('id');
+
+        $user->tokens()->whereNotIn('id', $keepIds)->delete();
     }
 }

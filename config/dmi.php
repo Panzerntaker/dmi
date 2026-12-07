@@ -202,5 +202,11 @@ return [
     // anonim beremail palsu.
     'registration_hold_minutes' => (int) env('REGISTRATION_HOLD_MINUTES', 60),
 
+    // Batas token API aktif per akun. Setiap login menerbitkan token Sanctum
+    // baru dan token lama TIDAK pernah kedaluwarsa sendiri (expiration hanya
+    // berlaku bila diset), sehingga akun yang login berulang menumpuk token
+    // valid tanpa batas. Yang tertua dicabut otomatis saat melewati batas.
+    'max_api_tokens_per_user' => (int) env('MAX_API_TOKENS_PER_USER', 5),
+
     'default_inquiry_template' => "Halo Tim Admisi PT Dharma Masagi Indonesia,\n\nNama / Instansi: \nKeperluan: Pelatihan Vokasi / Sertifikasi BNSP / Aplikasi CBT\nSkema yang Diminati: \nPerkiraan Jumlah Peserta: ",
 ];

@@ -158,4 +158,23 @@ class SecurityHardeningTest extends TestCase
         $this->assertGreaterThanOrEqual(10000, (int) $conn['busy_timeout'], 'busy_timeout terlalu pendek untuk burst FPM.');
         $this->assertSame('NORMAL', strtoupper((string) $conn['synchronous']));
     }
+
+    /**
+     * Transaksi SQLite harus BEGIN IMMEDIATE.
+     *
+     * Tanpa ini, dua pendaftar bersamaan menerima 500 "database is locked":
+     * transaksi DEFERRED naik dari pembaca ke penulis saat UPDATE pertama dan
+     * SQLite mengembalikan SQLITE_BUSY seketika, tanpa memberi kesempatan
+     * busy_timeout untuk menunggu.
+     */
+    public function test_sqlite_connection_uses_immediate_transactions(): void
+    {
+        $this->assertInstanceOf(
+            \App\Database\ImmediateSqliteConnection::class,
+            \Illuminate\Support\Facades\DB::connection('sqlite'),
+            'Koneksi sqlite tidak memakai ImmediateSqliteConnection.'
+        );
+
+        $this->assertSame('IMMEDIATE', strtoupper((string) config('database.connections.sqlite.transaction_mode')));
+    }
 }

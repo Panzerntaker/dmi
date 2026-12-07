@@ -121,9 +121,23 @@ sebagai `bootstrapWith` > 5 s).
 ### 5a. SQLite dan konkurensi
 
 `config/database.php` menyetel `journal_mode=WAL`, `busy_timeout=10000`,
-`synchronous=NORMAL` (bisa dioverride `DB_JOURNAL_MODE`, `DB_BUSY_TIMEOUT`,
-`DB_SYNCHRONOUS`). WAL membuat pembaca tidak diblokir penulis — penting karena
-sekarang ada sampai 24 worker FPM. Backup aman karena `deploy/dmi-backup.sh`
+`synchronous=NORMAL`, `transaction_mode=IMMEDIATE` (bisa dioverride
+`DB_JOURNAL_MODE`, `DB_BUSY_TIMEOUT`, `DB_SYNCHRONOUS`, `DB_TRANSACTION_MODE`).
+WAL membuat pembaca tidak diblokir penulis — penting karena sekarang ada sampai
+24 worker FPM.
+
+**Transaksi harus mengambil kunci tulis lebih awal.** `app/Database/
+ImmediateSqliteConnection` membuka transaksi lewat PDO lalu menjalankan satu
+UPDATE tanpa hasil agar kunci RESERVED didapat sebelum `SELECT` pertama.
+Tanpa itu, alur "cek duplikat (SELECT) lalu potong kursi (UPDATE)" membuat
+SQLite harus menaikkan transaksi pembaca menjadi penulis; bila penulis lain
+memegang kunci, SQLite mengembalikan SQLITE_BUSY **seketika** dan `busy_timeout`
+tidak berlaku — gejalanya 500 "database is locked" pada pendaftaran bersamaan.
+Ini tidak bisa diselesaikan dengan menaikkan busy_timeout saja.
+
+`App\Support\DbRetry` menjadi lapisan kedua: transaksi diulang utuh (maks 3
+kali, backoff 150/300 ms) bila pesan kunci tetap muncul. Terbukti pada uji
+16 proses paralel: 10 sukses, 6 ditolak karena kuota habis, **nol** galat kunci. Backup aman karena `deploy/dmi-backup.sh`
 memakai `sqlite3 .backup`, bukan `cp`; menyalin berkas mentah saat mode WAL
 justru bisa menghasilkan arsip tanpa isi terbaru.
 

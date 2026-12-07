@@ -6,7 +6,9 @@ use App\Models\Inquiry;
 use App\Models\Partner;
 use App\Models\Registration;
 use App\Services\BatchScheduleService;
+use App\Database\ImmediateSqliteConnection;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\RateLimiter;
@@ -17,7 +19,12 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        // SQLite: mulai transaksi sebagai BEGIN IMMEDIATE supaya penulis kedua
+        // MENUNGGU lewat busy_timeout, bukan langsung SQLITE_BUSY (500 pada
+        // pendaftaran bersamaan). Lihat app/Database/ImmediateSqliteConnection.
+        Connection::resolverFor('sqlite', static function ($pdo, $database, $prefix, array $config): ImmediateSqliteConnection {
+            return new ImmediateSqliteConnection($pdo, $database, $prefix, $config);
+        });
     }
 
     public function boot(): void
