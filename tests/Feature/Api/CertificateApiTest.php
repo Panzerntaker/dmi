@@ -67,7 +67,7 @@ class CertificateApiTest extends TestCase
     {
         $member = User::factory()->create();
 
-        $this->actingAs($member, 'sanctum')->getJson('/api/certificates')->assertStatus(403);
+        $this->actingAs($member, 'sanctum')->getJson('/api/certificates')->assertStatus(404);
     }
 
     public function test_admin_issue_certificate_derives_labels_and_issuer_server_side(): void
@@ -143,7 +143,7 @@ class CertificateApiTest extends TestCase
 
         $this->actingAs($member, 'sanctum')
             ->patchJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA', ['status' => 'revoked'])
-            ->assertStatus(403);
+            ->assertStatus(404);
 
         $this->assertSame(
             Certificate::STATUS_ACTIVE,

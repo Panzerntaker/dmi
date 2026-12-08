@@ -96,7 +96,7 @@ class InquiryApiTest extends TestCase
     {
         $member = User::factory()->create();
 
-        $this->actingAs($member, 'sanctum')->getJson('/api/inquiries')->assertStatus(403);
+        $this->actingAs($member, 'sanctum')->getJson('/api/inquiries')->assertStatus(404);
     }
 
     public function test_public_inquiry_is_rate_limited(): void

@@ -268,7 +268,7 @@ class RegistrationApiTest extends TestCase
     {
         $member = User::factory()->create();
 
-        $this->actingAs($member, 'sanctum')->getJson('/api/registrations')->assertStatus(403);
+        $this->actingAs($member, 'sanctum')->getJson('/api/registrations')->assertStatus(404);
     }
 
     public function test_registration_requires_valid_payload(): void
@@ -333,5 +333,40 @@ class RegistrationApiTest extends TestCase
         ]))->assertStatus(422)->assertJsonValidationErrors('batchIndex');
 
         $this->assertDatabaseCount('registrations', 0);
+    }
+
+    /**
+     * Nomor telepon yang sama tidak boleh memegang kursi di dua kohort
+     * program yang sama — termasuk bila formatnya berbeda (+62 vs 0).
+     */
+    public function test_same_phone_cannot_hold_seats_in_two_open_batches(): void
+    {
+        // Buat kedua batch program terbuka.
+        \App\Models\ProgramBatch::query()
+            ->where('program_id', 'python-specialist')
+            ->update([
+                'start_date' => now()->addDays(10)->toDateString(),
+                'end_date' => now()->addDays(12)->toDateString(),
+            ]);
+
+        $first = $this->registrationPayload([
+            'programId' => 'python-specialist',
+            'batchIndex' => 0,
+            'email' => 'phone.a@example.com',
+            'phone' => '081200000001',
+        ]);
+        $this->postJson('/api/registrations', $first)->assertCreated();
+
+        $second = $this->registrationPayload([
+            'programId' => 'python-specialist',
+            'batchIndex' => 1,
+            'email' => 'phone.b@example.com',
+            'phone' => '+62 812-0000-0001',
+        ]);
+        $this->postJson('/api/registrations', $second)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('phone');
+
+        $this->assertDatabaseCount('registrations', 1);
     }
 }

@@ -98,10 +98,10 @@ class AdminApiTest extends TestCase
     {
         $member = User::factory()->create();
 
-        $this->actingAs($member, 'sanctum')->getJson('/api/admins')->assertStatus(403);
+        $this->actingAs($member, 'sanctum')->getJson('/api/admins')->assertStatus(404);
         $this->actingAs($member, 'sanctum')
             ->postJson('/api/admins', ['uid' => 'x', 'email' => 'x@example.com'])
-            ->assertStatus(403);
+            ->assertStatus(404);
     }
 
     public function test_revoked_admin_loses_access_immediately(): void
@@ -109,7 +109,7 @@ class AdminApiTest extends TestCase
         $zombie = User::factory()->admin()->create();
         Admin::query()->where('uid', $zombie->uid)->delete();
 
-        $this->actingAs($zombie, 'sanctum')->getJson('/api/admins')->assertStatus(403);
+        $this->actingAs($zombie, 'sanctum')->getJson('/api/admins')->assertStatus(404);
     }
 
     public function test_guest_cannot_read_allowlist(): void
