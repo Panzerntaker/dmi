@@ -6,7 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Kontrak: `Program` pada src/types/domain.ts.
+ * Kontrak JSON: `Program`.
  * Seluruh key WAJIB camelCase identik dengan interface TypeScript.
  */
 class ProgramResource extends JsonResource

@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Pesan kontak admisi (`Inquiry` pada src/types/domain.ts).
+ * Pesan kontak admisi (`Inquiry` di app/Models/Inquiry.php).
  */
 return new class extends Migration
 {

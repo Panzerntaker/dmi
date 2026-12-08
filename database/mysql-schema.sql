@@ -5,7 +5,7 @@
 -- * Ini adalah representasi SQL untuk instalasi manual / audit DBA.
 --   Sumber kebenaran tetap migrations: `php artisan migrate`.
 -- * Kolom penyimpanan memakai snake_case; pemetaan ke camelCase dilakukan
---   app/Http/Resources/*Resource.php (kontrak src/types/domain.ts).
+--   app/Http/Resources/*Resource.php (kontrak JSON API).
 -- * Migrations memakai VARCHAR + validasi Rule::in (bukan ENUM native) agar
 --   identik di MySQL/MariaDB dan SQLite. File ini memakai ENUM sebagai
 --   dokumentasi nilai valid sekaligus penjaga integritas di MySQL.

@@ -7,11 +7,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Sumber data program: SEED_PROGRAMS pada src/data/seedData.ts.
+ * Sumber data program: database/seed-data/seed-programs.json.
  *
- * Nilai di bawah dicerminkan 1:1 dari file TypeScript tersebut agar katalog publik
- * tidak berubah saat frontend beralih dari mode seed lokal ke API Laravel.
- * Format tiap entri memakai key camelCase yang sama dengan `Program` di domain.ts.
+ * Nilai di bawah dicerminkan 1:1 dari berkas JSON tersebut agar katalog publik
+ * tidak berubah saat data dipindahkan dari seed lokal ke database Laravel.
+ * Format tiap entri memakai key camelCase yang sama dengan ProgramResource.
  */
 class ProgramsSeeder extends Seeder
 {

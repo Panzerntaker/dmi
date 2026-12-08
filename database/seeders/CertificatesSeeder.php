@@ -6,8 +6,8 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Sumber data sertifikat: SEED_CERTIFICATES pada src/data/seedData.ts.
- * Data fixture: database/seed-data/seed-certificates.json (hasil ekstraksi 1:1).
+ * Sumber data sertifikat: database/seed-data/seed-certificates.json
+ * (hasil ekstraksi 1:1 dari registry bawaan).
  */
 class CertificatesSeeder extends Seeder
 {

@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Registry sertifikat terbit (`Certificate` pada src/types/domain.ts).
+ * Registry sertifikat terbit (`Certificate` di app/Models/Certificate.php).
  * `issued` = tanggal ISO YYYY-MM-DD; label tanggal Indonesia dihitung di server (CertificateIssuer).
  */
 return new class extends Migration

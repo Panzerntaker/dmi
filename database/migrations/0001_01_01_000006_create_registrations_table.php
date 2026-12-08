@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Pendaftaran peserta (`Registration` pada src/types/domain.ts).
+ * Pendaftaran peserta (`Registration` di app/Models/Registration.php).
  *
  * `status` dan `affiliation` disimpan sebagai string divalidasi Rule::in agar portabel
  * antara MySQL (ENUM native) dan SQLite (tanpa ENUM).

@@ -5,7 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Program sertifikasi & pelatihan (`Program` pada src/types/domain.ts).
+ * Program sertifikasi & pelatihan (`Program` di app/Models/Program.php).
  *
  * Kolom DOMAIN memakai snake_case di DB lalu dipetakan ke camelCase oleh App\Http\Resources\ProgramResource.
  * Kolom JSON (req/units/curriculum) disimpan sebagai TEXT berisi JSON agar identik di MySQL, MariaDB, dan SQLite.

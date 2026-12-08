@@ -6,7 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Kontrak: `Registration` pada src/types/domain.ts.
+ * Kontrak JSON: `Registration`.
  */
 class RegistrationResource extends JsonResource
 {

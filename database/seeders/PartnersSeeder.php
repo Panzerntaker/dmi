@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Seed 14 institusi mitra bawaan dari config('dmi.partners') (cermin seedData.ts).
+ * Seed institusi mitra bawaan dari config('dmi.partners').
  */
 class PartnersSeeder extends Seeder
 {

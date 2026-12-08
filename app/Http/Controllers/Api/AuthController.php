@@ -35,16 +35,17 @@ class AuthController extends Controller
      */
     private const DUMMY_HASH = '$argon2id$v=19$m=19456,t=2,p=1$MFA0TWNubzIvTk5WamdRRg$KgZGlaxkbleQzrPymXmkRdKj/d5IvaCsZXUziyjL/64';
 
-    /**
-     * Balasan pendaftaran yang SERAGAM. Dipakai baik untuk email baru (201 +
-     * user + token) maupun email yang sudah terdaftar (201 + pesan ini), agar
-     * endpoint register tidak bisa dipakai menebak akun mana yang ada.
-     */
     /** Ambang kegagalan sebelum akun dikunci sementara (lintas IP). */
     private const MAX_LOGIN_FAILURES = 10;
 
     private const LOGIN_LOCK_SECONDS = 900;
 
+    /**
+     * Balasan pendaftaran yang SERAGAM untuk email baru maupun yang sudah
+     * terdaftar, agar endpoint ini tidak bisa dipakai menebak akun mana yang
+     * ada. Register tidak menerbitkan token: klien harus login setelah
+     * mendaftar, sama seperti alur web /daftar-akun.
+     */
     private const REGISTER_GENERIC_MESSAGE = 'Pendaftaran diterima. Jika email tersebut belum terdaftar, akun Anda sudah aktif dan siap digunakan.';
 
     /**

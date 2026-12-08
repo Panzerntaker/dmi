@@ -6,7 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Kontrak JSON Mitra Institusi (identik PartnerInstitution di src/types/domain.ts).
+ * Kontrak JSON: `PartnerInstitution`.
  *
  * @mixin \App\Models\Partner
  */
