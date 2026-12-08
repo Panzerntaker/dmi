@@ -9,14 +9,21 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Validasi dan penyimpanan logo mitra dari berkas upload maupun Data URL hasil
- * kompresi kanvas klien. File fisik disimpan di `public/images/partners/uploaded/`
- * agar URL tetap ringkas (<= 500 char) dan langsung dilayani Nginx.
+ * kompresi kanvas klien. File fisik disimpan di `storage/app/public/partners/`
+ * dan dilayani lewat symlink `public/storage` (jalankan `php artisan storage:link`
+ * sekali per server).
+ *
+ * Kenapa tidak di `public/images/...` seperti sebelumnya: direktori itu milik
+ * root saat deploy, sehingga FPM (www-data) gagal menulis dan setiap upload
+ * berakhir dengan `file_put_contents(): Failed to open stream`. Selain itu
+ * `public/` ikut di-rsync tanpa pengecualian, jadi logo yang diunggah peserta
+ * akan terhapus pada deploy berikutnya.
  */
 class PartnerLogoStorageService
 {
     public const MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 
-    public const PUBLIC_PREFIX = '/images/partners/uploaded/';
+    public const PUBLIC_PREFIX = '/storage/partners/';
 
     /**
      * @param  array{logoUrl?: ?string, name?: ?string}  $input
@@ -58,7 +65,7 @@ class PartnerLogoStorageService
             return;
         }
 
-        $fullPath = public_path('images/partners/uploaded/'.$filename);
+        $fullPath = $this->storageDir().DIRECTORY_SEPARATOR.$filename;
         if (File::exists($fullPath)) {
             File::delete($fullPath);
         }
@@ -136,13 +143,22 @@ class PartnerLogoStorageService
             ]);
         }
 
-        $dir = public_path('images/partners/uploaded');
+        $dir = $this->storageDir();
         File::ensureDirectoryExists($dir);
 
         $filename = Str::limit($slug, 36, '').'-'.strtolower(Str::random(8)).'.'.$ext;
         File::put($dir.DIRECTORY_SEPARATOR.$filename, $binary);
 
         return self::PUBLIC_PREFIX.$filename;
+    }
+
+    /**
+     * Direktori fisik logo yang diunggah. Berada di bawah storage/ supaya
+     * www-data selalu pemiliknya dan isinya tidak tersentuh rsync deploy.
+     */
+    private function storageDir(): string
+    {
+        return storage_path('app/public/partners');
     }
 
     private function matchesRasterSignature(string $binary, string $ext): bool

@@ -293,8 +293,8 @@ class BatchAndPrerenderTest extends TestCase
 
         $partner = Partner::query()->where('short_code', 'UJILOGO')->firstOrFail();
         $this->assertNotNull($partner->logo_url);
-        $this->assertStringStartsWith('/images/partners/uploaded/', $partner->logo_url);
-        $uploadedPath = public_path(ltrim($partner->logo_url, '/'));
+        $this->assertStringStartsWith('/storage/partners/', $partner->logo_url);
+        $uploadedPath = storage_path('app/public/partners/'.basename($partner->logo_url));
         $this->assertFileExists($uploadedPath);
 
         // Tolak SVG yang mengandung script XSS.
@@ -306,12 +306,12 @@ class BatchAndPrerenderTest extends TestCase
             ])
             ->assertSessionHasErrors('logoUrl');
 
-        // Hapus mitra harus ikut menghapus file fisik dari public/images/partners/uploaded/.
+        // Hapus mitra harus ikut menghapus file fisik dari storage/app/public/partners/.
         $this->actingAs($admin)
             ->delete('/admin/mitra/'.$partner->id)
             ->assertRedirect();
 
         $this->assertFileDoesNotExist($uploadedPath);
-        File::cleanDirectory(public_path('images/partners/uploaded'));
+        File::cleanDirectory(storage_path('app/public/partners'));
     }
 }
