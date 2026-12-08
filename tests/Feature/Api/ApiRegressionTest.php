@@ -257,10 +257,13 @@ class ApiRegressionTest extends TestCase
 
     public function test_public_certificate_lookup_is_rate_limited(): void
     {
-        // SETIAP lookup kini menaikkan penghitung, termasuk yang berhasil
-        // (sebelumnya hanya 404). Jadi tantangan muncul jauh lebih awal:
-        // setelah 5 lookup, bukan setelah 20.
-        config(['services.turnstile.miss_threshold' => 5]);
+        // Lookup BERHASIL punya penghitung sendiri dengan ambang jauh lebih
+        // tinggi (default 30). Di tes ini ambangnya diturunkan ke 5 supaya
+        // perilakunya cepat diuji tanpa 30 request.
+        config([
+            'services.turnstile.miss_threshold' => 5,
+            'services.turnstile.success_threshold' => 5,
+        ]);
 
         for ($i = 0; $i < 5; $i++) {
             $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk();

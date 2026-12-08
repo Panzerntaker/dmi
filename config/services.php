@@ -50,6 +50,10 @@ return [
         // Ambang total tebakan salah dari SEMUA IP sebelum tantangan diberlakukan
         // menyeluruh — menutup enumerasi terdistribusi (banyak IP, sedikit tebakan
         // masing-masing) yang lolos dari batas per IP.
+        // Ambang lookup BERHASIL per IP. Jauh lebih tinggi dari ambang miss:
+        // lima verifikasi sah di balik satu IP NAT tidak boleh memicu PoW,
+        // sementara pengujian ID valid bervolume tetap dihentikan.
+        'success_threshold' => (int) env('VERIFY_SUCCESS_THRESHOLD', 30),
         'global_miss_threshold' => (int) env('VERIFY_GLOBAL_MISS_THRESHOLD', 150),
         // Wajibkan tantangan pada SETIAP pencarian ID format lama (berurutan),
         // bukan hanya setelah 5 miss. Menutup enumerasi 0001..9999 sepenuhnya.

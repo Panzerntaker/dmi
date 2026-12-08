@@ -248,4 +248,21 @@ class SecurityHardeningTest extends TestCase
         $this->assertStringNotContainsString('api/auth/login', $body);
         $this->assertFalse($response->headers->has('Allow'), 'Header Allow masih dikirim.');
     }
+
+    /**
+     * Renderer harus fail-closed: TERVERIFIKASI hanya untuk status active,
+     * belum kedaluwarsa, dan cap 64-hex tersedia.
+     */
+    public function test_certificate_renderer_is_fail_closed_on_seal_status(): void
+    {
+        $renderer = (string) file_get_contents(public_path('js/cert-renderer.js'));
+
+        $this->assertStringContainsString("cert.status === 'active'", $renderer);
+        $this->assertStringContainsString('TIDAK TERVERIFIKASI', $renderer);
+        $this->assertStringContainsString('SEGEL SERVER', $renderer);
+        $this->assertStringNotContainsString("'TERVERIFIKASI'", $renderer);
+        $this->assertStringContainsString('cert.validUntil', $renderer);
+        $this->assertStringContainsString('cert.expired', $renderer);
+        $this->assertStringContainsString('/verifikasi?cert=', $renderer);
+    }
 }

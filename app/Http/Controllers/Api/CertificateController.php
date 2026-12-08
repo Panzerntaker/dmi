@@ -85,7 +85,7 @@ class CertificateController extends Controller
 
         // Lookup yang BERHASIL juga menaikkan penghitung (lihat SiteController).
         if (! $isAdmin) {
-            $this->security->recordLookup($ip);
+            $this->security->recordLookup($ip, true);
         }
 
         return response()->json(new CertificateResource($certificate));

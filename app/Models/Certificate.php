@@ -62,6 +62,20 @@ class Certificate extends Model
         }
     }
 
+    /** Masa berlaku = tanggal terbit + 3 tahun (sama dengan template cetak). */
+    public function validUntilDate(): ?\Illuminate\Support\Carbon
+    {
+        return $this->issued?->copy()->addYears(3);
+    }
+
+    /** Sertifikat dianggap kedaluwarsa bila masa berlakunya sudah lewat. */
+    public function isExpired(): bool
+    {
+        $until = $this->validUntilDate();
+
+        return $until !== null && $until->endOfDay()->isPast();
+    }
+
     public const STATUS_ACTIVE = 'active';
     public const STATUS_REVOKED = 'revoked';
 

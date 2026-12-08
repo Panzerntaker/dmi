@@ -201,6 +201,7 @@ class VerificationSecurityService
     public function requiresChallenge(string $ip): bool
     {
         return $this->missCount($ip) >= $this->missThreshold()
+            || $this->successCount($ip) >= $this->successThreshold()
             || $this->globalMissCount() >= $this->globalMissThreshold();
     }
 
@@ -238,8 +239,28 @@ class VerificationSecurityService
      * untuk menguji — tidak pernah menaikkan penghitung, sehingga PoW bisa
      * dihindari sepenuhnya. Sekarang setiap pencarian berbiaya.
      */
-    public function recordLookup(string $ip): int
+    public function recordLookup(string $ip, bool $success = false): int
     {
+        // Lookup BERHASIL dihitung terpisah dengan ambang jauh lebih tinggi.
+        // Dulu semua lookup berbagi satu penghitung: lima verifikasi sah dari
+        // satu kantor/sekolah (satu IP publik) langsung memicu PoW untuk semua
+        // orang di IP itu. Penyerang yang menguji ID valid tetap tertahan karena
+        // ambang sukses 30x lebih tinggi dan penghitung global tidak berubah.
+        if ($success) {
+            $successKey = $this->successKey($ip);
+            Cache::add($successKey, 0, now()->addMinutes($this->missTtlMinutes()));
+            $count = (int) Cache::increment($successKey);
+
+            // Kumulatif tetap dihitung: dipakai untuk kesulitan PoW adaptif.
+            $cumulativeKey = $this->cumulativeKey($ip);
+            Cache::add($cumulativeKey, 0, now()->addHours(6));
+            Cache::increment($cumulativeKey);
+
+            // Lookup berhasil TIDAK menaikkan penghitung miss/global; kalau ikut,
+            // lima verifikasi sah langsung memicu PoW untuk seluruh IP.
+            return $count;
+        }
+
         $key = $this->missKey($ip);
         $ttl = now()->addMinutes($this->missTtlMinutes());
         Cache::add($key, 0, $ttl);
@@ -468,6 +489,21 @@ class VerificationSecurityService
         }
 
         return substr($binary, 0, $bits) === str_repeat('0', $bits);
+    }
+
+    private function successKey(string $ip): string
+    {
+        return 'dmi:verify:success:'.sha1($ip !== '' ? $ip : '127.0.0.1');
+    }
+
+    public function successCount(string $ip): int
+    {
+        return (int) Cache::get($this->successKey($ip), 0);
+    }
+
+    private function successThreshold(): int
+    {
+        return max(1, (int) config('services.turnstile.success_threshold', 30));
     }
 
     private function cumulativeKey(string $ip): string

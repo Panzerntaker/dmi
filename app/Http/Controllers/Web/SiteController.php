@@ -143,7 +143,7 @@ class SiteController extends Controller
                 // kalau hanya miss yang dihitung, penebak yang menemukan ID
                 // valid tidak pernah menaikkan penghitung dan PoW terhindari.
                 if (! $isAdmin) {
-                    $this->security->recordLookup($ip);
+                    $this->security->recordLookup($ip, $certificate !== null);
                 }
             }
         }
@@ -197,6 +197,8 @@ class SiteController extends Controller
             'diplomaSub' => $diplomaSub,
             // Cap integritas SHA-256 selalu dihitung dari data kanonik sertifikat.
             'digest' => $digest,
+            'validUntil' => $certificate?->validUntilDate()?->format('Y-m-d'),
+            'expired' => $certificate?->isExpired() ?? false,
             'hexDigest' => $hexDigest,
             'samples' => $samples,
             'challengeRequired' => $challengeRequired,
