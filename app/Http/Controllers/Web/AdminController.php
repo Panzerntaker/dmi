@@ -877,6 +877,18 @@ class AdminController extends Controller
         return back()->with('status', 'Status sertifikat '.$certificate->cert_id.' menjadi '.$data['status'].'.');
     }
 
+    /**
+     * Path admin yang tidak dikenal.
+     *
+     * Dipakai catch-all agar tamu selalu mendapat 302 ke halaman masuk dan
+     * pengguna login non-admin selalu 404 — sama seperti path yang benar-benar
+     * ada. Dengan begitu keberadaan route admin tidak bisa dipetakan.
+     */
+    public function notFound(): never
+    {
+        abort(404);
+    }
+
     public function inquiries(Request $request): View
     {
         $status = trim((string) $request->query('status', ''));

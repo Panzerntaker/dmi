@@ -203,4 +203,33 @@ class SecurityHardeningTest extends TestCase
         $legacy = (string) file_get_contents(base_path('src/utils/crypto.ts'));
         $this->assertStringNotContainsString("certId.trim().toUpperCase()", $legacy, 'Klien lama masih membangun payload cap v1.');
     }
+
+    /**
+     * Namespace admin tidak boleh bisa dipetakan tanpa kredensial: path yang
+     * ADA dan yang TIDAK ADA harus memberi status yang sama untuk tamu.
+     */
+    public function test_admin_namespace_does_not_leak_route_existence(): void
+    {
+        $existing = ['/admin', '/admin/sertifikat', '/admin/pendaftaran', '/admin/pesan'];
+        $missing = ['/admin/pengaturan', '/admin/pengguna', '/admin/login', '/admin/zzz-acak'];
+
+        $statuses = [];
+
+        foreach (array_merge($existing, $missing) as $path) {
+            $statuses[$path] = $this->get($path)->getStatusCode();
+        }
+
+        $this->assertSame([302], array_values(array_unique($statuses)), 'Status path admin berbeda-beda untuk tamu: '.json_encode($statuses));
+    }
+
+    /**
+     * Method yang tidak terdaftar pada namespace admin API dibalas 404 (bukan
+     * 405 + header Allow) supaya method tiap route tidak bocor sebelum auth.
+     */
+    public function test_admin_api_hides_allowed_methods_before_authentication(): void
+    {
+        $this->putJson('/api/admins')->assertStatus(404)->assertHeaderMissing('Allow');
+        $this->options('/api/admins')->assertStatus(404);
+        $this->putJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertStatus(404);
+    }
 }
