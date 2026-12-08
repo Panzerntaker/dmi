@@ -200,6 +200,10 @@ class AuthController extends Controller
             $user->forceFill(['role' => $expectedRole])->save();
         }
 
+        // Tautkan pendaftaran tamu beremail sama ke akun ini, supaya pemilik
+        // bisa melihat/membatalkannya di portal.
+        app(\App\Services\RegistrationLinkageService::class)->claimForUser($user, 'api-login');
+
         $token = $user->createToken($this->tokenName($request))->plainTextToken;
         $this->pruneApiTokens($user);
 

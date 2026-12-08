@@ -118,6 +118,12 @@ class AuthController extends Controller
         RateLimiter::clear($throttleKey);
         $request->session()->regenerate();
 
+        // Pendaftaran tamu dengan email yang sama ikut menjadi milik akun ini.
+        app(\App\Services\RegistrationLinkageService::class)->claimForUser(
+            Auth::user(),
+            'web-login'
+        );
+
         /** @var User $user */
         $user = Auth::user();
         $listedAdmin = $this->syncAdminRole($user);

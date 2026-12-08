@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Registration;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -123,5 +124,68 @@ class RegistrationLinkageTest extends TestCase
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->patchJson("/api/registrations/{$regCode2}/cancel")
             ->assertOk();
+    }
+
+    /**
+     * Registrasi tamu beremail sama harus menjadi milik akun saat login,
+     * supaya pemilik bisa melihat dan membatalkannya (dulu baris yatim).
+     */
+    public function test_guest_registration_is_claimed_by_matching_account_on_login(): void
+    {
+        $user = User::factory()->create(['email' => 'klaim@example.com', 'password' => 'Rahasia123!']);
+
+        // Tamu mendaftar tanpa token, dari IP berbeda agar hold-cap per IP
+        // tidak ikut campur.
+        $regCode = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.61'])
+            ->post('/api/registrations', $this->payload('klaim@example.com'))
+            ->assertCreated()
+            ->json('regCode');
+
+        $this->assertSame('', (string) Registration::query()->whereKey($regCode)->value('user_uid'));
+
+        // Login akun dengan email yang sama -> baris itu menjadi miliknya.
+        $token = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.62'])
+            ->postJson('/api/auth/login', ['email' => 'klaim@example.com', 'password' => 'Rahasia123!'])
+            ->assertOk()
+            ->json('token');
+
+        $mine = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/registrations/me')
+            ->assertOk()
+            ->json();
+
+        $this->assertCount(1, $mine);
+        $this->assertSame($regCode, $mine[0]['regCode']);
+
+        // Dan pemilik kini bisa membatalkannya.
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->patchJson("/api/registrations/{$regCode}/cancel")
+            ->assertOk();
+    }
+
+    /**
+     * Saat mailer sungguhan diaktifkan (delivery_configured=true), akun baru
+     * TIDAK boleh lahir terverifikasi dan gerbang /akun harus aktif.
+     */
+    public function test_enabling_mail_delivery_does_not_auto_verify_new_accounts(): void
+    {
+        config(['mail.delivery_configured' => true]);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.63'])
+            ->postJson('/api/auth/register', [
+                'name' => 'Belum Verifikasi',
+                'email' => 'belum.verifikasi@example.com',
+                'password' => 'Rahasia123!',
+                'password_confirmation' => 'Rahasia123!',
+            ])->assertCreated();
+
+        $user = User::query()->where('email', 'belum.verifikasi@example.com')->firstOrFail();
+        $this->assertNull($user->email_verified_at, 'Akun baru tidak boleh dicap terverifikasi.');
+        $this->assertFalse($user->hasVerifiedEmail());
+
+        // Portal harus diarahkan ke halaman verifikasi, bukan dibuka.
+        $this->actingAs($user)
+            ->get('/akun')
+            ->assertRedirect('/email/verifikasi');
     }
 }
