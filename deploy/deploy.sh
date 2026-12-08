@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+#
+# Deploy dharmasagi ke VPS produksi.
+#
+# Tiga jebakan yang skrip ini tutup, semuanya sudah pernah menggigit:
+#
+#  1. `rsync -a` menyalin uid/gid numerik dari laptop (hansa = 1000) ke server
+#     yang tidak punya uid itu, sehingga berkas menjadi UNKNOWN:UNKNOWN.
+#     Akibatnya `bootstrap/cache` tak bisa ditulis, lalu `database/` menjadi
+#     readonly — dua kali 500 di produksi. Skrip ini memakai
+#     `--no-owner --no-group` dan menormalkan kepemilikan sesudahnya.
+#
+#  2. Pool FPM menyetel `php_admin_value[opcache.validate_timestamps] = 0`,
+#     jadi berkas baru di disk TIDAK dipakai PHP sampai FPM di-reload. Reload
+#     bukan opsional; tanpa itu deploy tampak "tidak ngaruh".
+#
+#  3. Sumber deploy adalah `git archive <ref>`, bukan working tree. Checkout
+#     ini dipakai bersama, jadi perubahan yang belum di-commit tidak boleh
+#     ikut terbang ke produksi.
+#
+# Pemakaian:
+#   ./deploy/deploy.sh                 # deploy HEAD
+#   ./deploy/deploy.sh --check         # bandingkan produksi dengan ref, tanpa menulis
+#   ./deploy/deploy.sh --ref <commit>  # deploy commit tertentu
+#   ./deploy/deploy.sh --prune         # ikut menghapus berkas yang sudah tidak ada
+#
+set -Eeuo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TARGET="${DMI_TARGET:-root@100.79.26.53}"
+DEST="${DMI_DEST:-/var/www/dharmasagi}"
+FPM_SERVICE="${DMI_FPM:-php8.3-fpm}"
+PHP_BIN="${DMI_PHP:-php}"
+WEB_USER="${DMI_WEB_USER:-www-data}"
+SMOKE_HOST="${DMI_SMOKE_HOST:-127.0.0.1}"
+SMOKE_SNI="${DMI_SMOKE_SNI:-100.79.26.53}"
+
+REF="HEAD"
+MODE="deploy"
+PRUNE=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --check) MODE="check" ;;
+        --prune) PRUNE=1 ;;
+        --ref)   shift; REF="${1:?--ref butuh argumen}" ;;
+        -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        *) echo "argumen tidak dikenal: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+note() { printf '   %s\n' "$*"; }
+die()  { printf '\n\033[31mGAGAL:\033[0m %s\n' "$*" >&2; exit 1; }
+
+say "0. Pemeriksaan awal"
+command -v rsync >/dev/null || die "rsync tidak terpasang"
+command -v ssh   >/dev/null || die "ssh tidak terpasang"
+cd "$ROOT"
+
+COMMIT="$(git rev-parse --short "$REF")"
+COMMIT_LONG="$(git rev-parse "$REF")"
+note "sumber : $ROOT"
+note "ref    : $REF -> $COMMIT"
+note "tujuan : $TARGET:$DEST"
+
+# Working tree kotor bukan alasan untuk berhenti (sumbernya `git archive`,
+# bukan working tree), tapi operator harus tahu bahwa ada perubahan yang
+# TIDAK akan ikut ter-deploy.
+if [ -n "$(git status --porcelain)" ]; then
+    note "PERINGATAN: working tree tidak bersih. Perubahan berikut TIDAK ikut deploy:"
+    git status --porcelain | sed 's/^/     /'
+fi
+
+if ! git diff --quiet "$REF" -- deploy/rsync-exclude.txt 2>/dev/null; then
+    note "catatan: deploy/rsync-exclude.txt berbeda dari ref, yang dipakai versi ref"
+fi
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/dmi-deploy.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+git archive "$COMMIT_LONG" | tar -x -C "$WORK"
+note "isi    : $(find "$WORK" -type f | wc -l) berkas"
+
+# Berkas yang dimiliki server, bukan repo: .env, unggahan pengguna, cache,
+# symlink storage. Dengan --prune pun semuanya harus selamat.
+EXCLUDES=(
+    --exclude=/storage/
+    --exclude=/bootstrap/cache/
+    --exclude=/.env
+    --exclude=/.env.*
+    --exclude=/database/database.sqlite
+    --exclude=/public/storage
+    --exclude=/vendor/
+    --exclude=/node_modules/
+    --exclude=/tests/
+    --exclude=/phpunit.xml
+)
+
+RSYNC=(rsync -rlptDc --no-owner --no-group
+    --exclude-from="$WORK/deploy/rsync-exclude.txt"
+    "${EXCLUDES[@]}")
+# Jangan ditulis `[ ... ] && ...`: di bawah `set -e` hasil 1 dari tes itu
+# mengakhiri skrip sebelum deploy berjalan.
+if [ "$PRUNE" -eq 1 ]; then
+    RSYNC+=(--delete)
+fi
+
+if [ "$MODE" = "check" ]; then
+    say "1. Bandingkan produksi dengan $COMMIT (tanpa menulis)"
+    RSYNC+=(--dry-run --itemize-changes)
+    "${RSYNC[@]}" "$WORK/" "$TARGET:$DEST/"
+    say "Selesai — tidak ada perubahan ditulis."
+    exit 0
+fi
+
+say "1. Sinkronisasi berkas (--no-owner --no-group)"
+note "prune: $([ "$PRUNE" -eq 1 ] && echo ya || echo tidak)"
+"${RSYNC[@]}" "$WORK/" "$TARGET:$DEST/"
+
+say "2. Normalisasi kepemilikan"
+# Direktori yang ditulis FPM: cache, log, sesi, unggahan, dan database SQLite.
+ssh "$TARGET" "set -e
+    cd '$DEST'
+    mkdir -p storage/app/public/partners bootstrap/cache database
+    if [ ! -e public/storage ]; then $PHP_BIN artisan storage:link >/dev/null; fi
+    chown -R '$WEB_USER':'$WEB_USER' storage bootstrap/cache database
+    find storage bootstrap/cache database -type d -exec chmod 775 {} +
+    find storage bootstrap/cache database -type f -exec chmod 664 {} +
+"
+note "storage, bootstrap/cache, database -> $WEB_USER:$WEB_USER 775/664"
+
+say "3. Migrasi & bersihkan cache Laravel"
+ssh "$TARGET" "set -e
+    cd '$DEST'
+    sudo -u '$WEB_USER' $PHP_BIN artisan migrate --force
+    sudo -u '$WEB_USER' $PHP_BIN artisan optimize:clear
+"
+
+say "4. Reload $FPM_SERVICE (opcache.validate_timestamps=0)"
+ssh "$TARGET" "systemctl reload '$FPM_SERVICE' && systemctl is-active '$FPM_SERVICE'"
+
+say "5. Smoke test"
+STATUS="$(ssh "$TARGET" "curl -s -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/")"
+API="$(ssh "$TARGET" "curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' http://$SMOKE_HOST/api/programs")"
+note "GET /             -> $STATUS"
+note "GET /api/programs -> $API"
+[ "$STATUS" = "200" ] || die "halaman utama mengembalikan $STATUS"
+[ "$API" = "200" ]    || die "/api/programs mengembalikan $API"
+
+ssh "$TARGET" "printf '%s %s\n' '$COMMIT' \"\$(date -u +%Y-%m-%dT%H:%M:%SZ)\" > '$DEST/storage/app/deployed-commit'"
+
+say "Selesai — $COMMIT terpasang di $TARGET:$DEST"
