@@ -86,11 +86,11 @@
                             <span>{{ $reg->batch_label }} &middot; {{ $reg->batch_place }}</span>
                             <strong class="tabular" style="color:var(--ink)">Rp {{ number_format((int) $reg->total_price, 0, ',', '.') }}</strong>
                         </div>
-                        @if ($reg->admin_note)
-                            <p style="font-size:12.5px;color:var(--ink-soft);padding-top:8px;border-top:1px solid var(--line)">
-                                Catatan admisi: {{ $reg->admin_note }}
-                            </p>
-                        @endif
+                        {{-- `admin_note` sengaja TIDAK dirender di sini. API sudah
+                             punya tes test_member_never_receives_internal_admin_note
+                             yang menjamin peserta tidak menerima memo internal
+                             admisi; menampilkannya di portal web membatalkan
+                             jaminan itu lewat pintu lain. --}}
                         @if ($reg->status === 'pending')
                             <div style="display:flex;flex-wrap:wrap;gap:8px;padding-top:4px">
                                 <a href="{{ app(\App\Services\WhatsAppService::class)->buildRegistrationUrl($reg) }}"
