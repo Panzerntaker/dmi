@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Web\AccountLinkController;
 use App\Http\Controllers\Web\AdminController;
 use App\Http\Controllers\Web\AuthController;
 use App\Http\Controllers\Web\EmailVerificationController;
@@ -106,6 +107,12 @@ Route::middleware(['auth', 'verified.if_enforced'])->group(function (): void {
     Route::patch('/akun/pendaftaran/{regCode}/batal', [AuthController::class, 'cancelRegistration'])
         ->where('regCode', '[A-Za-z0-9\-]+')
         ->name('account.cancel');
+
+    // Penautan pendaftaran tamu lewat kode: pengganti auto-claim saat login
+    // yang tidak bisa dibuktikan tanpa verifikasi email.
+    Route::post('/akun/tautkan', [AccountLinkController::class, 'store'])
+        ->middleware('throttle:6,1')
+        ->name('account.link');
 });
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.admin'])->group(function (): void {
@@ -157,4 +164,11 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.
     Route::delete('/program/{id}', [AdminController::class, 'destroyProgram'])
         ->where('id', '[a-z0-9\-]+')
         ->name('programs.destroy');
+
+    // Catch-all PALING AKHIR di grup: path admin yang tidak ada harus memberi
+    // respons sama dengan path yang ada (302 untuk tamu, 404 untuk non-admin),
+    // supaya namespace admin tidak bisa dipetakan tanpa kredensial.
+    Route::any('/{any?}', [AdminController::class, 'notFound'])
+        ->where('any', '.*')
+        ->name('not-found');
 });
