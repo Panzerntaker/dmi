@@ -183,4 +183,80 @@ class AccountLinkTest extends TestCase
             'Pembatalan harus mengembalikan kursi ke jadwal.'
         );
     }
+
+    /**
+     * Auto-claim berbasis email HANYA sah bila mailbox terbukti. Selama
+     * MAIL_MAILER=log (delivery_configured=false) atau email belum diverifikasi,
+     * login tidak boleh menarik baris tamu milik orang lain.
+     */
+    public function test_login_does_not_claim_guest_rows_without_proven_email(): void
+    {
+        config(['mail.delivery_configured' => false]);
+
+        $user = \App\Models\User::factory()->create(['email' => 'squat@example.com', 'password' => 'Rahasia123!']);
+
+        $registration = \App\Models\Registration::create([
+            'reg_code' => 'DMI-REG-202612-SQ-ABC12345',
+            'user_uid' => '',
+            'program_id' => 'data-science',
+            'program_title' => 'Data Science Specialist',
+            'scheme' => 'Data Science Specialist',
+            'batch_label' => '16-17 Jan 2027',
+            'batch_place' => 'Lab TUK Bantargebang',
+            'full_name' => 'Rina Victim',
+            'email' => 'squat@example.com',
+            'phone' => '081970530114',
+            'affiliation' => 'Umum',
+            'total_price' => 650000,
+            'status' => \App\Models\Registration::STATUS_PENDING,
+            'hold_expires_at' => now()->addHour(),
+            'admin_note' => '',
+        ]);
+
+        $this->postJson('/api/auth/login', [
+            'email' => 'squat@example.com',
+            'password' => 'Rahasia123!',
+        ])->assertOk();
+
+        $this->assertSame('', (string) $registration->fresh()->user_uid, 'Baris tamu diklaim tanpa bukti email.');
+    }
+
+    /**
+     * Bahkan ketika mailer aktif, auto-claim menunggu email terverifikasi.
+     */
+    public function test_login_does_not_claim_when_mail_active_but_email_unverified(): void
+    {
+        config(['mail.delivery_configured' => true]);
+
+        $user = \App\Models\User::factory()->create([
+            'email' => 'belum.verif@example.com',
+            'password' => 'Rahasia123!',
+            'email_verified_at' => null,
+        ]);
+
+        $registration = \App\Models\Registration::create([
+            'reg_code' => 'DMI-REG-202612-UV-ABC12345',
+            'user_uid' => '',
+            'program_id' => 'data-science',
+            'program_title' => 'Data Science Specialist',
+            'scheme' => 'Data Science Specialist',
+            'batch_label' => '16-17 Jan 2027',
+            'batch_place' => 'Lab TUK Bantargebang',
+            'full_name' => 'Belum Verif',
+            'email' => 'belum.verif@example.com',
+            'phone' => '081970530115',
+            'affiliation' => 'Umum',
+            'total_price' => 650000,
+            'status' => \App\Models\Registration::STATUS_PENDING,
+            'hold_expires_at' => now()->addHour(),
+            'admin_note' => '',
+        ]);
+
+        $this->postJson('/api/auth/login', [
+            'email' => 'belum.verif@example.com',
+            'password' => 'Rahasia123!',
+        ])->assertOk();
+
+        $this->assertSame('', (string) $registration->fresh()->user_uid, 'Baris tamu diklaim sebelum email diverifikasi.');
+    }
 }

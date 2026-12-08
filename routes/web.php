@@ -111,7 +111,7 @@ Route::middleware(['auth', 'verified.if_enforced'])->group(function (): void {
     // Penautan pendaftaran tamu lewat kode: pengganti auto-claim saat login
     // yang tidak bisa dibuktikan tanpa verifikasi email.
     Route::post('/akun/tautkan', [AccountLinkController::class, 'store'])
-        ->middleware('throttle:6,1')
+        ->middleware(['throttle:account-link'])
         ->name('account.link');
 });
 

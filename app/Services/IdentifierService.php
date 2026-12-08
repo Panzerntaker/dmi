@@ -35,9 +35,18 @@ class IdentifierService
         $ym = $now->format('Ym');
         $cleanCode = strtoupper(preg_replace('/[^A-Z0-9]/i', '', $regCode) ?? '');
         $cleanCode = substr($cleanCode, 0, 6) ?: 'DM';
-        $num = random_int(1000, 9999);
 
-        return sprintf('DMI-REG-%s-%s-%d', $ym, $cleanCode, $num);
+        // Sufiks acak 8 karakter (32^8 ~ 1,1 triliun) menggantikan 4 digit
+        // berurutan yang hanya 9.000 kemungkinan per program/bulan. Kode lama
+        // tetap sah dibaca, tetapi kode baru tidak bisa dienumerasi.
+        $alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+        $suffix = '';
+
+        for ($i = 0; $i < 8; $i++) {
+            $suffix .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        }
+
+        return sprintf('DMI-REG-%s-%s-%s', $ym, $cleanCode, $suffix);
     }
 
     public function makeInquiryId(): string

@@ -178,6 +178,23 @@ class AppServiceProvider extends ServiceProvider
             return $limits;
         });
 
+        // Penautan pendaftaran tamu lewat kode: kode baru tidak bisa ditebak,
+        // tetapi kode LAMA (4 digit) masih ada di database. Batasi percobaan
+        // per akun dan per IP supaya kode lama tidak bisa dienumerasi.
+        RateLimiter::for('account-link', function (Request $request): array {
+            $limits = [
+                Limit::perMinute(5)->by('link:ip:'.$request->ip()),
+                Limit::perHour(20)->by('link:ip:'.$request->ip()),
+            ];
+
+            $user = $request->user();
+            if ($user !== null) {
+                $limits[] = Limit::perHour(5)->by('link:uid:'.$user->uid);
+            }
+
+            return $limits;
+        });
+
         // Login: burst per IP saja.
         //
         // Limiter per AKUN di sini sempat menjadi DoS tertarget: lima percobaan

@@ -41,14 +41,14 @@ class IdentifierServiceTest extends TestCase
     {
         $code = $this->service->makeRegistrationCode('BI');
 
-        $this->assertMatchesRegularExpression('/^DMI-REG-\d{6}-BI-\d{4}$/', $code);
+        $this->assertMatchesRegularExpression('/^DMI-REG-\d{6}-BI-[0-9A-HJKMNP-TV-Z]{8}$/', $code);
     }
 
     public function test_registration_code_sanitises_reg_code(): void
     {
         $code = $this->service->makeRegistrationCode('b-i x!');
 
-        $this->assertMatchesRegularExpression('/^DMI-REG-\d{6}-BIX-\d{4}$/', $code);
+        $this->assertMatchesRegularExpression('/^DMI-REG-\d{6}-BIX-[0-9A-HJKMNP-TV-Z]{8}$/', $code);
     }
 
     public function test_certificate_id_shape(): void
