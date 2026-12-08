@@ -154,7 +154,13 @@ class RateLimitPerIpTest extends TestCase
         }
 
         $this->assertSame(429, $last->getStatusCode());
-        $this->assertFalse($last->headers->has('X-RateLimit-Reset'), 'Header reset masih bocor.');
+
+        // Angka kuota tidak dikirim karena menyesatkan (banyak limiter sekaligus);
+        // klien hanya perlu tahu kapan boleh mencoba lagi.
+        foreach (['X-RateLimit-Reset', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'] as $header) {
+            $this->assertFalse($last->headers->has($header), $header.' masih dikirim.');
+        }
+
         $this->assertTrue($last->headers->has('Retry-After'), 'Retry-After mestinya tetap ada.');
     }
 }
