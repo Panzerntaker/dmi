@@ -250,12 +250,11 @@ class AuthController extends Controller
         $email = Str::lower(trim((string) $data['email']));
         $status = Password::sendResetLink(['email' => $email]);
 
-        // Jangan bocorkan keberadaan akun: respons identik untuk email terdaftar maupun tidak.
-        if ($status === Password::RESET_THROTTLED) {
-            throw ValidationException::withMessages([
-                'email' => 'Permintaan reset baru saja dikirim. Tunggu sebentar sebelum mencoba lagi.',
-            ])->status(429);
-        }
+        // Jangan bocorkan keberadaan akun DAN jangan bocorkan throttle per-email:
+        // dulu email terdaftar yang diminta dua kali membalas 429 sementara email
+        // asing selalu 200 — itu oracle. Throttle broker tetap berjalan diam-diam
+        // (tidak mengirim ulang), sementara klien selalu melihat 200 yang sama.
+        unset($status);
 
         return response()->json([
             'message' => 'Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.',

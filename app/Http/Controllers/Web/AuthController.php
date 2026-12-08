@@ -254,11 +254,10 @@ class AuthController extends Controller
 
         $status = Password::sendResetLink(['email' => Str::lower(trim((string) $data['email']))]);
 
-        if ($status === Password::RESET_THROTTLED) {
-            throw ValidationException::withMessages([
-                'email' => 'Permintaan reset baru saja dikirim. Tunggu sebentar sebelum mencoba lagi.',
-            ]);
-        }
+        // Status broker (throttle / email tidak ada) sengaja tidak dibedakan:
+        // kalau throttle terlihat, email terdaftar bisa dideteksi dengan dua
+        // permintaan beruntun.
+        unset($status);
 
         // Pesan seragam: tidak membocorkan apakah email terdaftar.
         return back()->with('status', 'Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.');
@@ -297,15 +296,11 @@ class AuthController extends Controller
             }
         );
 
-        if ($status === Password::INVALID_TOKEN) {
-            throw ValidationException::withMessages([
-                'token' => 'Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Mohon minta tautan baru.',
-            ]);
-        }
-
+        // Satu field + satu pesan untuk semua kegagalan (token salah, email
+        // tidak ada, throttle): membedakannya membuat form ini oracle akun.
         if ($status !== Password::PASSWORD_RESET) {
             throw ValidationException::withMessages([
-                'email' => 'Kata sandi gagal diatur ulang. Silakan coba lagi.',
+                'email' => 'Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Mohon minta tautan baru.',
             ]);
         }
 

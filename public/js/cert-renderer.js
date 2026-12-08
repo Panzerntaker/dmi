@@ -347,7 +347,10 @@
         ctx.textAlign = 'right';
         ctx.fillStyle = '#C7BFAF';
         ctx.font = '600 10.5px "JetBrains Mono", monospace';
-        ctx.fillText('FORMAT WEBP · VALIDASI RESMI DHARMA MASAGI', W - 108, stripY + 18);
+        // Cap adalah self-attestation: penerima harus mencocokkannya ke server.
+        // Cetak jalur verifikasinya agar pemeriksaan ulang menjadi langkah alami.
+        ctx.fillText('VERIFIKASI: /verifikasi?cert=' + certId, W - 108, stripY + 16);
+        ctx.fillText('FORMAT WEBP · VALIDASI RESMI DHARMA MASAGI', W - 108, stripY + 32);
 
         if (isRevoked) {
             ctx.save();

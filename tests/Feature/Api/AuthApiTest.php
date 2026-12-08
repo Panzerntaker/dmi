@@ -345,4 +345,25 @@ class AuthApiTest extends TestCase
 
         $this->assertSame(User::ROLE_MEMBER, $user->fresh()->role, 'Email allowlist mempromosikan akun tanpa uid yang cocok.');
     }
+
+    /**
+     * forgot-password tidak boleh membocorkan keberadaan akun ATAU status
+     * throttle: email terdaftar yang diminta dua kali dulu membalas 429,
+     * sedangkan email asing selalu 200.
+     */
+    public function test_forgot_password_response_is_identical_even_when_throttled(): void
+    {
+        User::factory()->create(['email' => 'ada.forgot@example.com']);
+
+        $first = $this->postJson('/api/auth/forgot-password', ['email' => 'ada.forgot@example.com']);
+        $second = $this->postJson('/api/auth/forgot-password', ['email' => 'ada.forgot@example.com']);
+        $unknown = $this->postJson('/api/auth/forgot-password', ['email' => 'tidak.ada.forgot@example.com']);
+
+        $this->assertSame(200, $first->getStatusCode());
+        $this->assertSame(200, $second->getStatusCode());
+        $this->assertSame(200, $unknown->getStatusCode());
+
+        $this->assertSame($first->json(), $second->json());
+        $this->assertSame($first->json(), $unknown->json());
+    }
 }

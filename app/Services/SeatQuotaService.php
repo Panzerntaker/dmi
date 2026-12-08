@@ -37,17 +37,27 @@ class SeatQuotaService
      */
     public function resolveBatch(string $programId, int $batchIndex): ?ProgramBatch
     {
-        return ProgramBatch::query()
-            ->where('program_id', $programId)
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get()
-            ->get($batchIndex)
-            ?? ProgramBatch::query()
-                ->where('program_id', $programId)
-                ->orderBy('sort_order')
-                ->orderBy('id')
-                ->first();
+        $batches = $this->batchesFor($programId);
+
+        // Program tanpa batch memakai placeholder "Jadwal Menyusul".
+        if ($batches->isEmpty()) {
+            return null;
+        }
+
+        $batch = $batches->get($batchIndex);
+
+        // Dulu indeks di luar rentang diam-diam jatuh ke batch PERTAMA —
+        // pendaftar masuk kohort yang tidak dipilihnya. RegistrationIntakeService
+        // sudah memvalidasi lebih dulu, tetapi fallback senyap di lapisan kuota
+        // ini akan mengulang bug yang sama untuk pemanggil baru.
+        if ($batch === null) {
+            throw ValidationException::withMessages([
+                'batchIndex' => 'Jadwal yang dipilih tidak tersedia. Program ini memiliki '.$batches->count()
+                    .' jadwal (indeks 0 sampai '.($batches->count() - 1).').',
+            ]);
+        }
+
+        return $batch;
     }
 
     /**

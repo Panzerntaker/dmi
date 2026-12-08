@@ -232,4 +232,20 @@ class SecurityHardeningTest extends TestCase
         $this->options('/api/admins')->assertStatus(404);
         $this->putJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertStatus(404);
     }
+
+    /**
+     * 405 tidak boleh membocorkan nama route / daftar method / header Allow.
+     */
+    public function test_method_not_allowed_response_does_not_disclose_routes(): void
+    {
+        $response = $this->putJson('/api/auth/login');
+
+        $response->assertStatus(405);
+        $response->assertJsonPath('message', 'Metode tidak didukung untuk sumber daya ini.');
+        $body = (string) $response->getContent();
+
+        $this->assertStringNotContainsString('Supported methods', $body);
+        $this->assertStringNotContainsString('api/auth/login', $body);
+        $this->assertFalse($response->headers->has('Allow'), 'Header Allow masih dikirim.');
+    }
 }
