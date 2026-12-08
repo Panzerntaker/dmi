@@ -265,4 +265,25 @@ class SecurityHardeningTest extends TestCase
         $this->assertStringContainsString('cert.expired', $renderer);
         $this->assertStringContainsString('/verifikasi?cert=', $renderer);
     }
+
+    /**
+     * Email pribadi staf tidak boleh tercetak plaintext di beranda; panen
+     * alamat lewat regex HTML harus gagal.
+     */
+    public function test_assessor_emails_are_not_rendered_in_plaintext(): void
+    {
+        $html = $this->get('/')->assertOk()->getContent();
+
+        foreach ((array) config('dmi.personnel') as $person) {
+            $email = (string) ($person['email'] ?? '');
+
+            if ($email === '') {
+                continue;
+            }
+
+            $this->assertStringNotContainsString($email, $html, 'Email staf tercetak plaintext: '.$email);
+        }
+
+        $this->assertStringContainsString('data-copy-b64=', $html);
+    }
 }
