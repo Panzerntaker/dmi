@@ -13,9 +13,9 @@ use Tests\TestCase;
 /**
  * Integrasi web (Blade) + API pada satu origin Laravel.
  *
- * Halaman aktif dirender Blade dan memakai aset publik (public/css/dmi.css,
- * public/images). Bundle Vite di public/dist hanya aset statis; `/` tidak
- * lagi dilayani dari dist.
+ * Seluruh halaman dirender Blade dan memakai aset publik (public/css/dmi.css,
+ * public/images). SPA React sudah dihapus; tidak ada catch-all yang menelan
+ * path aset maupun rute API.
  */
 class FrontendServingTest extends TestCase
 {
@@ -42,18 +42,13 @@ class FrontendServingTest extends TestCase
         $this->get('/images/dmi-brand-mark.png')->assertNotFound();
     }
 
-    public function test_dist_does_not_contain_public_server_entrypoints(): void
+    public function test_spa_build_artifacts_stay_removed(): void
     {
-        $dist = public_path('dist');
-
-        if (! is_dir($dist)) {
-            $this->markTestSkipped('public/dist belum dibangun (jalankan `VITE_API_BASE_URL=/api npm run build`).');
-        }
-
-        // publicDir:false di vite.config.ts mencegah public/ tersalin ke dist/.
-        $this->assertFileDoesNotExist($dist.'/index.php', 'public/index.php tersalin ke dist (publicDir belum false).');
-        $this->assertDirectoryDoesNotExist($dist.'/dist', 'Build rekursif: dist/dist terbentuk.');
-        $this->assertFileDoesNotExist($dist.'/css/dmi.css', 'Aset Blade tersalin ke dist.');
+        // SPA React sudah dihapus; kalau build-nya muncul lagi, berarti alur
+        // deploy atau seseorang menghidupkannya kembali tanpa disengaja.
+        $this->assertDirectoryDoesNotExist(public_path('dist'), 'public/dist kembali muncul.');
+        $this->assertFileDoesNotExist(base_path('vite.config.ts'), 'vite.config.ts kembali muncul.');
+        $this->assertFileDoesNotExist(base_path('package.json'), 'package.json kembali muncul.');
     }
 
     public function test_api_route_is_not_swallowed_by_web_routes(): void

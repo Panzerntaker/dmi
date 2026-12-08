@@ -4,14 +4,6 @@ vendor/
 .env
 .env.*
 database/database.sqlite
-package.json
-package-lock.json
-vite.config.ts
-vite.config.js
-tsconfig.json
-tsconfig.node.json
-index.html
-src/
 dsh-runs/
 FINDINGS.md
 tests/
@@ -21,5 +13,3 @@ storage/logs/*.log
 storage/framework/cache/data/*
 storage/framework/sessions/*
 storage/framework/views/*
-# Artefak build SPA lama: tidak dirujuk halaman mana pun
-public/dist/

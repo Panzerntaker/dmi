@@ -1,6 +1,6 @@
 # Deploy ke VPS 1-2 GB RAM / 10 GB Storage
 
-Backend **Laravel 12 (PHP 8.3) + Sanctum**, frontend **React 19 + Vite** disajikan dari `public/dist` pada domain yang sama. API tersedia di `/api` (`VITE_API_BASE_URL=/api`), jadi tidak ada CORS dan tidak perlu domain terpisah.
+Aplikasi **Laravel 12 (PHP 8.3) + Sanctum** dengan seluruh halaman dirender server (Blade). **Tidak ada proses build frontend**: aset statis sudah ada di `public/css`, `public/js`, dan `public/images`, sedangkan unggahan pengguna dilayani lewat symlink `public/storage`. API tersedia di `/api` pada origin yang sama, jadi tidak ada CORS dan tidak perlu domain terpisah.
 
 Target: Ubuntu 22.04/24.04, 1 vCPU, 1-2 GB RAM, 10 GB disk.
 
@@ -13,7 +13,6 @@ Target: Ubuntu 22.04/24.04, 1 vCPU, 1-2 GB RAM, 10 GB disk.
 | PHP | 8.3+ (PHP 8.2 sudah EOL 31 Des 2026) | ekstensi: `ctype fileinfo json mbstring openssl pdo pdo_mysql tokenizer xml curl bcmath` |
 | Composer | 2.x | `--no-dev` saat produksi |
 | MySQL / MariaDB | 8.0+ / 10.6+ | SQLite didukung untuk uji lokal |
-| Node.js | 20+ | hanya untuk `npm ci && npm run build` (tidak dipakai di runtime) |
 | Nginx | 1.18+ | konfigurasi: [`deploy/nginx.conf`](../deploy/nginx.conf) |
 
 Pemakaian memori **terukur** (bukan perkiraan; diukur dengan `docker stats` pada
@@ -123,28 +122,31 @@ Generate kunci:
 php artisan key:generate
 ```
 
-## 5. Install dependency & build frontend
+## 5. Install dependency & siapkan basis data
 
 ```bash
 composer install --no-dev --optimize-autoloader --no-interaction
-
-# Frontend (butuh Node; hasil masuk public/dist)
-npm ci
-VITE_API_BASE_URL=/api npm run build
 
 php artisan migrate --force
 php artisan db:seed --force          # admin (dari env) + program + sertifikat
 ```
 
-`database/seed-data/*.json` adalah sumber tunggal seed program & sertifikat (diturunkan dari `src/data/seedData.ts`). Seed aman dijalankan ulang: seeder memakai `updateOrInsert`.
+`database/seed-data/*.json` adalah sumber tunggal seed program & sertifikat. Seed aman dijalankan ulang: seeder memakai `updateOrInsert`.
 
 ## 6. Permission
 
 ```bash
-sudo chown -R "$USER":www-data storage bootstrap/cache public/dist
+sudo chown -R "$USER":www-data storage bootstrap/cache
 sudo find storage bootstrap/cache -type d -exec chmod 775 {} \;
 sudo find storage bootstrap/cache -type f -exec chmod 664 {} \;
 sudo chmod 640 .env
+
+# Unggahan logo mitra: FPM (www-data) harus bisa menulis, dan URL publiknya
+# butuh symlink public/storage -> storage/app/public.
+php artisan storage:link
+sudo mkdir -p storage/app/public/partners
+sudo chown -R www-data:www-data storage/app/public/partners
+sudo chmod 775 storage/app/public/partners
 ```
 
 ## 7. Nginx
@@ -224,8 +226,6 @@ curl -sI https://dharmasagi.example.com/ | grep -iE "content-security|x-frame|st
 cd /var/www/dharmasagi
 git pull origin feat/laravel-vps
 composer install --no-dev --optimize-autoloader
-npm ci
-VITE_API_BASE_URL=/api npm run build
 php artisan migrate --force
 php artisan optimize
 sudo systemctl reload php8.3-fpm nginx
@@ -258,8 +258,8 @@ find /var/backups -name 'dmi-*.sql.gz' -mtime +7 -delete
 
 | Gejala | Penyebab umum | Tindakan |
 |---|---|---|
-| `404` di `/` | `public/dist` belum dibangun | `VITE_API_BASE_URL=/api npm run build` |
-| Aset 404 setelah rilis | cache nginx / hash berubah | `npm run build`, reload nginx, hard-refresh |
+| `404` di `/` | docroot bukan `public/` | arahkan `root` nginx ke `/var/www/dharmasagi/public` |
+| Logo mitra 404 | `public/storage` belum ada | `php artisan storage:link` |
 | `419`/CSRF | request membawa cookie session | pakai header `Authorization: Bearer <token>` |
 | `503` saat seeding besar | RAM habis | naikkan sementara `pm.max_children`, atau seed program saja |
 | Admin tidak bisa masuk | `admins` kosong / role salah | `php artisan db:seed --class=AdminSeeder --force` |

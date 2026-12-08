@@ -199,9 +199,10 @@ class SecurityHardeningTest extends TestCase
         $this->assertStringNotContainsString("subtle.digest('SHA-256'", $renderer, 'Renderer masih menghitung SHA-256 sendiri.');
         $this->assertStringContainsString('TIDAK TERSEDIA', $renderer, 'Cap yang tidak tersedia harus ditandai, bukan dikarang.');
 
-        // SPA lama (public/dist) juga tidak boleh menghitung cap v1 lagi.
-        $legacy = (string) file_get_contents(base_path('src/utils/crypto.ts'));
-        $this->assertStringNotContainsString("certId.trim().toUpperCase()", $legacy, 'Klien lama masih membangun payload cap v1.');
+        // Klien SPA lama sudah dihapus seluruhnya, jadi tidak ada lagi jalur
+        // yang bisa membangun payload cap v1 di sisi peramban.
+        $this->assertFileDoesNotExist(base_path('src/utils/crypto.ts'), 'Klien SPA lama kembali muncul.');
+        $this->assertDirectoryDoesNotExist(public_path('dist'), 'Bundle SPA lama kembali muncul.');
     }
 
     /**

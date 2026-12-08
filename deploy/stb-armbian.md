@@ -48,8 +48,7 @@ COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader
 ```
 
 `deploy/rsync-exclude.txt` menahan `node_modules`, `vendor`, `.env`, `database/database.sqlite`,
-sisa toolchain React (`package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`,
-`index.html`, `src/`) dan berkas mesin-pengembang (`tests/`, `phpunit.xml`, `dsh-runs/`).
+serta berkas mesin-pengembang (`tests/`, `phpunit.xml`, `dsh-runs/`).
 Server produksi hanya menerima kode yang benar-benar dijalankan.
 
 Jangan pernah menyalin `database/database.sqlite` dari mesin pengembang: berkas itu menimpa

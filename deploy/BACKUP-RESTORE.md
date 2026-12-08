@@ -15,8 +15,9 @@ Backup otomatis harian, terenkripsi, dan terverifikasi untuk STB Armbian
 | Verifikasi | `PRAGMA integrity_check` pada snapshot **dan** pada arsip hasil dekripsi |
 | Log | `journalctl -u dmi-backup.service` |
 
-Backup **tidak** berisi `vendor/` (bisa di-`composer install`) dan `public/dist`
-(bisa di-`npm run build`).
+Backup **tidak** berisi `vendor/` (bisa di-`composer install`). Unggahan logo
+mitra ada di `storage/app/public/partners`, di luar cakupan skrip backup ini —
+sertakan manual bila logo hasil unggahan perlu ikut dipulihkan.
 
 ## Kenapa `sqlite3 .backup`, bukan `cp`
 

@@ -10,8 +10,7 @@
 !.env.example
 /auth.json
 
-# Build frontend (dibangun saat deploy: `npm run build` -> public/dist)
-/public/dist
+# Artefak build frontend (SPA sudah dihapus; dijaga agar tidak kembali)
 /public/build
 /public/hot
 /public/storage
