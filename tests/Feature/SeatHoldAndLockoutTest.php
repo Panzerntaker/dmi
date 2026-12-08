@@ -326,4 +326,25 @@ class SeatHoldAndLockoutTest extends TestCase
             ->post('/daftar', $this->payload(['email' => 'hold3@example.com']))
             ->assertRedirect();
     }
+
+    /**
+     * Pelepasan kursi tidak boleh melewati kapasitas asli batch.
+     *
+     * Tanpa batas ini, batal/expire yang tidak berpasangan dengan klaim
+     * "menciptakan" kursi baru (pernah kejadian: admin-kantor 22 -> 25).
+     */
+    public function test_releasing_seats_never_exceeds_batch_capacity(): void
+    {
+        $batch = ProgramBatch::query()->where('program_id', 'admin-kantor')->orderBy('id')->firstOrFail();
+        $capacity = (int) $batch->capacity;
+
+        $this->assertGreaterThan(0, $capacity, 'Kapasitas batch harus terisi dari seed.');
+
+        // Lepas berkali-kali tanpa klaim: seats harus berhenti di capacity.
+        for ($i = 0; $i < 5; $i++) {
+            app(\App\Services\SeatQuotaService::class)->releaseSeats($batch->program_id, $batch->label);
+        }
+
+        $this->assertSame($capacity, (int) $batch->fresh()->seats, 'Pelepasan melewati kapasitas batch.');
+    }
 }

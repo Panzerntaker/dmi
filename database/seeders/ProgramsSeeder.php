@@ -58,6 +58,7 @@ class ProgramsSeeder extends Seeder
                     'mode' => $batch['mode'],
                     'place' => $batch['place'],
                     'seats' => (int) $batch['seats'],
+                    'capacity' => (int) $batch['seats'],
                     'sort_order' => $index,
                     'created_at' => now(),
                     'updated_at' => now(),
