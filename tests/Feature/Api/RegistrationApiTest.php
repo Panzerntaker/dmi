@@ -113,7 +113,10 @@ class RegistrationApiTest extends TestCase
         // (lihat config dmi.max_holds_per_ip_batch).
         $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.77'])
             ->actingAs($other, 'sanctum')
-            ->postJson('/api/registrations', $this->registrationPayload(['email' => 'andi@example.com']))
+            ->postJson('/api/registrations', $this->registrationPayload([
+                'email' => 'andi@example.com',
+                'phone' => '081200009991',
+            ]))
             ->assertCreated();
 
         $mine = $this->actingAs($user, 'sanctum')->getJson('/api/registrations/me')->assertOk()->json();
@@ -151,9 +154,10 @@ class RegistrationApiTest extends TestCase
             ->postJson('/api/registrations', $this->registrationPayload())
             ->json('regCode');
 
+        // 404 seragam (bukan 403) supaya keberadaan regCode tidak bisa ditebak.
         $this->actingAs($intruder, 'sanctum')
             ->patchJson("/api/registrations/{$regCode}/cancel")
-            ->assertStatus(403);
+            ->assertStatus(404);
 
         $this->assertSame(Registration::STATUS_PENDING, Registration::query()->whereKey($regCode)->first()->status);
     }

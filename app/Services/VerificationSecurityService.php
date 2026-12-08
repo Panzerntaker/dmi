@@ -367,7 +367,6 @@ class VerificationSecurityService
             'd' => $bits,
             'exp' => time() + 600,
             'ip' => sha1($ip),
-            'j' => bin2hex(random_bytes(8)),
         ]));
         $sig = hash_hmac('sha256', $payload, (string) config('app.key'));
 

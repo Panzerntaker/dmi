@@ -48,6 +48,7 @@ final class RegistrationIntakeService
         ?string $ip = null,
     ): Registration {
         $this->assertProgramOpen($program);
+        $this->assertBatchSelectable($program, $batchIndex);
 
         $email = strtolower(trim((string) $input['email']));
         $ipHash = self::ipHash($ip);
@@ -92,8 +93,10 @@ final class RegistrationIntakeService
     ): Registration {
         $batch = $this->seats->resolveBatch($program->id, $batchIndex);
         $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
+        $phoneNorm = Registration::normalizePhone((string) $input['phone']);
 
         $this->assertNoActiveDuplicate($program, $batchLabel, $email);
+        $this->assertNoActivePhoneDuplicate($program, $phoneNorm);
         $this->assertIpHoldAllowance($program, $batchLabel, $ipHash);
 
         // Kunci baris batch lalu klaim kursi sebelum menulis pendaftaran.
@@ -116,6 +119,7 @@ final class RegistrationIntakeService
             'full_name' => trim((string) $input['name']),
             'email' => $email,
             'phone' => trim((string) $input['phone']),
+            'phone_norm' => $phoneNorm,
             'affiliation' => $input['affiliation'],
             'total_price' => $this->pricing->computeTotalPrice($program),
             'status' => Registration::STATUS_PENDING,
@@ -169,6 +173,73 @@ final class RegistrationIntakeService
         if ($held >= max(1, (int) config('dmi.max_holds_per_ip_batch', 1))) {
             throw ValidationException::withMessages([
                 'email' => 'Sudah ada pendaftaran aktif untuk jadwal ini dari koneksi Anda. Selesaikan atau batalkan dulu sebelum mendaftar lagi.',
+            ]);
+        }
+    }
+
+    /**
+     * Indeks batch harus benar-benar ada pada program ini, dan batch yang
+     * sudah selesai tidak boleh didaftari. Sebelumnya indeks di luar rentang
+     * diam-diam dipaksa ke batch pertama sehingga pendaftar masuk kohort yang
+     * tidak pernah dipilihnya (dan kursi kohort itu ikut terpotong).
+     */
+    private function assertBatchSelectable(Program $program, int $batchIndex): void
+    {
+        $batches = $this->seats->batchesFor($program->id);
+
+        if ($batches->isEmpty()) {
+            return;
+        }
+
+        if ($batchIndex < 0 || $batchIndex >= $batches->count()) {
+            throw ValidationException::withMessages([
+                'batchIndex' => 'Jadwal yang dipilih tidak tersedia. Program ini memiliki '.$batches->count()
+                    .' jadwal (indeks 0 sampai '.($batches->count() - 1).').',
+            ]);
+        }
+
+        // Tanggal bisa kosong di kolom dan hanya hidup di label
+        // ("14-15 Nov 2026"). BatchScheduleService menormalkan keduanya.
+        $dates = $this->schedule->resolveBatchDates($batches->get($batchIndex));
+        $endDate = $dates['endDate'] ?? null;
+
+        if ($endDate === null || $endDate === '') {
+            return;
+        }
+
+        try {
+            $ended = \Illuminate\Support\Carbon::parse((string) $endDate)->endOfDay();
+        } catch (\Throwable) {
+            return;
+        }
+
+        if ($ended->isPast()) {
+            throw ValidationException::withMessages([
+                'batchIndex' => 'Jadwal ini sudah selesai. Silakan pilih jadwal berikutnya.',
+            ]);
+        }
+    }
+
+    /**
+     * Satu nomor telepon tidak boleh memegang kursi di beberapa kohort pada
+     * program yang sama. Nomor dinormalisasi (digit, 62 -> 0) agar variasi
+     * format tidak melewatinya.
+     */
+    private function assertNoActivePhoneDuplicate(Program $program, string $phoneNorm): void
+    {
+        if ($phoneNorm === '') {
+            return;
+        }
+
+        $duplicate = Registration::query()
+            ->where('program_id', $program->id)
+            ->where('phone_norm', $phoneNorm)
+            ->whereIn('status', Registration::HOLDING_STATUSES)
+            ->exists();
+
+        if ($duplicate) {
+            throw ValidationException::withMessages([
+                'phone' => 'Nomor telepon ini sudah dipakai pada pendaftaran aktif untuk program yang sama.',
             ]);
         }
     }

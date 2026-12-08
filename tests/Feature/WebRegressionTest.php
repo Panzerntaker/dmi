@@ -256,9 +256,10 @@ class WebRegressionTest extends TestCase
 
         // Akun lain tidak boleh membatalkan pendaftaran milik peserta ini.
         $other = User::factory()->create();
+        // 404 seragam: 403 vs 404 membocorkan keberadaan regCode.
         $this->actingAs($other)
             ->patch('/akun/pendaftaran/'.$registration->reg_code.'/batal')
-            ->assertForbidden();
+            ->assertNotFound();
 
         // Pemilik membatalkan -> status cancelled & kursi kembali ke 3.
         $member = User::query()->where('email', 'peserta.web@example.com')->firstOrFail();

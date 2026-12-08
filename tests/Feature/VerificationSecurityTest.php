@@ -220,17 +220,18 @@ class VerificationSecurityTest extends TestCase
         });
 
         for ($i = 1; $i <= 4; $i++) {
+            // Penghitung internal tidak lagi diekspos ke publik.
             $this->getJson('/api/certificates/DMI-BNSP-2026-ZZ-000'.$i)
                 ->assertStatus(404)
                 ->assertJsonPath('turnstileRequired', false)
-                ->assertJsonPath('misses', $i);
+                ->assertJsonMissingPath('misses');
         }
 
         $this->getJson('/api/certificates/DMI-BNSP-2026-ZZ-0005')
             ->assertStatus(404)
             ->assertJsonPath('turnstileRequired', true)
             ->assertJsonPath('siteKey', 'api-site-key')
-            ->assertJsonPath('misses', 5);
+            ->assertJsonMissingPath('misses');
 
         // Request ke-6 tanpa token -> HTTP 422 turnstileRequired.
         $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')

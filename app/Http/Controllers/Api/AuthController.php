@@ -106,18 +106,18 @@ class AuthController extends Controller
             return $user;
         });
 
-        // Verifikasi email: `email_verified_at` dibiarkan NULL bila pengiriman
-        // email benar-benar berjalan — tautan verifikasi harus diklik dulu.
-        // Bila mailer hanya `log`/`array`, akun ditandai terverifikasi supaya
-        // pengguna tidak terkunci pada tautan yang tidak pernah dikirim.
+        // Verifikasi email: `email_verified_at` SELALU dibiarkan NULL sampai
+        // tautan bertanda tangan diklik. Dulu, saat mailer hanya `log`/`array`,
+        // akun langsung dicap terverifikasi — itu membuat `emailVerified:true`
+        // tidak membuktikan apa pun. Ketiadaan mailbox sekarang dinyatakan
+        // jujur lewat `emailVerificationAvailable:false`, dan middleware
+        // `verified.if_enforced` tetap no-op supaya pengguna tidak terkunci.
         if ($this->emailVerificationEnabled()) {
             try {
                 $user->sendEmailVerificationNotification();
             } catch (\Throwable $e) {
                 report($e);
             }
-        } else {
-            $user->forceFill(['email_verified_at' => now()])->save();
         }
 
         Log::info('auth.register_created', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
@@ -145,14 +145,7 @@ class AuthController extends Controller
 
         $lockKey = 'login:fail:'.sha1($email);
         $lockedUntil = Cache::get($lockKey.':until');
-        if (is_int($lockedUntil) && $lockedUntil > time()) {
-            $minutes = max(1, (int) ceil(($lockedUntil - time()) / 60));
-            Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
-
-            throw ValidationException::withMessages([
-                'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
-            ])->status(429);
-        }
+        $isLocked = is_int($lockedUntil) && $lockedUntil > time();
 
         $user = User::query()->where('email', $email)->first();
 
@@ -165,6 +158,19 @@ class AuthController extends Controller
         }
 
         if ($user === null || ! Hash::check($data['password'], $user->password)) {
+            // Lockout hanya menahan percobaan SALAH. Kredensial yang benar
+            // selalu dilayani — kalau tidak, siapa pun yang tahu alamat email
+            // bisa mengunci akun orang lain (DoS tertarget) dengan 5 salah
+            // kata sandi berulang.
+            if ($isLocked) {
+                $minutes = max(1, (int) ceil(($lockedUntil - time()) / 60));
+                Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
+
+                throw ValidationException::withMessages([
+                    'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
+                ])->status(429);
+            }
+
             $this->registerFailedLogin($lockKey, $email, $request);
 
             throw ValidationException::withMessages([
@@ -218,11 +224,9 @@ class AuthController extends Controller
      */
     public function logout(Request $request): JsonResponse
     {
-        $token = $request->user()->currentAccessToken();
-
-        if ($token !== null) {
-            $token->delete();
-        }
+        // Logout = keluar dari semua perangkat. Membiarkan token lain hidup
+        // membuat "logout" hanya menyembunyikan sesi yang tampak di klien.
+        $request->user()->tokens()->delete();
 
         return response()->json(null, 204);
     }
@@ -319,9 +323,11 @@ class AuthController extends Controller
         }
 
         if (! $this->emailVerificationEnabled()) {
-            $user->forceFill(['email_verified_at' => now()])->save();
-
-            return response()->json(['message' => 'Verifikasi email tidak diaktifkan pada server ini; akun ditandai terverifikasi.']);
+            // Jangan mengarang status terverifikasi. Sampaikan apa adanya.
+            return response()->json([
+                'message' => 'Verifikasi email belum diaktifkan pada server ini, jadi tautan verifikasi tidak dapat dikirim.',
+                'emailVerificationAvailable' => false,
+            ]);
         }
 
         $key = 'resend-verification:'.$user->getKey();

@@ -74,13 +74,20 @@ class SecurityHardeningTest extends TestCase
         // bukan limiter per-IP.
         $this->travel(61)->seconds();
 
-        // Kata sandi benar pun ditolak selama akun terkunci.
+        // Percobaan SALAH tetap ditahan selama kunci aktif...
+        $this->post('/masuk', [
+            'email' => $user->email,
+            'password' => 'MasihSalah!2026',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        // ...tetapi kredensial BENAR harus tetap dilayani. Kalau tidak, siapa
+        // pun yang tahu alamat email bisa mengunci akun orang lain (DoS).
         $this->post('/masuk', [
             'email' => $user->email,
             'password' => 'SandiBenar!2026',
-        ])->assertSessionHasErrors('email');
-
-        $this->assertGuest();
+        ])->assertRedirect('/akun');
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_registration_response_is_identical_for_new_and_existing_email(): void

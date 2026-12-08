@@ -19,6 +19,20 @@ use Illuminate\Validation\ValidationException;
 class SeatQuotaService
 {
     /**
+     * Seluruh batch satu program dalam urutan tampil (indeks = batchIndex).
+     *
+     * @return \Illuminate\Support\Collection<int, ProgramBatch>
+     */
+    public function batchesFor(string $programId): \Illuminate\Support\Collection
+    {
+        return ProgramBatch::query()
+            ->where('program_id', $programId)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
      * Pilih batch yang diminta; fallback ke batch pertama, lalu ke placeholder bila program belum punya batch.
      */
     public function resolveBatch(string $programId, int $batchIndex): ?ProgramBatch

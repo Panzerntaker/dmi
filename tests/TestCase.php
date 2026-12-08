@@ -25,5 +25,16 @@ abstract class TestCase extends BaseTestCase
         $this->seed(ProgramsSeeder::class);
         $this->seed(CertificatesSeeder::class);
         $this->seed(PartnersSeeder::class);
+
+        // Seed memakai label tanggal historis. Sejak pendaftaran ke batch yang
+        // sudah selesai ditolak, semua batch uji digeser ke masa depan supaya
+        // tes lain tidak ikut gagal karena alasan yang tidak diuji.
+        $start = now()->addDays(14)->toDateString();
+        $end = now()->addDays(16)->toDateString();
+
+        \App\Models\ProgramBatch::query()->update([
+            'start_date' => $start,
+            'end_date' => $end,
+        ]);
     }
 }

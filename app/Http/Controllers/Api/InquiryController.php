@@ -40,10 +40,10 @@ class InquiryController extends Controller
 
         $inquiry = Inquiry::create([
             'id' => $this->ids->makeInquiryId(),
-            'full_name' => trim((string) $data['name']),
+            'full_name' => trim(strip_tags((string) $data['name'])),
             'email' => strtolower(trim((string) $data['email'])),
             'topic' => trim((string) ($data['topic'] ?? '')),
-            'message' => trim((string) $data['message']),
+            'message' => trim(strip_tags((string) $data['message'])),
             'status' => Inquiry::STATUS_NEW,
         ]);
 

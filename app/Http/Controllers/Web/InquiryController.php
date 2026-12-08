@@ -31,10 +31,12 @@ class InquiryController extends Controller
             'message' => ['required', 'string', 'min:10', 'max:5000'],
         ]);
 
-        $name = trim((string) $data['name']);
+        // Buang markup: pesan ini ditampilkan di panel admin dan dikirim ke
+        // WhatsApp; menyimpan HTML mentah hanya mengotori data.
+        $name = trim(strip_tags((string) $data['name']));
         $email = strtolower(trim((string) $data['email']));
         $topic = trim((string) ($data['topic'] ?? ''));
-        $message = trim((string) $data['message']);
+        $message = trim(strip_tags((string) $data['message']));
 
         Inquiry::create([
             'id' => $this->ids->makeInquiryId(),

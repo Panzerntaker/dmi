@@ -21,3 +21,5 @@ storage/logs/*.log
 storage/framework/cache/data/*
 storage/framework/sessions/*
 storage/framework/views/*
+# Artefak build SPA lama: tidak dirujuk halaman mana pun
+public/dist/

@@ -156,16 +156,18 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
-        // Login: burst per IP + lockout per akun lintas IP.
-        // Limiter berbasis IP SELALU bisa dikalahkan rotasi IP; yang tidak bisa
-        // adalah penghitung per akun. Keduanya dipasang.
+        // Login: burst per IP saja.
+        //
+        // Limiter per AKUN di sini sempat menjadi DoS tertarget: lima percobaan
+        // salah milik penyerang menghabiskan kuota akun, sehingga kata sandi
+        // BENAR ikut ditolak selama jendela. Perlindungan brute force per akun
+        // sekarang dipegang penghitung `login:fail:<sha1(email)>` di controller
+        // — yang hanya menahan percobaan SALAH dan melayani kredensial benar.
         RateLimiter::for('login', function (Request $request): array {
-            $email = $request->input('email');
-            $byAccount = 'login:acct:'.(is_string($email) ? strtolower(trim($email)) : 'invalid');
-
             return [
-                Limit::perMinute(5)->by('login:ip:'.$request->ip()),
-                Limit::perMinute(5)->by($byAccount),
+                // 10/menit per IP (bukan 5): cukup untuk salah ketik wajar di
+                // balik NAT sekolah/kantor, tetap membatasi burst.
+                Limit::perMinute(10)->by('login:ip:'.$request->ip()),
             ];
         });
 

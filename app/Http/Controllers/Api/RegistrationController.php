@@ -118,11 +118,12 @@ class RegistrationController extends Controller
 
         $registration = Registration::query()->where('reg_code', $regCode)->firstOrFail();
 
+        // 404 seragam untuk "bukan milik Anda" maupun "tidak ada": membedakan
+        // 403 vs 404 membuat regCode bisa dienumerasi (suffix hanya 4 digit).
         if ($registration->user_uid === '' || $registration->user_uid !== $user->uid) {
             return response()->json([
-                'message' => 'Pendaftaran ini tidak terhubung dengan akun Anda.',
-                'errors' => ['regCode' => ['Pendaftaran ini tidak terhubung dengan akun Anda.']],
-            ], 403);
+                'message' => 'Sumber daya tidak ditemukan.',
+            ], 404);
         }
 
         if ($registration->status === Registration::STATUS_CANCELLED) {

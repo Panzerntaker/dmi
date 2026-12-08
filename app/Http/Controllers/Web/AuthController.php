@@ -58,15 +58,12 @@ class AuthController extends Controller
 
         // Kunci per akun (bukan hanya per IP): menutup brute force terdistribusi
         // yang memakai banyak IP terhadap satu email admin.
+        //
+        // Kunci ini HANYA menahan percobaan salah. Kredensial yang benar tetap
+        // dilayani, karena kalau tidak siapa pun yang tahu alamat email bisa
+        // mengunci akun orang lain dengan 5 salah kata sandi (DoS tertarget).
         $lock = Cache::get($lockKey);
-        if (is_array($lock) && (int) ($lock['until'] ?? 0) > time()) {
-            $minutes = max(1, (int) ceil(((int) $lock['until'] - time()) / 60));
-            Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'minutes' => $minutes]);
-
-            throw ValidationException::withMessages([
-                'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
-            ]);
-        }
+        $isLocked = is_array($lock) && (int) ($lock['until'] ?? 0) > time();
 
         if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
             throw ValidationException::withMessages([
@@ -87,6 +84,15 @@ class AuthController extends Controller
         );
 
         if (! $ok) {
+            if ($isLocked) {
+                $minutes = max(1, (int) ceil(((int) $lock['until'] - time()) / 60));
+                Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'minutes' => $minutes]);
+
+                throw ValidationException::withMessages([
+                    'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
+                ]);
+            }
+
             RateLimiter::hit($throttleKey, 300);
 
             if (! Cache::has($failKey)) {
@@ -156,7 +162,7 @@ class AuthController extends Controller
                     'password' => $data['password'],
                     'role' => User::ROLE_MEMBER,
                     'photo_url' => '',
-                    'email_verified_at' => now(),
+                    'email_verified_at' => null,
                 ]);
 
                 if (Admin::query()->where('email', $email)->exists()) {
@@ -198,10 +204,10 @@ class AuthController extends Controller
         $user = $request->user();
         $registration = Registration::query()->where('reg_code', $regCode)->firstOrFail();
 
+        // 404 seragam (bukan 403) supaya keberadaan regCode tidak bisa ditebak.
         abort_unless(
             $registration->user_uid !== '' && $registration->user_uid === $user->uid,
-            403,
-            'Pendaftaran ini tidak terhubung dengan akun Anda.'
+            404
         );
 
         if ($registration->status === Registration::STATUS_PENDING) {

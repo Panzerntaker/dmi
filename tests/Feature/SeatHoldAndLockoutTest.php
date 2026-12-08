@@ -35,7 +35,7 @@ class SeatHoldAndLockoutTest extends TestCase
             'batchIndex' => 0,
             'name' => 'Peserta Uji',
             'email' => 'uji@example.com',
-            'phone' => '081288441920',
+            'phone' => '0812'.str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT),
             'affiliation' => 'Umum',
             'consent' => '1',
         ], $overrides);
@@ -171,13 +171,22 @@ class SeatHoldAndLockoutTest extends TestCase
                 ]);
         }
 
+        // Percobaan SALAH dari IP baru ditahan oleh kunci per akun...
         $locked = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
             ->postJson('/api/auth/login', [
                 'email' => $user->email,
-                'password' => 'Rahasia123!',
+                'password' => 'masih-salah',
             ]);
 
         $this->assertSame(429, $locked->getStatusCode(), 'Lockout per akun lintas IP tidak aktif.');
+
+        // ...tetapi kata sandi BENAR tidak boleh ikut ditolak. Kalau ikut
+        // ditolak, siapa pun yang tahu email bisa mengunci akun orang lain.
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.100'])
+            ->postJson('/api/auth/login', [
+                'email' => $user->email,
+                'password' => 'Rahasia123!',
+            ])->assertOk();
     }
 
     /**

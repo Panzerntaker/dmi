@@ -2,11 +2,14 @@
 
 namespace App\Http\Requests;
 
+use App\Models\ProgramBatch;
 use App\Models\Registration;
 use App\Rules\EmailDomainResolves;
 use App\Rules\NotDisposableEmail;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 /**
  * Payload pendaftaran peserta, dipakai bersama oleh transport Web dan API.
@@ -74,6 +77,65 @@ final class RegistrationRequest extends FormRequest
             'phone' => (string) $this->input('phone'),
             'affiliation' => (string) $this->input('affiliation'),
         ];
+    }
+
+    /**
+     * Validasi kontekstual: indeks batch harus benar-benar ada pada program
+     * yang dipilih, dan batch yang sudah selesai tidak boleh didaftari.
+     *
+     * Sebelumnya aturannya global `0..50` lalu SeatQuotaService memaksa
+     * indeks di luar rentang ke batch PERTAMA — pendaftar masuk kohort yang
+     * tidak pernah dipilihnya dan kursi batch itu ikut terpotong.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            $programId = (string) $this->input('programId');
+            $batches = ProgramBatch::query()
+                ->where('program_id', $programId)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get();
+
+            // Program tanpa batch memakai placeholder "Jadwal Menyusul".
+            if ($batches->isEmpty()) {
+                return;
+            }
+
+            $index = (int) ($this->input('batchIndex') ?? 0);
+
+            if ($index < 0 || $index >= $batches->count()) {
+                $validator->errors()->add(
+                    'batchIndex',
+                    'Jadwal yang dipilih tidak tersedia. Program ini memiliki '.$batches->count()
+                    .' jadwal (indeks 0 sampai '.($batches->count() - 1).').'
+                );
+
+                return;
+            }
+
+            $batch = $batches->get($index);
+            $endDate = $batch?->end_date;
+
+            if ($endDate !== null && $endDate !== '') {
+                try {
+                    $ended = Carbon::parse((string) $endDate)->endOfDay();
+                } catch (\Throwable) {
+                    $ended = null;
+                }
+
+                if ($ended !== null && $ended->isPast()) {
+                    $validator->errors()->add(
+                        'batchIndex',
+                        'Jadwal ini sudah selesai. Silakan pilih jadwal berikutnya.'
+                    );
+                }
+            }
+        });
     }
 
     public function batchIndex(): int
