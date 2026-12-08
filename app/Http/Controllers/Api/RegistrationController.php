@@ -153,12 +153,24 @@ class RegistrationController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($locked->status === Registration::STATUS_CANCELLED) {
+            $previousStatus = $locked->status;
+
+            if ($previousStatus === Registration::STATUS_CANCELLED) {
                 return;
             }
 
             $locked->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
-            $this->seats->releaseSeats($locked->program_id, $locked->batch_label);
+
+            // Jangan panggil releaseSeats() langsung: baris yang sudah `expired`
+            // kursinya sudah dikembalikan scheduler, jadi pembatalan di sini
+            // hanya mengubah status. syncForStatusTransition() memeriksa apakah
+            // status sebelumnya benar-benar memegang kursi.
+            $this->seats->syncForStatusTransition(
+                $locked->program_id,
+                $locked->batch_label,
+                $previousStatus,
+                Registration::STATUS_CANCELLED,
+            );
         });
 
         return response()->json(new RegistrationResource($registration->refresh()));

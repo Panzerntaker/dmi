@@ -230,7 +230,8 @@ class ApiRegressionTest extends TestCase
 
     public function test_cancelling_releases_exactly_one_seat(): void
     {
-        $user = User::factory()->create();
+        // Email akun harus sama dengan email pendaftaran (EMAIL-FOREIGN-LINK).
+        $user = User::factory()->create(['email' => 'batal@example.com']);
         $batch = ProgramBatch::query()->where('program_id', 'bi-analyst')->orderBy('sort_order')->first();
         $initial = (int) $batch->seats;
 

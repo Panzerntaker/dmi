@@ -53,6 +53,17 @@ final class RegistrationIntakeService
         $email = strtolower(trim((string) $input['email']));
         $ipHash = self::ipHash($ip);
 
+        // Akun yang sudah masuk hanya boleh mendaftarkan emailnya sendiri.
+        // Tanpa ini, pengguna ber-token bisa membuat baris atas nama email orang
+        // lain: kursi tertahan di hold 15 menit dan email korban terblokir dari
+        // pendaftaran, padahal baris itu tercatat milik penyerang
+        // (TEMUAN: EMAIL-FOREIGN-LINK).
+        if ($user !== null && strtolower(trim((string) $user->email)) !== $email) {
+            throw ValidationException::withMessages([
+                'email' => 'Email pendaftaran harus sama dengan email akun yang sedang masuk.',
+            ]);
+        }
+
         // SQLite menahan penulis kedua lewat busy_timeout, tetapi kunci masih
         // bisa hilang di bawah burst. Transaksi diulang utuh, jadi klaim kursi
         // yang gagal tidak menyisakan kursi terpotong.

@@ -52,10 +52,18 @@ class User extends Authenticatable implements MustVerifyEmail
 
     /**
      * Gunakan notifikasi reset khusus SPA (tanpa route web bawaan Laravel).
+     *
+     * Pengiriman email DITUNDA ke fase terminate (setelah respons terkirim).
+     * Sebelumnya jalur "email terdaftar" melakukan kerja tambahan (buat token,
+     * render, dan tulis email) sehingga responsnya ~50 ms lebih lambat daripada
+     * email asing. Selisih konstan itu cukup untuk menyimpulkan keberadaan akun
+     * walau status dan body sudah seragam (TEMUAN: TIMING-ENUM-FORGOT).
      */
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
     {
-        $this->notify(new \App\Notifications\ResetPasswordNotification($token));
+        $notification = new \App\Notifications\ResetPasswordNotification($token);
+
+        defer(fn () => $this->notify($notification));
     }
 
     /**

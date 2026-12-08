@@ -148,8 +148,14 @@ class SeatQuotaService
     }
 
     /**
-     * Sinkronkan kuota kursi ketika status pendaftaran berubah ke/dari cancelled.
+     * Sinkronkan kuota kursi ketika status pendaftaran berubah.
      * WAJIB dipanggil di dalam DB::transaction().
+     *
+     * Pelepasan kursi hanya terjadi bila status SEBELUMNYA memang memegang
+     * kursi (pending/confirmed/paid). Sebelumnya aturannya "previous != cancelled"
+     * sehingga transisi expired -> cancelled melepas kursi untuk kedua kalinya:
+     * scheduler sudah mengembalikan kursi saat menandai expired, lalu pembatalan
+     * menambah satu kursi hantu (TEMUAN: CANCEL-EXPIRED-DOUBLE-RELEASE).
      */
     public function syncForStatusTransition(
         string $programId,
@@ -157,11 +163,12 @@ class SeatQuotaService
         string $previousStatus,
         string $newStatus,
     ): void {
-        if ($previousStatus !== Registration::STATUS_CANCELLED
-            && $newStatus === Registration::STATUS_CANCELLED) {
+        $heldBefore = in_array($previousStatus, Registration::HOLDING_STATUSES, true);
+        $heldAfter = in_array($newStatus, Registration::HOLDING_STATUSES, true);
+
+        if ($heldBefore && ! $heldAfter) {
             $this->releaseSeats($programId, $batchLabel);
-        } elseif ($previousStatus === Registration::STATUS_CANCELLED
-            && $newStatus !== Registration::STATUS_CANCELLED) {
+        } elseif (! $heldBefore && $heldAfter) {
             $batch = ProgramBatch::query()
                 ->where('program_id', $programId)
                 ->where('label', $batchLabel)

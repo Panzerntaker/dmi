@@ -32,7 +32,8 @@ class RegistrationLinkageTest extends TestCase
 
     public function test_registration_with_token_is_linked_to_the_user(): void
     {
-        $user = User::factory()->create();
+        // Email akun harus sama dengan email pendaftaran (EMAIL-FOREIGN-LINK).
+        $user = User::factory()->create(['email' => 'linked@example.com']);
         $token = $user->createToken('test')->plainTextToken;
 
         $response = $this->withHeader('Authorization', 'Bearer '.$token)
@@ -68,7 +69,7 @@ class RegistrationLinkageTest extends TestCase
 
     public function test_owner_can_cancel_own_registration(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['email' => 'cancel@example.com']);
         $token = $user->createToken('test')->plainTextToken;
 
         $regCode = $this->withHeader('Authorization', 'Bearer '.$token)
@@ -91,7 +92,7 @@ class RegistrationLinkageTest extends TestCase
     {
         config(['mail.delivery_configured' => false]);
 
-        $user = User::factory()->create(['email_verified_at' => null]);
+        $user = User::factory()->create(['email' => 'gate@example.com', 'email_verified_at' => null]);
         $token = $user->createToken('test')->plainTextToken;
 
         $regCode = $this->withHeader('Authorization', 'Bearer '.$token)
@@ -107,7 +108,7 @@ class RegistrationLinkageTest extends TestCase
         config(['mail.delivery_configured' => true]);
 
         $regCode2 = $this->withHeader('Authorization', 'Bearer '.$token)
-            ->postJson('/api/registrations', $this->payload('gate2@example.com'))
+            ->postJson('/api/registrations', $this->payload('gate@example.com'))
             ->assertCreated()->json('regCode');
 
         $this->withHeader('Authorization', 'Bearer '.$token)

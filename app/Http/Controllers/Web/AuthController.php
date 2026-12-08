@@ -223,7 +223,14 @@ class AuthController extends Controller
                     return;
                 }
                 $locked->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
-                $seats->releaseSeats($locked->program_id, $locked->batch_label);
+                // Aturan pelepasan kursi ada di satu tempat: hanya status yang
+                // benar-benar memegang kursi yang boleh melepasnya.
+                $seats->syncForStatusTransition(
+                    $locked->program_id,
+                    $locked->batch_label,
+                    Registration::STATUS_PENDING,
+                    Registration::STATUS_CANCELLED,
+                );
             });
         }
 

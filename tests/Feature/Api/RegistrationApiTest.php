@@ -88,7 +88,8 @@ class RegistrationApiTest extends TestCase
 
     public function test_registration_is_bound_to_authenticated_user(): void
     {
-        $user = User::factory()->create();
+        // Email pendaftaran wajib sama dengan email akun (TEMUAN: EMAIL-FOREIGN-LINK).
+        $user = User::factory()->create(['email' => 'nadia@example.com']);
 
         $response = $this->actingAs($user, 'sanctum')
             ->postJson('/api/registrations', $this->registrationPayload(['userId' => 'usr-palsu']))
@@ -101,8 +102,8 @@ class RegistrationApiTest extends TestCase
     {
         $this->getJson('/api/registrations/me')->assertStatus(401);
 
-        $user = User::factory()->create();
-        $other = User::factory()->create();
+        $user = User::factory()->create(['email' => 'nadia@example.com']);
+        $other = User::factory()->create(['email' => 'andi@example.com']);
 
         // Email harus berbeda: satu email tidak boleh memegang dua kursi pada
         // program+batch yang sama (lihat RegistrationController::store).
@@ -127,7 +128,7 @@ class RegistrationApiTest extends TestCase
 
     public function test_owner_can_cancel_and_seat_is_released(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['email' => 'nadia@example.com']);
         $regCode = $this->actingAs($user, 'sanctum')
             ->postJson('/api/registrations', $this->registrationPayload())
             ->json('regCode');
@@ -147,7 +148,7 @@ class RegistrationApiTest extends TestCase
 
     public function test_other_user_cannot_cancel_someone_elses_registration(): void
     {
-        $owner = User::factory()->create();
+        $owner = User::factory()->create(['email' => 'nadia@example.com']);
         $intruder = User::factory()->create();
 
         $regCode = $this->actingAs($owner, 'sanctum')
@@ -184,7 +185,7 @@ class RegistrationApiTest extends TestCase
 
     public function test_double_cancel_does_not_release_seats_twice(): void
     {
-        $member = User::factory()->create();
+        $member = User::factory()->create(['email' => 'nadia@example.com']);
 
         $this->actingAs($member, 'sanctum')
             ->postJson('/api/registrations', $this->registrationPayload())
@@ -221,7 +222,7 @@ class RegistrationApiTest extends TestCase
     public function test_member_never_receives_internal_admin_note(): void
     {
         $admin = User::factory()->admin()->create();
-        $member = User::factory()->create();
+        $member = User::factory()->create(['email' => 'nadia@example.com']);
 
         $this->actingAs($member, 'sanctum')
             ->postJson('/api/registrations', $this->registrationPayload())
