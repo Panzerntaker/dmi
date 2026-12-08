@@ -50,7 +50,10 @@ Route::middleware(['auth:sanctum', EnsureAdmin::class, 'audit.admin'])->group(fu
 Route::post('registrations', [RegistrationController::class, 'store'])
     ->middleware(['throttle:registrations', 'auth.sanctum.optional']);
 Route::middleware('auth:sanctum')->group(function (): void {
-    Route::get('registrations/me', [RegistrationController::class, 'mine']);
+    // Saat verifikasi email diaktifkan, riwayat pendaftaran hanya untuk
+    // akun yang emailnya terbukti (middleware ini no-op selama MAIL_MAILER=log).
+    Route::get('registrations/me', [RegistrationController::class, 'mine'])
+        ->middleware('verified.if_enforced');
     // Membatalkan pendaftaran = melepas kursi. Endpoint ini hanya untuk akun
     // yang emailnya terverifikasi saat pengiriman email aktif.
     Route::patch('registrations/{regCode}/cancel', [RegistrationController::class, 'cancel'])
