@@ -79,6 +79,10 @@ fi
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/dmi-deploy.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
+# mktemp membuat 0700. `rsync -p` ikut menerapkan mode direktori sumber ke
+# direktori tujuan, jadi tanpa chmod ini /var/www/dharmasagi ikut menjadi 700
+# dan www-data kehilangan izin menembusnya -> 500 di seluruh situs.
+chmod 755 "$WORK"
 git archive "$COMMIT_LONG" | tar -x -C "$WORK"
 note "isi    : $(find "$WORK" -type f | wc -l) berkas"
 
@@ -122,6 +126,10 @@ say "2. Normalisasi kepemilikan"
 # Direktori yang ditulis FPM: cache, log, sesi, unggahan, dan database SQLite.
 ssh "$TARGET" "set -e
     cd '$DEST'
+    # Kode milik root (bukan uid 1000 yang tidak ada di server), 755 supaya
+    # www-data bisa menembus direktori. Yang ditulis FPM diurus di bawah.
+    chown root:root '$DEST'
+    chmod 755 '$DEST'
     mkdir -p storage/app/public/partners bootstrap/cache database
     if [ ! -e public/storage ]; then $PHP_BIN artisan storage:link >/dev/null; fi
     chown -R '$WEB_USER':'$WEB_USER' storage bootstrap/cache database
