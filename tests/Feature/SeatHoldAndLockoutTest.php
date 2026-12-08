@@ -107,16 +107,52 @@ class SeatHoldAndLockoutTest extends TestCase
 
     public function test_idempotency_key_returns_same_registration(): void
     {
+        // Retry yang sah mengirim BODY IDENTIK (termasuk telepon tetap).
+        $payload = $this->payload(['email' => 'idem@example.com', 'phone' => '081200009991']);
+
         $first = $this->withHeader('Idempotency-Key', 'kunci-uji-123')
-            ->postJson('/api/registrations', $this->payload())
+            ->postJson('/api/registrations', $payload)
             ->assertCreated();
 
         $second = $this->withHeader('Idempotency-Key', 'kunci-uji-123')
-            ->postJson('/api/registrations', $this->payload())
+            ->postJson('/api/registrations', $payload)
             ->assertCreated();
 
         $this->assertSame($first->json('regCode'), $second->json('regCode'));
         $this->assertSame(1, Registration::query()->count(), 'Idempotency tidak mencegah duplikat.');
+    }
+
+    /**
+     * Kunci yang sama dengan payload BERBEDA tidak boleh memutar ulang payload
+     * klien pertama: dua pengguna di balik satu NAT bisa memakai nilai kunci
+     * yang sama, dan saling menerima nama/email/telepon/regCode orang lain.
+     */
+    public function test_idempotency_key_with_different_payload_does_not_leak_other_peoples_data(): void
+    {
+        // Dua klien di balik satu IP (NAT). Batas hold per IP dinaikkan supaya
+        // yang diuji murni perilaku cache idempotensi, bukan hold.
+        config(['dmi.max_holds_per_ip_batch' => 2]);
+
+        $first = $this->withHeader('Idempotency-Key', 'kunci-bersama')
+            ->postJson('/api/registrations', $this->payload([
+                'email' => 'orang.pertama@example.com',
+                'phone' => '081200009992',
+                'name' => 'Orang Pertama',
+            ]))
+            ->assertCreated();
+
+        $second = $this->withHeader('Idempotency-Key', 'kunci-bersama')
+            ->postJson('/api/registrations', $this->payload([
+                'email' => 'orang.kedua@example.com',
+                'phone' => '081200009993',
+                'name' => 'Orang Kedua',
+            ]))
+            ->assertCreated();
+
+        $this->assertNotSame($first->json('regCode'), $second->json('regCode'));
+        $this->assertSame('orang.kedua@example.com', $second->json('email'));
+        $this->assertSame('Orang Kedua', $second->json('name'));
+        $this->assertSame(2, Registration::query()->count());
     }
 
     public function test_registration_requires_consent(): void

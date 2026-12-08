@@ -93,7 +93,20 @@ class RegistrationController extends Controller
 
         $scope = $request->user()?->uid ?? ('ip:'.$request->ip());
 
-        return 'dmi:reg:idem:'.sha1($scope.'|'.$clean);
+        // Sidik payload ikut masuk kunci. Tanpa ini, dua klien berbeda di balik
+        // NAT/CGNAT yang memakai nilai kunci sama akan menerima payload
+        // pendaftaran orang lain (nama, email, telepon, regCode) dari cache.
+        // Retry yang sah mengirim body identik -> sidik sama -> cache hit.
+        $fingerprint = sha1(json_encode([
+            'programId' => (string) $request->input('programId'),
+            'batchIndex' => (int) $request->input('batchIndex', 0),
+            'email' => strtolower(trim((string) $request->input('email'))),
+            'phone' => \App\Models\Registration::normalizePhone((string) $request->input('phone')),
+            'name' => trim((string) $request->input('name')),
+            'affiliation' => (string) $request->input('affiliation'),
+        ], JSON_UNESCAPED_UNICODE) ?: '');
+
+        return 'dmi:reg:idem:'.sha1($scope.'|'.$clean.'|'.$fingerprint);
     }
 
     /**
