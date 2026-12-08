@@ -281,6 +281,15 @@
     document.querySelectorAll('[data-copy]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             var value = btn.getAttribute('data-copy') || '';
+            var encoded = btn.getAttribute('data-copy-b64');
+
+            if (!value && encoded) {
+                try {
+                    value = atob(encoded);
+                } catch (err) {
+                    value = '';
+                }
+            }
             var label = btn.querySelector('[data-copy-label]');
             var original = label ? label.textContent : btn.textContent;
             var done = function () {

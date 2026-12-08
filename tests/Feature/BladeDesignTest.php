@@ -114,7 +114,8 @@ class BladeDesignTest extends TestCase
     {
         $html = $this->get('/')->assertOk()->getContent();
 
-        $this->assertStringContainsString('data-copy=', $html);
+        // Email staf di-encode base64 agar tidak bisa dipanen dari HTML.
+        $this->assertStringContainsString('data-copy-b64=', $html);
         $this->assertStringContainsString('data-copy-label', $html);
         $this->assertStringContainsString('navigator.clipboard.writeText', $html);
         // Instagram & kirim email tetap tersedia.
