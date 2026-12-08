@@ -298,4 +298,40 @@ class RegistrationApiTest extends TestCase
             'consent' => '1',
         ], $overrides);
     }
+
+    public function test_batch_index_outside_program_range_is_rejected(): void
+    {
+        // admin-kantor punya 2 batch (indeks 0 dan 1). Dulu indeks 2/5 diterima
+        // lalu dipaksa ke batch 0 — pendaftar masuk kohort yang tidak dipilih.
+        foreach ([2, 5, 50] as $index) {
+            $this->postJson('/api/registrations', $this->registrationPayload([
+                'programId' => 'admin-kantor',
+                'batchIndex' => $index,
+                'email' => 'range'.$index.'@example.com',
+                'phone' => '0812000'.str_pad((string) $index, 5, '0', STR_PAD_LEFT),
+            ]))->assertStatus(422)->assertJsonValidationErrors('batchIndex');
+        }
+
+        $this->assertDatabaseCount('registrations', 0);
+    }
+
+    public function test_registration_to_finished_batch_is_rejected(): void
+    {
+        // Batch lampau (label historis) harus ditolak, bukan diterima lalu
+        // "menguap" karena expire-holds.
+        \App\Models\ProgramBatch::query()
+            ->where('program_id', 'bi-analyst')
+            ->update([
+                'start_date' => now()->subDays(20)->toDateString(),
+                'end_date' => now()->subDays(18)->toDateString(),
+            ]);
+
+        $this->postJson('/api/registrations', $this->registrationPayload([
+            'programId' => 'bi-analyst',
+            'batchIndex' => 0,
+            'email' => 'lampau@example.com',
+        ]))->assertStatus(422)->assertJsonValidationErrors('batchIndex');
+
+        $this->assertDatabaseCount('registrations', 0);
+    }
 }

@@ -544,4 +544,12 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString('cert='.$existing, $verif);
         $this->assertStringNotContainsString('DEADBEEF', $verif);
     }
+
+    public function test_web_cancel_route_only_accepts_patch(): void
+    {
+        // Tanpa _method=PATCH route tidak cocok: POST/GET harus 405 dan tidak
+        // boleh mengubah status apa pun (tidak ada jalur batal "tanpa CSRF").
+        $this->post('/akun/pendaftaran/DMI-REG-202612-AD-0001/batal')->assertStatus(405);
+        $this->get('/akun/pendaftaran/DMI-REG-202612-AD-0001/batal')->assertStatus(405);
+    }
 }
