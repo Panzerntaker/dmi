@@ -128,9 +128,13 @@ ssh "$TARGET" "set -e
     cd '$DEST'
     # Kode milik root (bukan uid 1000 yang tidak ada di server), 755 supaya
     # www-data bisa menembus direktori. Yang ditulis FPM diurus di bawah.
-    chown root:root '$DEST'
+    chown -R root:root '$DEST'
     chmod 755 '$DEST'
     mkdir -p storage/app/public/partners bootstrap/cache database
+    # .env dibaca FPM, bukan ditulis: root pemiliknya, grup www-data yang baca.
+    # Tanpa ini chown -R root:root di atas membuat 500 No application
+    # encryption key has been specified di seluruh halaman HTML.
+    if [ -f .env ]; then chown root:'$WEB_USER' .env; chmod 640 .env; fi
     if [ ! -e public/storage ]; then $PHP_BIN artisan storage:link >/dev/null; fi
     chown -R '$WEB_USER':'$WEB_USER' storage bootstrap/cache database
     find storage bootstrap/cache database -type d -exec chmod 775 {} +
