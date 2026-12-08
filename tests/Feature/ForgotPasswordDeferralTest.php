@@ -21,6 +21,14 @@ class ForgotPasswordDeferralTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Jangan tambahkan 400 ms per request ke durasi suite.
+        config(['dmi.forgot_response_floor_ms' => 10]);
+    }
+
     public function test_notification_is_deferred_instead_of_sent_inline(): void
     {
         Notification::fake();

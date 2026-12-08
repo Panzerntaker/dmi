@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
+use App\Support\ResponseFloor;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
@@ -244,6 +245,8 @@ class AuthController extends Controller
      */
     public function forgotPassword(Request $request): JsonResponse
     {
+        $startedAt = microtime(true);
+
         $data = $request->validate([
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
         ]);
@@ -256,6 +259,9 @@ class AuthController extends Controller
         // asing selalu 200 — itu oracle. Throttle broker tetap berjalan diam-diam
         // (tidak mengirim ulang), sementara klien selalu melihat 200 yang sama.
         unset($status);
+
+        // Samakan waktu respons kedua cabang (TEMUAN: TIMING-ENUM-FORGOT).
+        ResponseFloor::pad($startedAt, (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS));
 
         return response()->json([
             'message' => 'Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.',

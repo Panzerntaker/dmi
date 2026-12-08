@@ -10,6 +10,7 @@ use App\Rules\EmailDomainResolves;
 use App\Rules\NotDisposableEmail;
 use App\Rules\NotReservedEmail;
 use App\Services\SeatQuotaService;
+use App\Support\ResponseFloor;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -255,6 +256,8 @@ class AuthController extends Controller
 
     public function sendResetLink(Request $request): RedirectResponse
     {
+        $startedAt = microtime(true);
+
         $data = $request->validate([
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
         ]);
@@ -266,7 +269,10 @@ class AuthController extends Controller
         // permintaan beruntun.
         unset($status);
 
-        // Pesan seragam: tidak membocorkan apakah email terdaftar.
+        // Pesan seragam: tidak membocorkan apakah email terdaftar. Waktu respons
+        // juga disamakan (TEMUAN: TIMING-ENUM-FORGOT).
+        ResponseFloor::pad($startedAt, (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS));
+
         return back()->with('status', 'Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.');
     }
 

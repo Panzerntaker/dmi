@@ -202,6 +202,13 @@ return [
     // anonim beremail palsu.
     'registration_hold_minutes' => (int) env('REGISTRATION_HOLD_MINUTES', 60),
 
+    /*
+     * Ambang waktu minimum respons /lupa-password (API & web). Dipakai untuk
+     * menyamakan lama respons antara email terdaftar dan email asing supaya
+     * tidak bisa dipakai menebak keberadaan akun. Naikkan bila server lambat.
+     */
+    'forgot_response_floor_ms' => (int) env('FORGOT_RESPONSE_FLOOR_MS', 400),
+
     // Batas token API aktif per akun. Setiap login menerbitkan token Sanctum
     // baru dan token lama TIDAK pernah kedaluwarsa sendiri (expiration hanya
     // berlaku bila diset), sehingga akun yang login berulang menumpuk token
