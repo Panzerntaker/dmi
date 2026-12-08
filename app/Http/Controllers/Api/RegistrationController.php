@@ -25,13 +25,16 @@ use Illuminate\Validation\Rule;
  * - `userId` SELALU dari user token, bukan dari body.
  * - `regCode` SELALU dibuat di server.
  * - Kursi diklaim dalam transaksi + row lock (SeatQuotaService).
+ *
+ * Seluruh aturan di atas ditegakkan di RegistrationIntakeService, bukan di sini,
+ * supaya jalur web dan API tidak bisa menyimpang. Controller ini hanya menambah
+ * hal yang khas HTTP-JSON: idempotensi berbasis header dan bentuk balasan.
  */
 class RegistrationController extends Controller
 {
     public function __construct(
-        private readonly ProgramPricingService $pricing,
+        private readonly RegistrationIntakeService $intake,
         private readonly SeatQuotaService $seats,
-        private readonly IdentifierService $ids,
         private readonly BatchScheduleService $schedule,
     ) {
     }
@@ -39,29 +42,9 @@ class RegistrationController extends Controller
     /**
      * POST /api/registrations (publik atau auth) -> Registration
      */
-    public function store(Request $request): JsonResponse
+    public function store(RegistrationRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            // Hanya program yang AKTIF yang boleh didaftari; `exists` saja akan
-            // menerima program nonaktif yang id-nya masih ada di DB.
-            'programId' => [
-                'required', 'string', 'max:64',
-                Rule::exists('programs', 'id')->where('active', true),
-            ],
-            'batchIndex' => ['sometimes', 'integer', 'min:0', 'max:50'],
-            'name' => ['required', 'string', 'min:3', 'max:120'],
-            'email' => ['required', 'string', 'email:rfc', 'max:160', new NotDisposableEmail, new EmailDomainResolves],
-            'phone' => ['required', 'string', 'min:8', 'max:20', 'regex:/^[0-9+()\-\s]+$/'],
-            'affiliation' => ['required', Rule::in(Registration::AFFILIATIONS)],
-            'consent' => ['accepted'],
-        ], [
-            'consent.accepted' => 'Persetujuan pemrosesan data wajib dicentang.',
-        ]);
-
-        $authUser = $request->user();
-        $program = Program::query()->findOrFail($data['programId']);
-        $email = strtolower(trim((string) $data['email']));
-        $batchIndex = (int) ($data['batchIndex'] ?? 0);
+        $program = Program::query()->findOrFail($request->input('programId'));
 
         // Idempotency: tombol submit ganda / retry jaringan mengirim header yang
         // sama dan harus mendapat hasil yang sama, bukan dua pendaftaran.
@@ -73,90 +56,13 @@ class RegistrationController extends Controller
             }
         }
 
-        /** @var Registration $registration */
-        try {
-        // Ulangi bila SQLite sedang memegang kunci tulis (dua pendaftar
-        // bersamaan). Transaksi diulang utuh, jadi kursi percobaan gagal
-        // sudah dikembalikan lebih dulu.
-        $registration = DbRetry::run(fn () => DB::transaction(function () use ($data, $authUser, $program, $batchIndex, $email, $request): Registration {
-            $batch = $this->seats->resolveBatch($program->id, $batchIndex);
-            $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
-
-            // Tolak pendaftaran ganda: satu email tidak boleh memegang dua kursi
-            // pada program+batch yang sama selama salah satunya masih aktif.
-            $duplicate = Registration::query()
-                ->where('program_id', $program->id)
-                ->where('batch_label', $batchLabel)
-                ->whereRaw('LOWER(email) = ?', [$email])
-                ->whereIn('status', Registration::HOLDING_STATUSES)
-                ->exists();
-
-            if ($duplicate) {
-                throw ValidationException::withMessages([
-                    'email' => 'Email ini sudah terdaftar pada jadwal tersebut. Cek email konfirmasi atau hubungi admisi.',
-                ]);
-            }
-
-            // Batasi berapa banyak kursi yang bisa DIPESAN dari satu IP pada
-            // batch yang sama. Tanpa ini, hold berbatas waktu menjadi senjata:
-            // cukup beberapa IP untuk mengunci seluruh kuota selama satu jam.
-            $ipHash = sha1((string) $request->ip());
-            $holdsFromIp = Registration::query()
-                ->where('program_id', $program->id)
-                ->where('batch_label', $batchLabel)
-                ->where('consent_ip_hash', $ipHash)
-                ->whereIn('status', Registration::HOLDING_STATUSES)
-                ->count();
-
-            if ($holdsFromIp >= max(1, (int) config('dmi.max_holds_per_ip_batch', 1))) {
-                throw ValidationException::withMessages([
-                    'email' => 'Sudah ada pendaftaran aktif untuk jadwal ini dari koneksi Anda. Selesaikan atau batalkan dulu sebelum mendaftar lagi.',
-                ]);
-            }
-
-            // Kunci baris batch lalu klaim kursi sebelum menulis pendaftaran.
-            // Kursi TIDAK permanen: `hold_expires_at` membuatnya kembali sendiri
-            // bila peserta tidak menyelesaikan pembayaran.
-            $this->seats->claimSeat($batch);
-
-            $regCode = $this->uniqueRegistrationCode($program->reg_code);
-            $batchDates = $this->schedule->resolveBatchDates($batch);
-
-            return Registration::create([
-                'reg_code' => $regCode,
-                'user_uid' => $authUser?->uid ?? '',
-                'program_id' => $program->id,
-                'program_title' => $program->title,
-                'scheme' => $program->scheme,
-                'batch_label' => $batchLabel,
-                'batch_place' => $batch?->place ?? 'Lab TUK Bantargebang',
-                'batch_start_date' => $batchDates['startDate'] ?? null,
-                'batch_end_date' => $batchDates['endDate'] ?? null,
-                'full_name' => trim((string) $data['name']),
-                'email' => $email,
-                'phone' => trim((string) $data['phone']),
-                'affiliation' => $data['affiliation'],
-                'total_price' => $this->pricing->computeTotalPrice($program),
-                'status' => Registration::STATUS_PENDING,
-                'hold_expires_at' => $this->seats->holdExpiryFromNow(),
-                'consent_at' => now(),
-                // IP disimpan sebagai hash: cukup untuk pembuktian PDP, tidak
-                // menyimpan alamat mentah peserta.
-                'consent_ip_hash' => sha1((string) $request->ip()),
-                'admin_note' => '',
-            ]);
-        }));
-        } catch (QueryException $e) {
-            // Indeks unik parsial `uniq_reg_active_email` menolak duplikat yang
-            // lolos pengecekan aplikasi karena dua permintaan bersamaan.
-            if (! Registration::isDuplicateActiveEmail($e)) {
-                throw $e;
-            }
-
-            throw ValidationException::withMessages([
-                'email' => 'Email ini sudah terdaftar pada jadwal tersebut. Cek email konfirmasi atau hubungi admisi.',
-            ]);
-        }
+        $registration = $this->intake->register(
+            program: $program,
+            batchIndex: $request->batchIndex(),
+            input: $request->intakePayload(),
+            user: $request->user(),
+            ip: $request->ip(),
+        );
 
         $payload = (new RegistrationResource($registration))->resolve();
 
@@ -321,17 +227,5 @@ class RegistrationController extends Controller
         });
 
         return response()->json(new RegistrationResource($registration->refresh()));
-    }
-
-    private function uniqueRegistrationCode(string $programRegCode): string
-    {
-        for ($attempt = 0; $attempt < 12; $attempt++) {
-            $candidate = $this->ids->makeRegistrationCode($programRegCode);
-            if (! Registration::query()->whereKey($candidate)->exists()) {
-                return $candidate;
-            }
-        }
-
-        return $this->ids->makeRegistrationCode($programRegCode).'-'.strtoupper(bin2hex(random_bytes(2)));
     }
 }
