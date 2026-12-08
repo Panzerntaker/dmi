@@ -149,11 +149,33 @@ class AppServiceProvider extends ServiceProvider
             $email = $request->input('email');
             $byEmail = 'reg:email:'.(is_string($email) ? strtolower(trim($email)) : 'invalid');
 
-            return [
+            // Kuota per IP dulu 10/jam dengan jendela bergulir: di balik NAT
+            // sekolah/kantor satu pengguna bisa memblokir pendaftaran seluruh
+            // organisasi sampai ~1 jam. Sekarang 40/jam (burst 4/menit) plus
+            // jalur khusus untuk IP institusi di allowlist.
+            $ip = $request->ip();
+            $allowlisted = in_array($ip, (array) config('dmi.registration_ip_allowlist', []), true);
+
+            $limits = [
                 Limit::perHour(3)->by($byEmail),
-                Limit::perHour(10)->by('reg:ip:'.$request->ip()),
-                Limit::perMinute(2)->by('reg:ipmin:'.$request->ip()),
             ];
+
+            if ($allowlisted) {
+                $limits[] = Limit::perHour(200)->by('reg:ip:'.$ip);
+                $limits[] = Limit::perMinute(10)->by('reg:ipmin:'.$ip);
+            } else {
+                $limits[] = Limit::perHour(40)->by('reg:ip:'.$ip);
+                $limits[] = Limit::perMinute(4)->by('reg:ipmin:'.$ip);
+            }
+
+            // Pemilik akun punya jatah sendiri, supaya satu akun tidak bisa
+            // menghabiskan kuota IP bersama.
+            $user = $request->user();
+            if ($user !== null) {
+                $limits[] = Limit::perHour(10)->by('reg:uid:'.$user->uid);
+            }
+
+            return $limits;
         });
 
         // Login: burst per IP saja.

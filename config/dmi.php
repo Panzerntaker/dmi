@@ -216,5 +216,13 @@ return [
     // tetap dibatasi limiter per IP 10/jam.
     'max_holds_per_ip_batch' => (int) env('MAX_HOLDS_PER_IP_BATCH', 1),
 
+    // IP institusi (lab sekolah, kantor) yang berbagi satu alamat publik dan
+    // wajar mengirim banyak pendaftaran. Untuk IP ini kuota per-IP dilonggarkan;
+    // kuota per email TETAP berlaku sehingga tidak menjadi jalan pintas burn.
+    'registration_ip_allowlist' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('REGISTRATION_IP_ALLOWLIST', ''))
+    ))),
+
     'default_inquiry_template' => "Halo Tim Admisi PT Dharma Masagi Indonesia,\n\nNama / Instansi: \nKeperluan: Pelatihan Vokasi / Sertifikasi BNSP / Aplikasi CBT\nSkema yang Diminati: \nPerkiraan Jumlah Peserta: ",
 ];

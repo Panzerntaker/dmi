@@ -19,6 +19,8 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: 'api',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Paling luar: bisa menghapus header yang ditambahkan lapisan dalam.
+        $middleware->prepend(\App\Http\Middleware\HideRateLimitResetHeader::class);
         $middleware->append(SecurityHeaders::class);
         $middleware->append(LogWebTraffic::class);
 
