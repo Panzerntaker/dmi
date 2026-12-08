@@ -85,6 +85,18 @@
         if (!ctx) throw new Error('Canvas unavailable');
 
         var isRevoked = cert.status === 'revoked';
+        // FAIL-CLOSED: segel hanya menyatakan TERVERIFIKASI bila status aktif,
+        // belum kedaluwarsa, DAN ada cap 64-hex. Status lain (undefined,
+        // "expired", "pending") tidak boleh dicetak sebagai terverifikasi.
+        var hasSeal = /^[0-9a-f]{64}$/i.test(String(digestHex || '').trim());
+        var isExpired = cert.expired === true
+            || (typeof cert.validUntil === 'string' && cert.validUntil !== ''
+                && new Date(cert.validUntil + 'T23:59:59') < new Date());
+        var isVerified = cert.status === 'active' && !isExpired && hasSeal;
+        // Gambar tidak bisa memverifikasi HMAC; label segel karena itu menyebut
+        // asal cap ("SEGEL SERVER"), bukan klaim "TERVERIFIKASI" yang hanya
+        // boleh muncul di halaman hasil pencarian server.
+        var sealLabel = isRevoked ? 'DICABUT' : (isVerified ? 'SEGEL SERVER' : 'TIDAK TERVERIFIKASI');
         var holder = String(cert.holder || '').trim();
         var scheme = String(cert.scheme || '').trim();
         var certId = String(cert.certId || '').trim().toUpperCase();
@@ -305,7 +317,7 @@
         var sealX = W / 2;
         var sealY = sigTopY + 72;
         ctx.save();
-        ctx.strokeStyle = isRevoked ? '#DC2626' : '#E86320';
+        ctx.strokeStyle = isRevoked ? '#DC2626' : (isVerified ? '#E86320' : '#9CA3AF');
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.arc(sealX, sealY, 54, 0, Math.PI * 2);
@@ -318,12 +330,12 @@
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = isRevoked ? '#DC2626' : '#0F203C';
+        ctx.fillStyle = isRevoked ? '#DC2626' : (isVerified ? '#0F203C' : '#6B7280');
         ctx.font = '700 10.5px "JetBrains Mono", monospace';
         ctx.fillText('DHARMA MASAGI', sealX, sealY - 22);
-        ctx.fillStyle = isRevoked ? '#DC2626' : '#C84B0E';
+        ctx.fillStyle = isRevoked ? '#DC2626' : (isVerified ? '#C84B0E' : '#6B7280');
         ctx.font = '800 11px "JetBrains Mono", monospace';
-        ctx.fillText(isRevoked ? 'DICABUT' : 'TERVERIFIKASI', sealX, sealY - 4);
+        ctx.fillText(sealLabel, sealX, sealY - 4);
         ctx.fillStyle = '#42526B';
         ctx.font = '600 9.5px "JetBrains Mono", monospace';
         ctx.fillText('SHA-256 SEAL', sealX, sealY + 16);

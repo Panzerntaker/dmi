@@ -34,6 +34,10 @@ class CertificateResource extends JsonResource
             'issued' => $this->issued?->format('Y-m-d'),
             'issuedLabel' => $this->issued_label,
             'validLabel' => $this->valid_label,
+            // Terstruktur + terhitung: klien bisa fail-closed tanpa mem-parse
+            // label berbahasa Indonesia.
+            'validUntil' => $this->validUntilDate()?->format('Y-m-d'),
+            'expired' => $this->isExpired(),
             'assessor' => $this->assessor,
             'regBnsp' => $this->reg_bnsp,
             'tuk' => $this->tuk,

@@ -130,12 +130,24 @@
                         'lsp' => $certificate->lsp,
                         'status' => $certificate->status,
                         'digest' => $hexDigest,
+                        'validUntil' => $certificate->validUntilDate()?->format('Y-m-d'),
+                        'expired' => $certificate->isExpired(),
                     ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) !!}'
                     style="margin-bottom:20px"
                 >
                     <div class="verify-result-card__head">
-                        <span style="font-size:12.5px;font-weight:600;color:{{ $certificate->status === 'revoked' ? 'var(--danger)' : 'var(--ok)' }}">
-                            {{ $certificate->status === 'revoked' ? 'Sertifikat Dicabut (Revoked)' : 'Terverifikasi / Sertifikat BNSP Valid' }}
+                        @php
+                            $certExpired = $certificate->isExpired();
+                            $certBad = $certificate->status === 'revoked' || $certExpired;
+                        @endphp
+                        <span style="font-size:12.5px;font-weight:600;color:{{ $certBad ? 'var(--danger)' : 'var(--ok)' }}">
+                            @if ($certificate->status === 'revoked')
+                                Sertifikat Dicabut (Revoked)
+                            @elseif ($certExpired)
+                                Sertifikat Kedaluwarsa
+                            @else
+                                Terverifikasi / Sertifikat BNSP Valid
+                            @endif
                         </span>
                         <span class="mono" style="color:var(--ink);font-size:12px">{{ $certificate->cert_id }}</span>
                     </div>

@@ -492,6 +492,7 @@ class VerificationSecurityTest extends TestCase
             'services.turnstile.site_key' => '',
             'services.turnstile.secret_key' => '',
             'services.turnstile.miss_threshold' => 3,
+            'services.turnstile.success_threshold' => 3,
         ]);
 
         $id = 'DMI-BNSP-2026-BI-0042-7QX9K2MA';
@@ -560,5 +561,49 @@ class VerificationSecurityTest extends TestCase
         // ke basis, kalau tidak kenaikan bertahap tidak pernah tercapai.
         $security->clearMisses($ip);
         $this->assertSame($raised, $security->powBits($ip), 'clearMisses menurunkan kesulitan PoW.');
+    }
+
+    /**
+     * Verifikasi sah tidak boleh memicu PoW untuk seluruh IP: ambang lookup
+     * BERHASIL terpisah dan jauh lebih tinggi (30) daripada ambang miss (5).
+     */
+    public function test_successful_lookups_use_a_much_higher_challenge_threshold(): void
+    {
+        config([
+            'services.turnstile.miss_threshold' => 5,
+            'services.turnstile.success_threshold' => 30,
+            'services.turnstile.site_key' => '',
+            'services.turnstile.secret_key' => '',
+        ]);
+
+        $svc = app(VerificationSecurityService::class);
+        $ip = '203.0.113.210';
+
+        // Lima verifikasi sah: tidak boleh memicu tantangan.
+        for ($i = 0; $i < 5; $i++) {
+            $svc->recordLookup($ip, true);
+        }
+
+        $this->assertFalse($svc->requiresChallenge($ip), '5 lookup sukses sudah memicu PoW.');
+        $this->assertSame(0, $svc->missCount($ip), 'Lookup sukses tidak boleh masuk penghitung miss.');
+
+        // Volume tinggi tetap dihentikan.
+        for ($i = 0; $i < 25; $i++) {
+            $svc->recordLookup($ip, true);
+        }
+
+        $this->assertTrue($svc->requiresChallenge($ip), 'Ambang lookup sukses tidak menahan volume tinggi.');
+    }
+
+    /**
+     * Payload sertifikat menyertakan masa berlaku terstruktur + flag expired,
+     * sehingga klien bisa fail-closed tanpa mem-parse label.
+     */
+    public function test_certificate_payload_exposes_valid_until_and_expired_flag(): void
+    {
+        $response = $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk();
+
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $response->json('validUntil'));
+        $this->assertIsBool($response->json('expired'));
     }
 }
