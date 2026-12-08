@@ -56,6 +56,18 @@ return Application::configure(basePath: dirname(__DIR__))
             if (\App\Http\Middleware\HideAdminApiSurface::isAdminApiPath($request->path())) {
                 return response()->json(['message' => 'Sumber daya tidak ditemukan.'], 404);
             }
+
+            // Selain namespace admin: tetap 405, tetapi tanpa nama route,
+            // daftar method, dan tanpa header Allow. Pesan bawaan Laravel
+            // ("The PUT method is not supported for route api/programs.
+            // Supported methods: …") membocorkan peta route ke anonim.
+            $response = $request->is('api/*') || $request->expectsJson()
+                ? response()->json(['message' => 'Metode tidak didukung untuk sumber daya ini.'], 405)
+                : response('Metode tidak didukung untuk sumber daya ini.', 405, ['Content-Type' => 'text/plain; charset=utf-8']);
+
+            $response->headers->remove('Allow');
+
+            return $response;
         });
 
         // Seluruh respons API wajib JSON (kontrak frontend memeriksa status + body).

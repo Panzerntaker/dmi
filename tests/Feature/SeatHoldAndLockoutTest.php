@@ -347,4 +347,19 @@ class SeatHoldAndLockoutTest extends TestCase
 
         $this->assertSame($capacity, (int) $batch->fresh()->seats, 'Pelepasan melewati kapasitas batch.');
     }
+
+    /**
+     * Lapisan kuota tidak boleh lagi "menebak" batch: indeks di luar rentang
+     * harus gagal, bukan diam-diam memakai batch pertama.
+     */
+    public function test_resolve_batch_rejects_out_of_range_instead_of_clamping(): void
+    {
+        $svc = app(\App\Services\SeatQuotaService::class);
+
+        $this->assertNotNull($svc->resolveBatch('admin-kantor', 0));
+        $this->assertNotNull($svc->resolveBatch('admin-kantor', 1));
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $svc->resolveBatch('admin-kantor', 2);
+    }
 }
