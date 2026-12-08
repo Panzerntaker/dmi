@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Registration;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -123,5 +124,104 @@ class RegistrationLinkageTest extends TestCase
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->patchJson("/api/registrations/{$regCode2}/cancel")
             ->assertOk();
+    }
+
+    /**
+     * Auto-claim saat login TIDAK sah tanpa bukti kepemilikan email.
+     *
+     * Siapa pun bisa membuat akun memakai alamat email orang lain. Kalau login
+     * langsung mengklaim baris tamu beremail itu, penyerang mendapat akses ke
+     * pendaftaran orang lain — termasuk tombol batalkan yang melepas kursinya.
+     */
+    public function test_guest_registration_is_not_claimed_on_login_without_verified_email(): void
+    {
+        config(['mail.delivery_configured' => false]);
+
+        $user = User::factory()->create(['email' => 'klaim@example.com', 'password' => 'Rahasia123!']);
+
+        // Tamu mendaftar tanpa token, dari IP berbeda agar hold-cap per IP
+        // tidak ikut campur.
+        $regCode = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.61'])
+            ->post('/api/registrations', $this->payload('klaim@example.com'))
+            ->assertCreated()
+            ->json('regCode');
+
+        $this->assertSame('', (string) Registration::query()->whereKey($regCode)->value('user_uid'));
+
+        $token = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.62'])
+            ->postJson('/api/auth/login', ['email' => 'klaim@example.com', 'password' => 'Rahasia123!'])
+            ->assertOk()
+            ->json('token');
+
+        $mine = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/registrations/me')
+            ->assertOk()
+            ->json();
+
+        $this->assertCount(0, $mine, 'Login tanpa verifikasi email tidak boleh mengklaim baris tamu.');
+        $this->assertSame('', (string) Registration::query()->whereKey($regCode)->value('user_uid'));
+    }
+
+    /**
+     * Bila pengiriman email aktif dan akun benar-benar terverifikasi, baris
+     * tamu beremail sama boleh langsung menjadi miliknya.
+     */
+    public function test_guest_registration_is_claimed_on_login_when_email_is_verified(): void
+    {
+        config(['mail.delivery_configured' => true]);
+
+        $user = User::factory()->create([
+            'email' => 'klaim.verified@example.com',
+            'password' => 'Rahasia123!',
+            'email_verified_at' => now(),
+        ]);
+
+        $regCode = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.64'])
+            ->post('/api/registrations', $this->payload('klaim.verified@example.com'))
+            ->assertCreated()
+            ->json('regCode');
+
+        $token = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.65'])
+            ->postJson('/api/auth/login', ['email' => 'klaim.verified@example.com', 'password' => 'Rahasia123!'])
+            ->assertOk()
+            ->json('token');
+
+        $mine = $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/registrations/me')
+            ->assertOk()
+            ->json();
+
+        $this->assertCount(1, $mine);
+        $this->assertSame($regCode, $mine[0]['regCode']);
+        $this->assertSame(
+            (string) $user->uid,
+            (string) Registration::query()->whereKey($regCode)->value('user_uid')
+        );
+    }
+
+    /**
+     * Saat mailer sungguhan diaktifkan (delivery_configured=true), akun baru
+     * TIDAK boleh lahir terverifikasi dan gerbang /akun harus aktif.
+     */
+    public function test_enabling_mail_delivery_does_not_auto_verify_new_accounts(): void
+    {
+        config(['mail.delivery_configured' => true]);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.63'])
+            ->postJson('/api/auth/register', [
+                'name' => 'Belum Verifikasi',
+                'email' => 'belum.verifikasi@example.com',
+                'password' => 'Rahasia123!',
+                'password_confirmation' => 'Rahasia123!',
+            ])->assertCreated();
+
+        $user = User::query()->where('email', 'belum.verifikasi@example.com')->firstOrFail();
+        $this->assertNull($user->email_verified_at, 'Akun baru tidak boleh dicap terverifikasi.');
+        $this->assertFalse($user->hasVerifiedEmail());
+
+        // Portal harus diarahkan ke halaman verifikasi, bukan dibuka.
+        $this->actingAs($user)
+            ->get('/akun')
+            ->assertRedirect('/email/verifikasi');
     }
 }

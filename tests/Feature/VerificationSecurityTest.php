@@ -220,17 +220,18 @@ class VerificationSecurityTest extends TestCase
         });
 
         for ($i = 1; $i <= 4; $i++) {
+            // Penghitung internal tidak lagi diekspos ke publik.
             $this->getJson('/api/certificates/DMI-BNSP-2026-ZZ-000'.$i)
                 ->assertStatus(404)
                 ->assertJsonPath('turnstileRequired', false)
-                ->assertJsonPath('misses', $i);
+                ->assertJsonMissingPath('misses');
         }
 
         $this->getJson('/api/certificates/DMI-BNSP-2026-ZZ-0005')
             ->assertStatus(404)
             ->assertJsonPath('turnstileRequired', true)
             ->assertJsonPath('siteKey', 'api-site-key')
-            ->assertJsonPath('misses', 5);
+            ->assertJsonMissingPath('misses');
 
         // Request ke-6 tanpa token -> HTTP 422 turnstileRequired.
         $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')
@@ -341,33 +342,42 @@ class VerificationSecurityTest extends TestCase
      * menebak nama belakang lalu menghitung hash-nya sendiri untuk memastikan
      * tebakan benar — masking nama "Hans P****" jadi tidak ada artinya.
      */
-    public function test_anonymous_digest_is_keyed_and_cannot_be_bruteforced(): void
+    public function test_digest_binds_holder_status_and_validity_and_is_keyed(): void
     {
+        /** @var VerificationSecurityService $svc */
+        $svc = app(VerificationSecurityService::class);
         $certificate = Certificate::query()->whereKey('DMI-BNSP-2026-BI-0042-7QX9K2MA')->firstOrFail();
+        $base = $svc->certificateDigestHex($certificate);
 
-        $withoutHolder = strtoupper(hash('sha256', implode('|', [
-            strtoupper($certificate->cert_id),
-            $certificate->scheme,
-            $certificate->unit_group,
-            $certificate->issued->format('Y-m-d'),
-            $certificate->reg_bnsp,
-        ])));
-        $withHolder = strtoupper(hash('sha256', implode('|', [
-            strtoupper($certificate->cert_id),
-            $certificate->holder,
-            $certificate->scheme,
-            $certificate->unit_group,
-            $certificate->issued->format('Y-m-d'),
-            $certificate->reg_bnsp,
-        ])));
+        // 1) Mengikat nama pemegang: mengganti nama pada sertifikat cetak
+        //    harus mengubah cap, kalau tidak cap tidak membuktikan siapa pemiliknya.
+        $renamed = clone $certificate;
+        $renamed->holder = 'Budi Santoso';
+        $this->assertNotSame($base, $svc->certificateDigestHex($renamed), 'Cap tidak mengikat nama pemegang.');
 
-        $anon = $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk();
-        $this->assertSame($withoutHolder, $anon->json('digest'), 'Cap harus dihitung tanpa nama pemegang.');
-        $this->assertNotSame($withHolder, $anon->json('digest'), 'Cap menyertakan nama — bisa di-brute-force.');
+        // 2) Mengikat status: sertifikat dicabut tidak boleh memakai cap yang sama.
+        $revoked = clone $certificate;
+        $revoked->status = Certificate::STATUS_REVOKED;
+        $this->assertNotSame($base, $svc->certificateDigestHex($revoked), 'Cap tidak mengikat status.');
 
-        // Nilai cap harus stabil (bisa dicocokkan berulang) meski namanya disamarkan.
-        $again = $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk();
-        $this->assertSame($withoutHolder, $again->json('digest'));
+        // 3) Mengikat masa berlaku.
+        $validity = clone $certificate;
+        $validity->valid_label = '1 Januari 2030';
+        $this->assertNotSame($base, $svc->certificateDigestHex($validity), 'Cap tidak mengikat masa berlaku.');
+
+        // 4) HMAC dengan kunci server, bukan SHA-256 terbuka: hash tanpa kunci
+        //    tidak boleh cocok, supaya nama tidak bisa ditebak dari cap.
+        $plain = strtoupper(hash('sha256', $svc->certificateDigestPayload($certificate)));
+        $this->assertNotSame($plain, $base, 'Cap harus HMAC, bukan SHA-256 terbuka.');
+        $this->assertMatchesRegularExpression('/^[0-9A-F]{64}$/', $base);
+
+        // 5) Stabil antar-request dan sama dengan yang dikirim API.
+        $this->assertSame($base, $svc->certificateDigestHex($certificate->fresh()));
+        $this->assertSame($base, $this->getJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk()->json('digest'));
+
+        // 6) Sertifikat berbeda tidak berbagi cap.
+        $other = Certificate::query()->whereKey('DMI-BNSP-2026-DS-0108-3NPM8TVW')->firstOrFail();
+        $this->assertNotSame($base, $svc->certificateDigestHex($other));
     }
 
     /**

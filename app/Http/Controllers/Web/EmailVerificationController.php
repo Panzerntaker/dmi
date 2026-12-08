@@ -47,6 +47,10 @@ class EmailVerificationController extends Controller
 
         if ($user->markEmailAsVerified()) {
             event(new Verified($user));
+
+            // Kepemilikan email baru terbukti di titik ini: tautkan
+            // pendaftaran tamu yang memakai alamat yang sama.
+            app(\App\Services\RegistrationLinkageService::class)->claimForUser($user, 'email-verified');
         }
 
         return redirect()

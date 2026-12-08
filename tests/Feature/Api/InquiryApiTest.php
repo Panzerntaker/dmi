@@ -43,7 +43,7 @@ class InquiryApiTest extends TestCase
         $this->postJson('/api/inquiries', [
             'name' => 'Rizky Hidayat',
             'email' => 'rizky@example.com',
-            'topic' => 'Sertifikasi BNSP',
+            'topic' => 'Sertifikasi Kompetensi BNSP',
             'message' => 'Apakah tersedia kelas in-house akhir pekan?',
         ])->assertCreated();
 
@@ -61,7 +61,7 @@ class InquiryApiTest extends TestCase
         $this->postJson('/api/inquiries', [
             'name' => 'Rizky Hidayat',
             'email' => 'rizky@example.com',
-            'topic' => 'Sertifikasi BNSP',
+            'topic' => 'Sertifikasi Kompetensi BNSP',
             'message' => 'Apakah tersedia kelas in-house akhir pekan?',
         ])->assertCreated();
 
@@ -79,7 +79,7 @@ class InquiryApiTest extends TestCase
         $this->postJson('/api/inquiries', [
             'name' => 'Rizky Hidayat',
             'email' => 'rizky@example.com',
-            'topic' => 'Sertifikasi BNSP',
+            'topic' => 'Sertifikasi Kompetensi BNSP',
             'message' => 'Apakah tersedia kelas in-house akhir pekan?',
         ])->assertCreated();
 
@@ -96,7 +96,7 @@ class InquiryApiTest extends TestCase
     {
         $member = User::factory()->create();
 
-        $this->actingAs($member, 'sanctum')->getJson('/api/inquiries')->assertStatus(403);
+        $this->actingAs($member, 'sanctum')->getJson('/api/inquiries')->assertStatus(404);
     }
 
     public function test_public_inquiry_is_rate_limited(): void
@@ -104,7 +104,7 @@ class InquiryApiTest extends TestCase
         $payload = [
             'name' => 'Spam Bot',
             'email' => 'spam@example.com',
-            'topic' => 'Umum',
+            'topic' => 'Kerja Sama Institusi',
             'message' => 'Pesan berulang untuk menguji pembatasan laju.',
         ];
 

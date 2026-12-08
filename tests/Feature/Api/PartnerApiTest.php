@@ -36,7 +36,7 @@ class PartnerApiTest extends TestCase
 
         $this->postJson('/api/partners', [
             'name' => 'SMK Telkom Bekasi',
-        ])->assertForbidden();
+        ])->assertNotFound();
 
         $admin = User::factory()->admin()->create();
         Sanctum::actingAs($admin);

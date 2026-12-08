@@ -74,13 +74,20 @@ class SecurityHardeningTest extends TestCase
         // bukan limiter per-IP.
         $this->travel(61)->seconds();
 
-        // Kata sandi benar pun ditolak selama akun terkunci.
+        // Percobaan SALAH tetap ditahan selama kunci aktif...
+        $this->post('/masuk', [
+            'email' => $user->email,
+            'password' => 'MasihSalah!2026',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        // ...tetapi kredensial BENAR harus tetap dilayani. Kalau tidak, siapa
+        // pun yang tahu alamat email bisa mengunci akun orang lain (DoS).
         $this->post('/masuk', [
             'email' => $user->email,
             'password' => 'SandiBenar!2026',
-        ])->assertSessionHasErrors('email');
-
-        $this->assertGuest();
+        ])->assertRedirect('/akun');
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_registration_response_is_identical_for_new_and_existing_email(): void
@@ -176,5 +183,53 @@ class SecurityHardeningTest extends TestCase
         );
 
         $this->assertSame('IMMEDIATE', strtoupper((string) config('database.connections.sqlite.transaction_mode')));
+    }
+
+    /**
+     * Renderer tidak boleh punya jalur cadangan yang menghitung sendiri cap
+     * integritas. Cap v2 adalah HMAC berkunci server; nilai karangan dari klien
+     * tidak akan pernah cocok dan bisa dipakai menyajikan sertifikat tanpa cap
+     * sah (forgery lewat pintu belakang).
+     */
+    public function test_certificate_renderer_never_fabricates_integrity_digest(): void
+    {
+        $renderer = (string) file_get_contents(public_path('js/cert-renderer.js'));
+
+        $this->assertStringNotContainsString('sha256FallbackHex', $renderer, 'Fungsi SHA-256 cadangan masih ada di renderer.');
+        $this->assertStringNotContainsString("subtle.digest('SHA-256'", $renderer, 'Renderer masih menghitung SHA-256 sendiri.');
+        $this->assertStringContainsString('TIDAK TERSEDIA', $renderer, 'Cap yang tidak tersedia harus ditandai, bukan dikarang.');
+
+        // SPA lama (public/dist) juga tidak boleh menghitung cap v1 lagi.
+        $legacy = (string) file_get_contents(base_path('src/utils/crypto.ts'));
+        $this->assertStringNotContainsString("certId.trim().toUpperCase()", $legacy, 'Klien lama masih membangun payload cap v1.');
+    }
+
+    /**
+     * Namespace admin tidak boleh bisa dipetakan tanpa kredensial: path yang
+     * ADA dan yang TIDAK ADA harus memberi status yang sama untuk tamu.
+     */
+    public function test_admin_namespace_does_not_leak_route_existence(): void
+    {
+        $existing = ['/admin', '/admin/sertifikat', '/admin/pendaftaran', '/admin/pesan'];
+        $missing = ['/admin/pengaturan', '/admin/pengguna', '/admin/login', '/admin/zzz-acak'];
+
+        $statuses = [];
+
+        foreach (array_merge($existing, $missing) as $path) {
+            $statuses[$path] = $this->get($path)->getStatusCode();
+        }
+
+        $this->assertSame([302], array_values(array_unique($statuses)), 'Status path admin berbeda-beda untuk tamu: '.json_encode($statuses));
+    }
+
+    /**
+     * Method yang tidak terdaftar pada namespace admin API dibalas 404 (bukan
+     * 405 + header Allow) supaya method tiap route tidak bocor sebelum auth.
+     */
+    public function test_admin_api_hides_allowed_methods_before_authentication(): void
+    {
+        $this->putJson('/api/admins')->assertStatus(404)->assertHeaderMissing('Allow');
+        $this->options('/api/admins')->assertStatus(404);
+        $this->putJson('/api/certificates/DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertStatus(404);
     }
 }

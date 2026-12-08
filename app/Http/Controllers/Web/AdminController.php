@@ -20,9 +20,11 @@ use App\Services\PartnerLogoStorageService;
 use App\Services\SeatQuotaService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -666,6 +668,49 @@ class AdminController extends Controller
             ->deleteFileAfterSend(true);
     }
 
+    /**
+     * Pratinjau cap integritas untuk formulir admin.
+     *
+     * Cap v2 = HMAC dengan kunci server atas payload yang memuat nama pemegang,
+     * masa berlaku, dan status, sehingga tidak bisa dihitung di peramban.
+     * Formulir meminta nilainya ke sini agar yang ditampilkan benar-benar sama
+     * dengan yang nanti tercetak.
+     */
+    public function previewCertificateDigest(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'certId' => ['required', 'string', 'max:64'],
+            'holder' => ['required', 'string', 'max:160'],
+            'scheme' => ['nullable', 'string', 'max:160'],
+            'unitGroup' => ['nullable', 'string', 'max:64'],
+            'issued' => ['required', 'date'],
+            'validLabel' => ['nullable', 'string', 'max:64'],
+            'regBnsp' => ['nullable', 'string', 'max:64'],
+            'status' => ['nullable', 'in:active,revoked'],
+        ]);
+
+        $certificate = new Certificate([
+            'cert_id' => (string) $data['certId'],
+            'holder' => (string) $data['holder'],
+            'scheme' => (string) ($data['scheme'] ?? ''),
+            'unit_group' => (string) ($data['unitGroup'] ?? ''),
+            'valid_label' => (string) ($data['validLabel'] ?? ''),
+            'reg_bnsp' => (string) ($data['regBnsp'] ?? ''),
+            'status' => (string) ($data['status'] ?? Certificate::STATUS_ACTIVE),
+        ]);
+        $certificate->issued = Carbon::parse((string) $data['issued'])->toDateString();
+
+        /** @var \App\Services\VerificationSecurityService $security */
+        $security = app(\App\Services\VerificationSecurityService::class);
+        $hex = $security->certificateDigestHex($certificate);
+
+        return response()->json([
+            'digest' => $hex,
+            'grouped' => $security->formatGroupedDigest($hex),
+            'version' => \App\Services\VerificationSecurityService::DIGEST_VERSION,
+        ]);
+    }
+
     public function storeCertificate(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -830,6 +875,18 @@ class AdminController extends Controller
         $certificate->save();
 
         return back()->with('status', 'Status sertifikat '.$certificate->cert_id.' menjadi '.$data['status'].'.');
+    }
+
+    /**
+     * Path admin yang tidak dikenal.
+     *
+     * Dipakai catch-all agar tamu selalu mendapat 302 ke halaman masuk dan
+     * pengguna login non-admin selalu 404 — sama seperti path yang benar-benar
+     * ada. Dengan begitu keberadaan route admin tidak bisa dipetakan.
+     */
+    public function notFound(): never
+    {
+        abort(404);
     }
 
     public function inquiries(Request $request): View

@@ -21,6 +21,7 @@ class ProgramBatch extends Model
         'mode',
         'place',
         'seats',
+        'capacity',
         'sort_order',
     ];
 
@@ -28,6 +29,7 @@ class ProgramBatch extends Model
     {
         return [
             'seats' => 'integer',
+            'capacity' => 'integer',
             'sort_order' => 'integer',
         ];
     }

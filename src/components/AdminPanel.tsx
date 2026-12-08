@@ -300,16 +300,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     showToast(`Formulir sertifikat siap diterbitkan untuk ${reg.name}.`);
   };
 
-  const liveDigestPreview = useMemo(() => {
-    if (!certForm.certId.trim() || !certForm.holder.trim()) return '';
-    return certDigest(certForm.certId, {
-      // holder sengaja tidak ikut: cap tidak boleh membocorkan nama.
-      scheme: certForm.scheme.trim(),
-      unitGroup: certForm.unitGroup.trim(),
-      issued: certForm.issued.trim(),
-      regBnsp: certForm.regBnsp.trim(),
-    });
-  }, [certForm]);
+  // Cap v2 dihitung server (HMAC berkunci) dan hanya tersedia setelah
+  // sertifikat tersimpan. Formulir tidak lagi menampilkan cap karangan.
+  const liveDigestPreview = useMemo(() => '', [certForm]);
 
   const handleIssueCertSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

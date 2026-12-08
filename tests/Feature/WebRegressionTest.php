@@ -256,9 +256,10 @@ class WebRegressionTest extends TestCase
 
         // Akun lain tidak boleh membatalkan pendaftaran milik peserta ini.
         $other = User::factory()->create();
+        // 404 seragam: 403 vs 404 membocorkan keberadaan regCode.
         $this->actingAs($other)
             ->patch('/akun/pendaftaran/'.$registration->reg_code.'/batal')
-            ->assertForbidden();
+            ->assertNotFound();
 
         // Pemilik membatalkan -> status cancelled & kursi kembali ke 3.
         $member = User::query()->where('email', 'peserta.web@example.com')->firstOrFail();
@@ -306,7 +307,7 @@ class WebRegressionTest extends TestCase
             'id' => 'inq_testbadge01',
             'full_name' => 'Siti Aminah',
             'email' => 'siti@example.com',
-            'topic' => 'Jadwal BNSP',
+            'topic' => 'Sertifikasi Kompetensi BNSP',
             'message' => 'Mohon info jadwal terdekat.',
             'status' => 'new',
         ]);
@@ -490,7 +491,7 @@ class WebRegressionTest extends TestCase
         $response = $this->from('/kontak')->post('/kontak', [
             'name' => 'Andi Wijaya',
             'email' => 'andi@example.com',
-            'topic' => 'Jadwal BNSP',
+            'topic' => 'Sertifikasi Kompetensi BNSP',
             'message' => 'Mohon informasi jadwal uji kompetensi bulan depan.',
         ]);
 
@@ -542,5 +543,13 @@ class WebRegressionTest extends TestCase
         $verif = $this->get('/verifikasi')->assertOk()->getContent();
         $this->assertStringContainsString('cert='.$existing, $verif);
         $this->assertStringNotContainsString('DEADBEEF', $verif);
+    }
+
+    public function test_web_cancel_route_only_accepts_patch(): void
+    {
+        // Tanpa _method=PATCH route tidak cocok: POST/GET harus 405 dan tidak
+        // boleh mengubah status apa pun (tidak ada jalur batal "tanpa CSRF").
+        $this->post('/akun/pendaftaran/DMI-REG-202612-AD-0001/batal')->assertStatus(405);
+        $this->get('/akun/pendaftaran/DMI-REG-202612-AD-0001/batal')->assertStatus(405);
     }
 }

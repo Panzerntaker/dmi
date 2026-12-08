@@ -40,11 +40,11 @@ class CertificateController extends Controller
         if (! $isAdmin && $this->security->requiresChallengeForId($ip, $certId)) {
             if (! $this->security->verifyChallenge($request)) {
                 $turnstileConfigured = $this->security->isTurnstileConfigured();
+                // Jangan bocorkan konfigurasi deployment atau penghitung
+                // internal ke publik; cukup flag yang dibutuhkan klien.
                 $payload = [
                     'message' => 'Verifikasi keamanan diperlukan setelah beberapa pencarian sertifikat dari koneksi Anda.',
                     'turnstileRequired' => true,
-                    'turnstileConfigured' => $turnstileConfigured,
-                    'misses' => $this->security->missCount($ip),
                 ];
 
                 if ($turnstileConfigured) {
@@ -69,9 +69,7 @@ class CertificateController extends Controller
             $turnstileConfigured = $this->security->isTurnstileConfigured();
             $payload = [
                 'message' => 'Sertifikat tidak ditemukan.',
-                'misses' => $misses,
                 'turnstileRequired' => $turnstileRequired,
-                'turnstileConfigured' => $turnstileConfigured,
             ];
 
             if ($turnstileRequired) {

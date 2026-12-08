@@ -28,9 +28,11 @@ class EnsureAdmin
             ->exists();
 
         if (! $user->isAdmin() || ! $isListedAdmin) {
+            // 404 (bukan 403) supaya namespace admin tidak bisa dipetakan dari
+            // beda status: web sudah 404, API harus sama.
             return response()->json([
-                'message' => 'Akses ditolak. Endpoint ini hanya untuk administrator TUK.',
-            ], 403);
+                'message' => 'Sumber daya tidak ditemukan.',
+            ], 404);
         }
 
         return $next($request);

@@ -115,4 +115,52 @@ class RateLimitPerIpTest extends TestCase
             ->getJson('/api/registrations/me')
             ->assertOk();
     }
+
+    public function test_inquiry_topic_must_match_the_contact_form_allowlist(): void
+    {
+        $payload = [
+            'name' => 'Pengunjung',
+            'email' => 'topik@example.com',
+            'topic' => 'Sertifikasi Kompetensi BNSP',
+            'message' => 'Mohon informasi jadwal uji kompetensi terdekat.',
+        ];
+
+        $this->postJson('/api/inquiries', $payload)->assertCreated();
+
+        // Topik karangan dan kosong tidak boleh masuk basis data.
+        $this->postJson('/api/inquiries', array_merge($payload, ['topic' => 'TOPIK NGAWUR']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('topic');
+
+        $this->postJson('/api/inquiries', array_merge($payload, ['topic' => '']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('topic');
+    }
+
+    /**
+     * `X-RateLimit-Reset` membocorkan epoch reset; klien sopan cukup diberi
+     * `Retry-After`. Middleware HideRateLimitResetHeader harus membuangnya.
+     */
+    public function test_rate_limit_reset_header_is_hidden_but_retry_after_remains(): void
+    {
+        $last = null;
+
+        for ($i = 1; $i <= 12; $i++) {
+            $last = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.66'])
+                ->postJson('/api/auth/login', [
+                    'email' => 'hdr'.$i.'@example.com',
+                    'password' => 'salah-total-123',
+                ]);
+        }
+
+        $this->assertSame(429, $last->getStatusCode());
+
+        // Angka kuota tidak dikirim karena menyesatkan (banyak limiter sekaligus);
+        // klien hanya perlu tahu kapan boleh mencoba lagi.
+        foreach (['X-RateLimit-Reset', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'] as $header) {
+            $this->assertFalse($last->headers->has($header), $header.' masih dikirim.');
+        }
+
+        $this->assertTrue($last->headers->has('Retry-After'), 'Retry-After mestinya tetap ada.');
+    }
 }

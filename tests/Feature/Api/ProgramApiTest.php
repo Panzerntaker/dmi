@@ -55,7 +55,7 @@ class ProgramApiTest extends TestCase
 
         $this->actingAs($member, 'sanctum')
             ->postJson('/api/programs', $this->programPayload())
-            ->assertStatus(403);
+            ->assertStatus(404);
 
         $this->assertDatabaseMissing('programs', ['id' => 'program-baru']);
     }
@@ -106,7 +106,7 @@ class ProgramApiTest extends TestCase
 
         $this->actingAs($impostor, 'sanctum')
             ->postJson('/api/programs', $this->programPayload())
-            ->assertStatus(403);
+            ->assertStatus(404);
     }
 
     public function test_program_update_requires_matching_id(): void

@@ -206,7 +206,7 @@ return [
     // baru dan token lama TIDAK pernah kedaluwarsa sendiri (expiration hanya
     // berlaku bila diset), sehingga akun yang login berulang menumpuk token
     // valid tanpa batas. Yang tertua dicabut otomatis saat melewati batas.
-    'max_api_tokens_per_user' => (int) env('MAX_API_TOKENS_PER_USER', 5),
+    'max_api_tokens_per_user' => (int) env('MAX_API_TOKENS_PER_USER', 3),
 
     // Batas pendaftaran aktif (memegang kursi) dari SATU alamat IP pada
     // program+batch yang sama. Hold melindungi dari overbooking, tetapi juga
@@ -215,6 +215,14 @@ return [
     // serangan itu butuh satu IP per kursi — jauh lebih mahal, dan rotasi IP
     // tetap dibatasi limiter per IP 10/jam.
     'max_holds_per_ip_batch' => (int) env('MAX_HOLDS_PER_IP_BATCH', 1),
+
+    // IP institusi (lab sekolah, kantor) yang berbagi satu alamat publik dan
+    // wajar mengirim banyak pendaftaran. Untuk IP ini kuota per-IP dilonggarkan;
+    // kuota per email TETAP berlaku sehingga tidak menjadi jalan pintas burn.
+    'registration_ip_allowlist' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('REGISTRATION_IP_ALLOWLIST', ''))
+    ))),
 
     'default_inquiry_template' => "Halo Tim Admisi PT Dharma Masagi Indonesia,\n\nNama / Instansi: \nKeperluan: Pelatihan Vokasi / Sertifikasi BNSP / Aplikasi CBT\nSkema yang Diminati: \nPerkiraan Jumlah Peserta: ",
 ];

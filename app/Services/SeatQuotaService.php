@@ -19,6 +19,20 @@ use Illuminate\Validation\ValidationException;
 class SeatQuotaService
 {
     /**
+     * Seluruh batch satu program dalam urutan tampil (indeks = batchIndex).
+     *
+     * @return \Illuminate\Support\Collection<int, ProgramBatch>
+     */
+    public function batchesFor(string $programId): \Illuminate\Support\Collection
+    {
+        return ProgramBatch::query()
+            ->where('program_id', $programId)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
      * Pilih batch yang diminta; fallback ke batch pertama, lalu ke placeholder bila program belum punya batch.
      */
     public function resolveBatch(string $programId, int $batchIndex): ?ProgramBatch
@@ -105,9 +119,20 @@ class SeatQuotaService
             return;
         }
 
-        DB::table('program_batches')
-            ->where('id', $batch->getKey())
-            ->update(['seats' => DB::raw('seats + 1'), 'updated_at' => now()]);
+        // Jangan pernah melewati kapasitas asli. Tanpa batas ini, pelepasan
+        // yang tidak berpasangan dengan klaim membuat batch "menciptakan"
+        // kursi baru (pernah terjadi: 22 -> 25).
+        if ((int) $batch->capacity > 0) {
+            DB::table('program_batches')
+                ->where('id', $batch->getKey())
+                ->where('capacity', '>', 0)
+                ->whereRaw('seats < capacity')
+                ->update(['seats' => DB::raw('seats + 1'), 'updated_at' => now()]);
+        } else {
+            DB::table('program_batches')
+                ->where('id', $batch->getKey())
+                ->update(['seats' => DB::raw('seats + 1'), 'updated_at' => now()]);
+        }
 
         Program::flushPublicCache($programId);
     }

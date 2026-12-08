@@ -141,21 +141,35 @@ class AuthApiTest extends TestCase
         $this->getJson('/api/auth/me')->assertStatus(401);
     }
 
-    public function test_login_is_throttled_after_repeated_failures(): void
+    public function test_login_lockout_blocks_wrong_password_but_not_the_right_one(): void
     {
-        User::factory()->create(['email' => 'brute@example.com', 'password' => 'Rahasia123!']);
+        $user = User::factory()->create(['email' => 'brute@example.com', 'password' => 'Rahasia123!']);
 
-        for ($i = 0; $i < 5; $i++) {
-            $this->postJson('/api/auth/login', [
-                'email' => 'brute@example.com',
-                'password' => 'SalahTerus!',
-            ])->assertStatus(422);
+        // Sepuluh kegagalan dari IP berbeda: limiter per IP tidak tercapai,
+        // penghitung per akun yang mengunci.
+        for ($i = 1; $i <= 10; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$i])
+                ->postJson('/api/auth/login', [
+                    'email' => 'brute@example.com',
+                    'password' => 'SalahTerus!',
+                ])->assertStatus(422);
         }
 
-        $this->postJson('/api/auth/login', [
-            'email' => 'brute@example.com',
-            'password' => 'SalahTerus!',
-        ])->assertStatus(429);
+        // Percobaan SALAH berikut ditahan...
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
+            ->postJson('/api/auth/login', [
+                'email' => 'brute@example.com',
+                'password' => 'SalahTerus!',
+            ])->assertStatus(429);
+
+        // ...tetapi kredensial BENAR tetap dilayani (lockout bukan DoS tertarget).
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
+            ->postJson('/api/auth/login', [
+                'email' => 'brute@example.com',
+                'password' => 'Rahasia123!',
+            ])->assertOk();
+
+        $this->assertSame(1, $user->tokens()->count());
     }
 
     public function test_forgot_password_does_not_leak_account_existence(): void

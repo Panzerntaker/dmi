@@ -35,7 +35,7 @@ class SeatHoldAndLockoutTest extends TestCase
             'batchIndex' => 0,
             'name' => 'Peserta Uji',
             'email' => 'uji@example.com',
-            'phone' => '081288441920',
+            'phone' => '0812'.str_pad((string) random_int(0, 99999999), 8, '0', STR_PAD_LEFT),
             'affiliation' => 'Umum',
             'consent' => '1',
         ], $overrides);
@@ -171,13 +171,22 @@ class SeatHoldAndLockoutTest extends TestCase
                 ]);
         }
 
+        // Percobaan SALAH dari IP baru ditahan oleh kunci per akun...
         $locked = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.99'])
             ->postJson('/api/auth/login', [
                 'email' => $user->email,
-                'password' => 'Rahasia123!',
+                'password' => 'masih-salah',
             ]);
 
         $this->assertSame(429, $locked->getStatusCode(), 'Lockout per akun lintas IP tidak aktif.');
+
+        // ...tetapi kata sandi BENAR tidak boleh ikut ditolak. Kalau ikut
+        // ditolak, siapa pun yang tahu email bisa mengunci akun orang lain.
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.100'])
+            ->postJson('/api/auth/login', [
+                'email' => $user->email,
+                'password' => 'Rahasia123!',
+            ])->assertOk();
     }
 
     /**
@@ -316,5 +325,26 @@ class SeatHoldAndLockoutTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.11'])
             ->post('/daftar', $this->payload(['email' => 'hold3@example.com']))
             ->assertRedirect();
+    }
+
+    /**
+     * Pelepasan kursi tidak boleh melewati kapasitas asli batch.
+     *
+     * Tanpa batas ini, batal/expire yang tidak berpasangan dengan klaim
+     * "menciptakan" kursi baru (pernah kejadian: admin-kantor 22 -> 25).
+     */
+    public function test_releasing_seats_never_exceeds_batch_capacity(): void
+    {
+        $batch = ProgramBatch::query()->where('program_id', 'admin-kantor')->orderBy('id')->firstOrFail();
+        $capacity = (int) $batch->capacity;
+
+        $this->assertGreaterThan(0, $capacity, 'Kapasitas batch harus terisi dari seed.');
+
+        // Lepas berkali-kali tanpa klaim: seats harus berhenti di capacity.
+        for ($i = 0; $i < 5; $i++) {
+            app(\App\Services\SeatQuotaService::class)->releaseSeats($batch->program_id, $batch->label);
+        }
+
+        $this->assertSame($capacity, (int) $batch->fresh()->seats, 'Pelepasan melewati kapasitas batch.');
     }
 }

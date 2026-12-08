@@ -19,6 +19,9 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: 'api',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Paling luar: bisa menghapus header yang ditambahkan lapisan dalam.
+        $middleware->prepend(\App\Http\Middleware\HideRateLimitHeaders::class);
+        $middleware->prepend(\App\Http\Middleware\HideAdminApiSurface::class);
         $middleware->append(SecurityHeaders::class);
         $middleware->append(LogWebTraffic::class);
 
@@ -47,6 +50,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // `web` (form Blade yang memang mengirim @csrf).
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // 405 + header Allow dipancarkan sebelum autentikasi. Untuk namespace
+        // admin, balas 404 seragam agar method tiap route tidak bisa dipetakan.
+        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException $e, $request) {
+            if (\App\Http\Middleware\HideAdminApiSurface::isAdminApiPath($request->path())) {
+                return response()->json(['message' => 'Sumber daya tidak ditemukan.'], 404);
+            }
+        });
+
         // Seluruh respons API wajib JSON (kontrak frontend memeriksa status + body).
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request): bool => $request->is('api/*') || $request->expectsJson()

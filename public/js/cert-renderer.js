@@ -67,84 +67,17 @@
         return String(hex || '').trim().toUpperCase().replace(/(.{8})/g, '$1 ').trim();
     }
 
-    function sha256FallbackHex(str) {
-        var bytes = typeof TextEncoder !== 'undefined'
-            ? new TextEncoder().encode(str)
-            : unescape(encodeURIComponent(str)).split('').map(function (c) { return c.charCodeAt(0); });
-        var K = [
-            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-        ];
-        var H0 = [
-            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
-        ];
-        var bitLen = bytes.length * 8;
-        var padded = new Uint8Array((((bytes.length + 8) >> 6) + 1) * 64);
-        padded.set(bytes);
-        padded[bytes.length] = 0x80;
-        var dv = new DataView(padded.buffer);
-        dv.setUint32(padded.length - 8, Math.floor(bitLen / 0x100000000), false);
-        dv.setUint32(padded.length - 4, bitLen >>> 0, false);
-
-        var w = new Uint32Array(64);
-        for (var offset = 0; offset < padded.length; offset += 64) {
-            for (var i = 0; i < 16; i++) w[i] = dv.getUint32(offset + i * 4, false);
-            for (var j = 16; j < 64; j++) {
-                var s0 = ((w[j - 15] >>> 7) | (w[j - 15] << 25)) ^ ((w[j - 15] >>> 18) | (w[j - 15] << 14)) ^ (w[j - 15] >>> 3);
-                var s1 = ((w[j - 2] >>> 17) | (w[j - 2] << 15)) ^ ((w[j - 2] >>> 19) | (w[j - 2] << 13)) ^ (w[j - 2] >>> 10);
-                w[j] = (w[j - 16] + s0 + w[j - 7] + s1) >>> 0;
-            }
-            var a = H0[0], b = H0[1], c = H0[2], d = H0[3], e = H0[4], f = H0[5], g = H0[6], h = H0[7];
-            for (var k = 0; k < 64; k++) {
-                var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
-                var ch = (e & f) ^ (~e & g);
-                var temp1 = (h + S1 + ch + K[k] + w[k]) >>> 0;
-                var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
-                var maj = (a & b) ^ (a & c) ^ (b & c);
-                var temp2 = (S0 + maj) >>> 0;
-                h = g; g = f; f = e; e = (d + temp1) >>> 0;
-                d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
-            }
-            H0[0] = (H0[0] + a) >>> 0; H0[1] = (H0[1] + b) >>> 0;
-            H0[2] = (H0[2] + c) >>> 0; H0[3] = (H0[3] + d) >>> 0;
-            H0[4] = (H0[4] + e) >>> 0; H0[5] = (H0[5] + f) >>> 0;
-            H0[6] = (H0[6] + g) >>> 0; H0[7] = (H0[7] + h) >>> 0;
-        }
-        return H0.map(function (v) { return ('00000000' + v.toString(16)).slice(-8); }).join('').toUpperCase();
-    }
-
     function computeDigest(cert) {
         if (cert && cert.digest && /^[0-9a-f]{64}$/i.test(String(cert.digest).trim())) {
             return Promise.resolve(String(cert.digest).trim().toUpperCase());
         }
-        // Nama pemegang SENGAJA tidak disertakan: kalau disertakan, penonton
-        // anonim bisa menebak nama lalu mencocokkan hash untuk membuka masking.
-        // Harus sama persis dengan VerificationSecurityService::certificateDigestHex.
-        var payload = [
-            String(cert.certId || '').trim().toUpperCase(),
-            String(cert.scheme || '').trim(),
-            String(cert.unitGroup || '').trim(),
-            String(cert.issued || '').trim(),
-            String(cert.regBnsp || '').trim()
-        ].join('|');
 
-        if (!global.crypto || !global.crypto.subtle) {
-            return Promise.resolve(sha256FallbackHex(payload));
-        }
-        var bytes = new TextEncoder().encode(payload);
-        return global.crypto.subtle.digest('SHA-256', bytes).then(function (buf) {
-            var arr = Array.prototype.slice.call(new Uint8Array(buf));
-            return arr.map(function (b) { return b.toString(16).padStart(2, '0'); }).join('').toUpperCase();
-        }).catch(function () {
-            return sha256FallbackHex(payload);
-        });
+        // Cap integritas v2 dihitung SERVER sebagai HMAC-SHA256 atas payload
+        // yang memuat nama pemegang, masa berlaku, dan status. Klien tidak
+        // memegang kuncinya, jadi menghitung sendiri hanya akan menghasilkan
+        // angka yang tidak pernah cocok dengan cap resmi. Lebih baik kosong
+        // (ditampilkan "TIDAK TERSEDIA") daripada angka yang menyesatkan.
+        return Promise.resolve('');
     }
 
     function paintCertificate(canvas, cert, digestHex, brandImg) {
@@ -161,7 +94,7 @@
             : rawTuk;
         var lspLine = cert.lsp || 'LSP Media Informatika (BNSP-LSP-2121-ID)';
         var validityRange = (cert.issuedLabel || cert.issued || '') + ' s/d ' + (cert.validLabel || '');
-        var groupedDigest = groupHash(digestHex);
+        var groupedDigest = groupHash(digestHex) || 'TIDAK TERSEDIA';
 
         ctx.save();
         ctx.scale(canvas.width / W, canvas.height / H);

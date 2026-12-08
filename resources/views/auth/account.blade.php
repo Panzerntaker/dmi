@@ -39,6 +39,25 @@
             </div>
         </div>
 
+        <div class="panel" style="margin-bottom:18px">
+            <h3 class="mono" style="color:var(--ink-muted);margin-bottom:6px">Tautkan Pendaftaran Tamu</h3>
+            <p style="font-size:13px;color:var(--ink-soft);margin-bottom:12px;max-width:60ch">
+                Dulu mendaftar tanpa akun? Masukkan kode pendaftaran yang Anda terima saat itu
+                (contoh: <code style="font-family:var(--font-mono)">DMI-REG-202612-AD-1233</code>)
+                untuk menautkannya ke akun ini.
+            </p>
+            <form method="POST" action="{{ route('account.link') }}" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+                @csrf
+                <div style="flex:1 1 240px;min-width:200px">
+                    <label for="linkRegCode" style="display:block;font-size:12px;font-weight:600;color:var(--ink-soft);margin-bottom:4px">Kode pendaftaran</label>
+                    <input id="linkRegCode" name="regCode" type="text" required maxlength="64" autocomplete="off"
+                           value="{{ old('regCode') }}" placeholder="DMI-REG-202612-AD-1233"
+                           style="width:100%;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)">
+                </div>
+                <button class="btn btn--accent" type="submit">Tautkan</button>
+            </form>
+        </div>
+
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
             <h3 class="mono" style="color:var(--ink-muted)">Riwayat Pendaftaran Saya ({{ $registrations->count() }})</h3>
             <a href="{{ route('home') }}#katalog" style="font-size:12.5px;font-weight:600;color:var(--accent-strong)">+ Daftar skema lain</a>

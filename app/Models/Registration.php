@@ -26,6 +26,22 @@ class Registration extends Model
     ];
 
     /** Status yang masih memegang kursi (kuota dianggap terpakai). */
+    /**
+     * Bentuk kanonik nomor telepon: digit saja, awalan 62 -> 0.
+     * Dipakai untuk deduplikasi sehingga "+62 812-3456" dan "08123456"
+     * dianggap nomor yang sama.
+     */
+    public static function normalizePhone(string $phone): string
+    {
+        $digits = (string) preg_replace('/\D+/', '', $phone);
+
+        if (str_starts_with($digits, '62')) {
+            $digits = '0'.substr($digits, 2);
+        }
+
+        return substr($digits, 0, 20);
+    }
+
     public const HOLDING_STATUSES = [
         self::STATUS_PENDING,
         self::STATUS_CONFIRMED,
@@ -74,6 +90,7 @@ class Registration extends Model
         'full_name',
         'email',
         'phone',
+        'phone_norm',
         'affiliation',
         'total_price',
         'status',
