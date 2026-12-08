@@ -410,7 +410,11 @@
             var p = programsById[programId];
             if (!p) return;
             currentProgram = p;
-            currentBatchIndex = 0;
+            // Default ke jadwal terbuka pertama. Batch yang sudah selesai tidak
+            // boleh terpilih: server menolaknya, jadi menawarkannya sebagai
+            // pilihan hanya membuat formulir gagal di percobaan pertama.
+            currentBatchIndex = (p.batches || []).findIndex(function (b) { return !b.closed; });
+            if (currentBatchIndex < 0) currentBatchIndex = 0;
 
             drawerBackdrop.querySelector('[data-drawer-scheme]').textContent = p.schemeLabel;
             drawerBackdrop.querySelector('[data-drawer-title]').textContent = p.title;
@@ -464,12 +468,16 @@
             var batchesBox = drawerBackdrop.querySelector('[data-drawer-batches]');
             if (p.batches && p.batches.length > 0) {
                 batchesBox.innerHTML = p.batches.map(function (b, idx) {
-                    return '<label class="batch-option ' + (idx === 0 ? 'is-selected' : '') + '" data-batch-choice="' + idx + '">' +
+                    var isSel = idx === currentBatchIndex;
+                    return '<label class="batch-option ' + (isSel ? 'is-selected' : '') + '" data-batch-choice="' + idx + '">' +
                         '<div style="display:flex;align-items:center;gap:12px">' +
-                        '<input type="radio" name="drawerBatchPick" value="' + idx + '"' + (idx === 0 ? ' checked' : '') + ' style="width:auto;height:auto;accent-color:var(--accent)">' +
-                        '<div><div style="font-weight:600;color:var(--ink)">' + esc(b.label) + '</div>' +
+                        '<input type="radio" name="drawerBatchPick" value="' + idx + '"' + (isSel ? ' checked' : '') + (b.closed ? ' disabled' : '') + ' style="width:auto;height:auto;accent-color:var(--accent)">' +
+                        '<div><div style="font-weight:600;color:var(--ink)">' + esc(b.label) +
+                        (b.closed ? ' <span style="font-weight:400;font-size:11px;color:var(--ink-muted)">(sudah selesai)</span>' : '') +
+                        '</div>' +
                         '<div style="font-size:12px;color:var(--ink-muted)">' + esc(b.mode) + ' · ' + esc(b.place) + '</div></div></div>' +
-                        '<span class="mono tabular" style="color:' + (b.seats > 0 ? 'var(--ok)' : 'var(--danger)') + '">' + b.seats + ' kursi</span></label>';
+                        '<span class="mono tabular" style="color:' + (b.closed ? 'var(--ink-muted)' : (b.seats > 0 ? 'var(--ok)' : 'var(--danger)')) + '">' +
+                        (b.closed ? 'selesai' : b.seats + ' kursi') + '</span></label>';
                 }).join('');
                 batchesBox.querySelectorAll('input[name="drawerBatchPick"]').forEach(function (radio) {
                     radio.addEventListener('change', function () {
@@ -497,8 +505,8 @@
             var batchSel = regBackdrop.querySelector('[data-reg-batch]');
             if (p.batches && p.batches.length > 0) {
                 batchSel.innerHTML = p.batches.map(function (b, idx) {
-                    return '<option value="' + idx + '"' + (idx === currentBatchIndex ? ' selected' : '') + '>' +
-                        esc(b.label) + ' · ' + esc(b.place) + ' (' + b.seats + ' kursi)</option>';
+                    return '<option value="' + idx + '"' + (idx === currentBatchIndex ? ' selected' : '') + (b.closed ? ' disabled' : '') + '>' +
+                        esc(b.label) + ' · ' + esc(b.place) + ' (' + (b.closed ? 'sudah selesai' : b.seats + ' kursi') + ')</option>';
                 }).join('');
             } else {
                 batchSel.innerHTML = '<option value="0">Jadwal menyusul</option>';

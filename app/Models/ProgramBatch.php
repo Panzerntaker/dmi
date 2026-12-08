@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\BatchScheduleService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -38,6 +39,31 @@ class ProgramBatch extends Model
     public function program(): BelongsTo
     {
         return $this->belongsTo(Program::class, 'program_id', 'id');
+    }
+
+    /**
+     * Batch dianggap selesai bila tanggal akhirnya sudah lewat.
+     *
+     * Tanggal sering hanya hidup di label ("14-15 Nov 2026") sementara kolom
+     * `start_date`/`end_date` kosong, jadi perhitungannya lewat
+     * BatchScheduleService — sumber yang sama dengan validasi pendaftaran.
+     * Tanpa satu sumber, UI dan server bisa berbeda pendapat soal jadwal mana
+     * yang masih bisa dipesan.
+     */
+    public function isFinished(): bool
+    {
+        $dates = app(BatchScheduleService::class)->resolveBatchDates($this);
+        $end = $dates['endDate'] ?? null;
+
+        if (! is_string($end) || $end === '') {
+            return false;
+        }
+
+        try {
+            return \Illuminate\Support\Carbon::parse($end)->endOfDay()->isPast();
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     protected static function booted(): void

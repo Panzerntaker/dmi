@@ -92,13 +92,24 @@
                         <ul style="list-style:none;padding:0;margin:10px 0 0;display:grid;gap:10px">
                             @foreach ($program->batches as $batch)
                                 <li style="border-bottom:1px solid var(--line);padding-bottom:8px">
-                                    <strong style="font-size:14px">{{ $batch->label }}</strong><br>
+                                    <strong style="font-size:14px">{{ $batch->label }}</strong>@if ($batch->isFinished())<span class="mono" style="font-size:10.5px;color:var(--ink-muted)"> · sudah selesai</span>@endif<br>
                                     <span style="font-size:12px;color:var(--ink-muted)">{{ $batch->mode }} · {{ $batch->place }} · sisa {{ $batch->seats }} kursi</span>
                                 </li>
                             @endforeach
                         </ul>
                     @endif
                 </div>
+
+                @php
+                    // Jadwal default = batch terbuka PERTAMA. Sebelumnya opsi
+                    // indeks 0 selalu terpilih, padahal di semua program seed
+                    // batch 0 sudah selesai — formulir menawarkan jadwal yang
+                    // pasti ditolak server.
+                    $openBatchIndex = $program->batches->search(fn ($b) => ! $b->isFinished());
+                    $openBatchIndex = $openBatchIndex === false ? null : (int) $openBatchIndex;
+                    $selectedBatchIndex = (string) old('batchIndex', $openBatchIndex ?? 0);
+                    $allBatchesFinished = $openBatchIndex === null && $program->batches->isNotEmpty();
+                @endphp
 
                 <div class="panel" id="daftar">
                     <h3 style="font-size:18px">Formulir pendaftaran</h3>
@@ -116,13 +127,19 @@
                             <label for="regBatch">Jadwal</label>
                             <select id="regBatch" name="batchIndex">
                                 @forelse ($program->batches as $i => $batch)
-                                    <option value="{{ $i }}" @selected(old('batchIndex') == $i)>
-                                        {{ $batch->label }} — {{ $batch->place }}
+                                    @php $finished = $batch->isFinished(); @endphp
+                                    <option value="{{ $i }}" @selected($selectedBatchIndex === (string) $i) @disabled($finished)>
+                                        {{ $batch->label }} — {{ $batch->place }}@if ($finished) (sudah selesai)@endif
                                     </option>
                                 @empty
                                     <option value="0">Jadwal menyusul</option>
                                 @endforelse
                             </select>
+                            @if ($allBatchesFinished)
+                                <p style="font-size:12.5px;color:var(--ink-soft);margin-top:6px">
+                                    Semua jadwal pada program ini sudah selesai. Hubungi admisi untuk jadwal berikutnya.
+                                </p>
+                            @endif
                         </div>
 
                         <div class="field">
@@ -156,7 +173,7 @@
                             </label>
                         </div>
 
-                        <button class="btn btn--accent" type="submit" style="width:100%">Kirim pendaftaran</button>
+                        <button class="btn btn--accent" type="submit" style="width:100%" @disabled($allBatchesFinished)>Kirim pendaftaran</button>
                     </form>
                 </div>
             </aside>

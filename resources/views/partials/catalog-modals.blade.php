@@ -21,6 +21,9 @@
                 'mode' => $b->mode,
                 'place' => $b->place,
                 'seats' => (int) $b->seats,
+                // Tanpa penanda ini, drawer dan modal daftar tidak bisa tahu
+                // jadwal mana yang sudah selesai dan selalu memilih indeks 0.
+                'closed' => $b->isFinished(),
             ])->values()->all(),
             'url' => route('program', ['program' => $p->id]),
         ];

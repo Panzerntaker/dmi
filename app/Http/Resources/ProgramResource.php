@@ -36,31 +36,23 @@ class ProgramResource extends JsonResource
             // Tanggal batch sering hanya hidup di label ("14-15 Nov 2026"),
             // kolom start_date/end_date kosong. Tanpa tanggal terstruktur klien
             // tidak bisa menyaring kohort lampau, dan server pun tidak bisa
-            // menolaknya. `closed` menandai batch yang sudah selesai.
+            // menolaknya. `closed` menandai batch yang sudah selesai dan
+            // dihitung oleh ProgramBatch::isFinished() — sumber yang sama dengan
+            // yang dipakai Blade.
             'batches' => $this->whenLoaded('batches', function (): array {
                 $schedule = app(\App\Services\BatchScheduleService::class);
 
                 return $this->batches->map(function ($batch) use ($schedule): array {
                     $dates = $schedule->resolveBatchDates($batch) ?? [];
-                    $endDate = $dates['endDate'] ?? null;
-                    $closed = false;
-
-                    if (is_string($endDate) && $endDate !== '') {
-                        try {
-                            $closed = \Illuminate\Support\Carbon::parse($endDate)->endOfDay()->isPast();
-                        } catch (\Throwable) {
-                            $closed = false;
-                        }
-                    }
 
                     return [
                         'label' => $batch->label,
                         'startDate' => $dates['startDate'] ?? null,
-                        'endDate' => $endDate,
+                        'endDate' => $dates['endDate'] ?? null,
                         'mode' => $batch->mode,
                         'place' => $batch->place,
                         'seats' => (int) $batch->seats,
-                        'closed' => $closed,
+                        'closed' => $batch->isFinished(),
                     ];
                 })->values()->all();
             }, []),
