@@ -192,8 +192,11 @@ class AuthController extends Controller
             $user->forceFill(['password' => $data['password']])->save();
         }
 
-        // Sinkronkan peran dari allowlist admin agar pencabutan akses langsung berlaku.
-        $isListedAdmin = Admin::query()->where('email', $email)->exists();
+        // Sinkronkan peran dari allowlist admin agar pencabutan akses langsung
+        // berlaku. Kecocokan WAJIB lewat uid, bukan email: email allowlist yang
+        // belum diklaim bisa didaftarkan siapa pun, lalu login akan
+        // mempromosikannya menjadi admin tanpa verifikasi apa pun.
+        $isListedAdmin = Admin::query()->where('uid', $user->uid)->exists();
         $expectedRole = $isListedAdmin ? User::ROLE_ADMIN : User::ROLE_MEMBER;
 
         if ($user->role !== $expectedRole) {
@@ -292,21 +295,12 @@ class AuthController extends Controller
             }
         );
 
-        if ($status === Password::INVALID_TOKEN) {
-            throw ValidationException::withMessages([
-                'token' => 'Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Mohon minta tautan baru.',
-            ]);
-        }
-
-        if ($status === Password::INVALID_USER) {
-            throw ValidationException::withMessages([
-                'email' => 'Tautan reset tidak cocok dengan akun mana pun.',
-            ]);
-        }
-
+        // Semua kegagalan (token salah, email tidak ada, throttle) memakai
+        // respons IDENTIK. Membedakan errors.token vs errors.email membuat
+        // endpoint ini menjadi oracle keberadaan akun.
         if ($status !== Password::PASSWORD_RESET) {
             throw ValidationException::withMessages([
-                'email' => 'Kata sandi gagal diatur ulang. Silakan coba lagi.',
+                'email' => 'Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Mohon minta tautan baru.',
             ]);
         }
 

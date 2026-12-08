@@ -133,7 +133,9 @@ class ApiRegressionTest extends TestCase
             'email' => 'reset2@example.com',
             'password' => 'BaruRahasia456!',
             'password_confirmation' => 'BaruRahasia456!',
-        ])->assertStatus(422)->assertJsonValidationErrors('token');
+        // Semua kegagalan memakai field 'email' yang sama agar endpoint tidak
+        // menjadi oracle keberadaan akun (dulu errors.token vs errors.email).
+        ])->assertStatus(422)->assertJsonValidationErrors('email');
     }
 
     public function test_reset_password_rejects_weak_or_unconfirmed_password(): void

@@ -327,10 +327,8 @@ class AuthController extends Controller
 
     private function syncAdminRole(User $user): bool
     {
-        $isListedAdmin = Admin::query()
-            ->where('email', $user->email)
-            ->orWhere('uid', $user->uid)
-            ->exists();
+        // uid saja: email tidak pernah membuktikan kepemilikan akun.
+        $isListedAdmin = Admin::query()->where('uid', $user->uid)->exists();
         $expectedRole = $isListedAdmin ? User::ROLE_ADMIN : User::ROLE_MEMBER;
 
         if ($user->role !== $expectedRole) {

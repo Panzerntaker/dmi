@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api;
 
 use App\Http\Controllers\Api\AuthController;
+use App\Models\Admin;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -289,5 +290,59 @@ class AuthApiTest extends TestCase
 
         $this->assertSame((int) config('hashing.argon.memory'), (int) ($m[1] ?? 0), 'Hash lama tidak di-rehash.');
         $this->assertSame((int) config('hashing.argon.time'), (int) ($m[2] ?? 0), 'Hash lama tidak di-rehash.');
+    }
+
+    /**
+     * Reset kata sandi tidak boleh menjadi oracle keberadaan akun: token salah
+     * untuk email yang ADA dan email yang TIDAK ADA harus memberi respons
+     * identik (status, body, field).
+     */
+    public function test_reset_password_response_is_identical_for_existing_and_unknown_email(): void
+    {
+        User::factory()->create(['email' => 'ada.reset@example.com']);
+
+        $known = $this->postJson('/api/auth/reset-password', [
+            'token' => 'token-palsu',
+            'email' => 'ada.reset@example.com',
+            'password' => 'RahasiaBaru123',
+            'password_confirmation' => 'RahasiaBaru123',
+        ]);
+
+        $unknown = $this->postJson('/api/auth/reset-password', [
+            'token' => 'token-palsu',
+            'email' => 'tidak.ada.reset@example.com',
+            'password' => 'RahasiaBaru123',
+            'password_confirmation' => 'RahasiaBaru123',
+        ]);
+
+        $this->assertSame($known->getStatusCode(), $unknown->getStatusCode());
+        $this->assertSame($known->json(), $unknown->json());
+    }
+
+    /**
+     * Email allowlist yang belum diklaim TIDAK boleh mempromosikan akun baru
+     * menjadi admin: kecocokan harus lewat uid.
+     */
+    public function test_allowlisted_email_without_matching_uid_does_not_grant_admin(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'belum.diklaim@example.com',
+            'password' => 'Rahasia123!',
+        ]);
+
+        // Baris allowlist dengan email sama tetapi uid berbeda (email belum diklaim).
+        Admin::query()->create([
+            'uid' => 'usr_uid_lain_yang_tidak_cocok',
+            'email' => 'belum.diklaim@example.com',
+            'label' => 'Admin Belum Diklaim',
+            'source' => 'phpunit',
+        ]);
+
+        $this->postJson('/api/auth/login', [
+            'email' => 'belum.diklaim@example.com',
+            'password' => 'Rahasia123!',
+        ])->assertOk();
+
+        $this->assertSame(User::ROLE_MEMBER, $user->fresh()->role, 'Email allowlist mempromosikan akun tanpa uid yang cocok.');
     }
 }
