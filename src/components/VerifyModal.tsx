@@ -226,7 +226,7 @@ export const VerifyModal: React.FC<VerifyModalProps> = ({
 
   if (!open) return null;
 
-  const digest = result ? certDigest(result.certId, result) : '';
+  const digest = result ? certDigest(result) : '';
   const wellFormed = checkedId ? isValidCertificateId(checkedId) : false;
 
   const copyDigest = async () => {

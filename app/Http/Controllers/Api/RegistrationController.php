@@ -3,23 +3,18 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\RegistrationRequest;
 use App\Http\Resources\RegistrationResource;
 use App\Models\Program;
 use App\Models\Registration;
-use App\Rules\EmailDomainResolves;
-use App\Rules\NotDisposableEmail;
 use App\Services\BatchScheduleService;
-use App\Services\IdentifierService;
-use App\Services\ProgramPricingService;
+use App\Services\RegistrationIntakeService;
 use App\Services\SeatQuotaService;
-use App\Support\DbRetry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Pendaftaran peserta.

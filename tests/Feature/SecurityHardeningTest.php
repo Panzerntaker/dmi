@@ -177,4 +177,23 @@ class SecurityHardeningTest extends TestCase
 
         $this->assertSame('IMMEDIATE', strtoupper((string) config('database.connections.sqlite.transaction_mode')));
     }
+
+    /**
+     * Renderer tidak boleh punya jalur cadangan yang menghitung sendiri cap
+     * integritas. Cap v2 adalah HMAC berkunci server; nilai karangan dari klien
+     * tidak akan pernah cocok dan bisa dipakai menyajikan sertifikat tanpa cap
+     * sah (forgery lewat pintu belakang).
+     */
+    public function test_certificate_renderer_never_fabricates_integrity_digest(): void
+    {
+        $renderer = (string) file_get_contents(public_path('js/cert-renderer.js'));
+
+        $this->assertStringNotContainsString('sha256FallbackHex', $renderer, 'Fungsi SHA-256 cadangan masih ada di renderer.');
+        $this->assertStringNotContainsString("subtle.digest('SHA-256'", $renderer, 'Renderer masih menghitung SHA-256 sendiri.');
+        $this->assertStringContainsString('TIDAK TERSEDIA', $renderer, 'Cap yang tidak tersedia harus ditandai, bukan dikarang.');
+
+        // SPA lama (public/dist) juga tidak boleh menghitung cap v1 lagi.
+        $legacy = (string) file_get_contents(base_path('src/utils/crypto.ts'));
+        $this->assertStringNotContainsString("certId.trim().toUpperCase()", $legacy, 'Klien lama masih membangun payload cap v1.');
+    }
 }

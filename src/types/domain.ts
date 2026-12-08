@@ -81,6 +81,8 @@ export interface Certificate {
   tuk: string;
   lsp: string;
   status: CertificateStatus;
+  /** Cap integritas v2 dari server (HMAC). Klien tidak menghitungnya. */
+  digest?: string;
   issuedByUid: string;
   createdAt?: string;
   updatedAt?: string;

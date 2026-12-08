@@ -26,7 +26,7 @@ export interface CertificateDocumentModel {
 }
 
 export function buildCertificateModel(cert: Certificate): CertificateDocumentModel {
-  const digest = certDigest(cert.certId, cert);
+  const digest = certDigest(cert);
   return {
     certId: cert.certId.trim().toUpperCase(),
     institutionName: 'PT DHARMA MASAGI INDONESIA',

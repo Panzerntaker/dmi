@@ -78,18 +78,17 @@ export function isValidCertificateId(id: string): boolean {
 }
 
 /**
- * Cap integritas atas data kredensial. Nama pemegang sengaja TIDAK disertakan:
- * bila disertakan, penonton anonim dapat menebak nama lalu mencocokkan hash
- * untuk membuka masking. Harus sama dengan
- * VerificationSecurityService::certificateDigestHex di sisi server.
+ * Cap integritas v2 datang dari server sebagai HMAC-SHA256 berkunci atas
+ * payload yang memuat nama pemegang, masa berlaku, dan status.
+ *
+ * Klien TIDAK memegang kunci itu, jadi tidak boleh menghitung sendiri. Fungsi
+ * ini dulu menghitung SHA-256 v1 dari 5 field publik; nilai itu tidak akan
+ * pernah cocok dengan cap resmi dan bisa dipakai menyajikan sertifikat tanpa
+ * cap sah. Sekarang ia hanya meneruskan nilai dari server (atau string kosong).
  */
-export function certDigest(
-  certId: string,
-  cert: Pick<Certificate, 'scheme' | 'unitGroup' | 'issued' | 'regBnsp'>
-): string {
-  return sha256(
-    [certId.trim().toUpperCase(), cert.scheme, cert.unitGroup, cert.issued, cert.regBnsp].join('|')
-  );
+export function certDigest(cert: { digest?: string } | null | undefined): string {
+  const digest = String(cert?.digest ?? '').trim();
+  return /^[0-9a-f]{64}$/i.test(digest) ? digest.toUpperCase() : '';
 }
 
 export function groupHash(hash: string): string {
