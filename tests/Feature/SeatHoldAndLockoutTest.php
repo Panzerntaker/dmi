@@ -216,13 +216,54 @@ class SeatHoldAndLockoutTest extends TestCase
 
         $this->assertSame(429, $locked->getStatusCode(), 'Lockout per akun lintas IP tidak aktif.');
 
-        // ...tetapi kata sandi BENAR tidak boleh ikut ditolak. Kalau ikut
-        // ditolak, siapa pun yang tahu email bisa mengunci akun orang lain.
+        // ...dan kata sandi BENAR pun ditolak selama kunci aktif (AUTH380-06).
+        // Kata sandi tidak dievaluasi sama sekali, jadi tidak ada oracle
+        // 200-vs-429 yang bisa dipakai menebak. Tradeoff: pemilik email yang
+        // diketahui bisa mengunci akun sementara; mitigasinya jendela kunci
+        // pendek + limiter per IP.
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.100'])
             ->postJson('/api/auth/login', [
                 'email' => $user->email,
                 'password' => 'Rahasia123!',
-            ])->assertOk();
+            ])->assertStatus(429);
+    }
+
+    /**
+     * AUTH380-06: percobaan selama kunci aktif tidak memperpanjang kunci.
+     *
+     * Karena kunci diperiksa SEBELUM kredensial diverifikasi, percobaan saat
+     * terkunci keluar lebih awal dan tidak menyentuh penghitung. Inilah yang
+     * membatasi kerusakan DoS tertarget: penyerang tidak bisa menyandera akun
+     * selamanya hanya dengan terus mencoba.
+     */
+    public function test_attempts_during_lockout_do_not_extend_it(): void
+    {
+        config(['cache.default' => 'array']);
+        Cache::flush();
+
+        $user = User::factory()->create(['password' => 'Rahasia123!']);
+        $lockKey = 'login:fail:'.sha1($user->email);
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.($i + 1)])
+                ->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'salah'])
+                ->assertStatus(422);
+        }
+
+        $untilBefore = (int) Cache::get($lockKey.':until');
+        $this->assertGreaterThan(time(), $untilBefore, 'Kunci per akun tidak terbentuk.');
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.($i + 1)])
+                ->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'salah'])
+                ->assertStatus(429);
+        }
+
+        $this->assertSame(
+            $untilBefore,
+            (int) Cache::get($lockKey.':until'),
+            'Percobaan selama kunci memperpanjang jendela kunci.'
+        );
     }
 
     /**

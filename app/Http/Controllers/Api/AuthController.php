@@ -158,6 +158,26 @@ class AuthController extends Controller
 
         $user = User::query()->where('email', $email)->first();
 
+        // Kunci diperiksa SEBELUM kata sandi diverifikasi.
+        //
+        // Dulu verifikasi jalan lebih dulu dan lockout baru diumumkan di cabang
+        // gagal. Akibatnya, selama jendela kunci setiap tebakan tetap
+        // dievaluasi: salah -> 429, benar -> 200. Itu memberi oracle 200-vs-429
+        // per tebakan sekaligus membuat kunci tidak menahan brute force
+        // (terbukti dengan probe 12 IP bergilir: tebakan benar tetap 200).
+        if ($isLocked) {
+            // Biaya hash tetap dijalankan agar lama respons tidak membocorkan
+            // keberadaan akun, tetapi kredensial TIDAK diperiksa.
+            Hash::check($data['password'], $user?->password ?? self::DUMMY_HASH);
+
+            $minutes = max(1, (int) ceil(($lockedUntil - time()) / 60));
+            Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
+
+            throw ValidationException::withMessages([
+                'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
+            ])->status(429);
+        }
+
         // Samakan biaya komputasi untuk email yang ada maupun tidak ada.
         // Tanpa ini, respons untuk email terdaftar butuh ~1,3 detik (argon2id)
         // sementara email asing ~5 ms, sehingga penyerang bisa memetakan akun
@@ -167,19 +187,6 @@ class AuthController extends Controller
         }
 
         if ($user === null || ! Hash::check($data['password'], $user->password)) {
-            // Lockout hanya menahan percobaan SALAH. Kredensial yang benar
-            // selalu dilayani — kalau tidak, siapa pun yang tahu alamat email
-            // bisa mengunci akun orang lain (DoS tertarget) dengan 5 salah
-            // kata sandi berulang.
-            if ($isLocked) {
-                $minutes = max(1, (int) ceil(($lockedUntil - time()) / 60));
-                Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
-
-                throw ValidationException::withMessages([
-                    'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
-                ])->status(429);
-            }
-
             $this->registerFailedLogin($lockKey, $email, $request);
 
             throw ValidationException::withMessages([

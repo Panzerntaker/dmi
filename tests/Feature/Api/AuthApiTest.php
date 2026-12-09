@@ -142,7 +142,20 @@ class AuthApiTest extends TestCase
         $this->getJson('/api/auth/me')->assertStatus(401);
     }
 
-    public function test_login_lockout_blocks_wrong_password_but_not_the_right_one(): void
+    /**
+     * AUTH380-06: selama jendela kunci, TIDAK ADA kata sandi yang dievaluasi.
+     *
+     * Kontrak lama sengaja melayani kredensial benar saat terkunci untuk
+     * mencegah DoS tertarget. Itu membuat brute force terdistribusi tetap
+     * dievaluasi dan meninggalkan oracle 200-vs-429 per tebakan: penyerang tahu
+     * kata sandi benar begitu balasannya 200, walau akun sedang terkunci.
+     *
+     * Tradeoff yang diterima (keputusan steer AUTH380-06): pemilik email yang
+     * tahu alamat akun bisa mengunci akun orang lain untuk sementara. Mitigasi:
+     * jendela kunci pendek (10 menit) + limiter per IP pada route login, dan
+     * pemulihan kata sandi lewat jalur terpisah tidak ikut terkunci.
+     */
+    public function test_login_lockout_blocks_all_passwords_during_lockout(): void
     {
         $user = User::factory()->create(['email' => 'brute@example.com', 'password' => 'Rahasia123!']);
 
@@ -163,14 +176,15 @@ class AuthApiTest extends TestCase
                 'password' => 'SalahTerus!',
             ])->assertStatus(429);
 
-        // ...tetapi kredensial BENAR tetap dilayani (lockout bukan DoS tertarget).
+        // ...dan kredensial BENAR pun ditahan: kata sandi tidak dievaluasi
+        // selama kunci aktif, jadi tidak ada oracle 200-vs-429.
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
             ->postJson('/api/auth/login', [
                 'email' => 'brute@example.com',
                 'password' => 'Rahasia123!',
-            ])->assertOk();
+            ])->assertStatus(429);
 
-        $this->assertSame(1, $user->tokens()->count());
+        $this->assertSame(0, $user->tokens()->count(), 'Login berhasil saat lockout aktif.');
     }
 
     public function test_forgot_password_does_not_leak_account_existence(): void

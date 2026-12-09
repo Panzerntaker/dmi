@@ -68,15 +68,31 @@ class AuthController extends Controller
         // Kunci per akun (bukan hanya per IP): menutup brute force terdistribusi
         // yang memakai banyak IP terhadap satu email admin.
         //
-        // Kunci ini HANYA menahan percobaan salah. Kredensial yang benar tetap
-        // dilayani, karena kalau tidak siapa pun yang tahu alamat email bisa
-        // mengunci akun orang lain dengan 5 salah kata sandi (DoS tertarget).
+        // Diperiksa SEBELUM kredensial diverifikasi. Dulu `Auth::attempt()` jalan
+        // lebih dulu, sehingga selama jendela kunci setiap tebakan tetap
+        // dievaluasi: kata sandi salah dibalas 429, kata sandi benar dibalas
+        // 200+login. Itu meninggalkan oracle 200-vs-429 per tebakan dan membuat
+        // kunci praktis tidak menahan brute force — hanya mengganti pesannya.
         $lock = Cache::get($lockKey);
         $isLocked = is_array($lock) && (int) ($lock['until'] ?? 0) > time();
 
         if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
             throw ValidationException::withMessages([
                 'email' => 'Terlalu banyak percobaan masuk. Coba lagi dalam '.RateLimiter::availableIn($throttleKey).' detik.',
+            ]);
+        }
+
+        if ($isLocked) {
+            // Biaya hash dijalankan tetap agar lama respons tidak membocorkan
+            // keberadaan akun, lalu kredensial TIDAK diperiksa.
+            $existing = User::query()->where('email', $email)->first();
+            Hash::check($credentials['password'], $existing?->password ?? self::DUMMY_HASH);
+
+            $minutes = max(1, (int) ceil(((int) $lock['until'] - time()) / 60));
+            Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'minutes' => $minutes]);
+
+            throw ValidationException::withMessages([
+                'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
             ]);
         }
 
@@ -93,15 +109,6 @@ class AuthController extends Controller
         );
 
         if (! $ok) {
-            if ($isLocked) {
-                $minutes = max(1, (int) ceil(((int) $lock['until'] - time()) / 60));
-                Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'minutes' => $minutes]);
-
-                throw ValidationException::withMessages([
-                    'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
-                ]);
-            }
-
             RateLimiter::hit($throttleKey, 300);
 
             if (! Cache::has($failKey)) {

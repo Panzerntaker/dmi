@@ -56,6 +56,18 @@ class SecurityHardeningTest extends TestCase
             ->assertSessionHasErrors('cert');
     }
 
+    /**
+     * AUTH380-06: selama kunci aktif, kata sandi BENAR pun ditolak.
+     *
+     * Kontrak lama melayani kredensial benar saat terkunci demi mencegah DoS
+     * tertarget. Konsekuensinya brute force tetap dievaluasi dan setiap tebakan
+     * memberi sinyal 200-vs-429 — cukup untuk mengetahui kapan kata sandi
+     * benar ditemukan, walau akun sedang terkunci.
+     *
+     * Tradeoff diterima (steer AUTH380-06): orang yang tahu alamat email bisa
+     * mengunci akun sementara. Mitigasi: jendela kunci 10 menit + limiter per
+     * IP pada route login, dan pemulihan kata sandi tidak ikut terkunci.
+     */
     public function test_account_is_locked_after_five_failed_logins(): void
     {
         $user = User::factory()->create([
@@ -81,13 +93,13 @@ class SecurityHardeningTest extends TestCase
         ])->assertSessionHasErrors('email');
         $this->assertGuest();
 
-        // ...tetapi kredensial BENAR harus tetap dilayani. Kalau tidak, siapa
-        // pun yang tahu alamat email bisa mengunci akun orang lain (DoS).
+        // ...dan kredensial BENAR pun ditolak: kata sandi tidak dievaluasi
+        // selama kunci, jadi tidak ada oracle 200-vs-429 per tebakan.
         $this->post('/masuk', [
             'email' => $user->email,
             'password' => 'SandiBenar!2026',
-        ])->assertRedirect('/akun');
-        $this->assertAuthenticatedAs($user);
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
     }
 
     public function test_registration_response_is_identical_for_new_and_existing_email(): void
