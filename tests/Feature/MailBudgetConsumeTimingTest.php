@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Notifications\VerifyEmailNotification;
 use App\Support\MailBudget;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 /**
@@ -78,5 +80,75 @@ class MailBudgetConsumeTimingTest extends TestCase
 
         $this->assertDatabaseHas('users', ['email' => 'calon.budget@gmail.com']);
         $this->assertSame(0, app(MailBudget::class)->remaining(), 'Register memakai jatah di luar anggaran.');
+    }
+
+    /**
+     * Jatah MASIH ADA: register harus benar-benar mengirim verifikasi dan
+     * memakai tepat satu jatah (bukan nol, bukan dua).
+     */
+    public function test_register_with_available_budget_sends_and_consumes_exactly_one(): void
+    {
+        config(['dmi.mail_daily_budget' => 5]);
+        Notification::fake();
+
+        $before = $this->used();
+
+        $this->postJson('/api/auth/register', [
+            'name' => 'Calon Berjatah',
+            'email' => 'calon.berjatah@gmail.com',
+            'password' => 'RahasiaPanjang123',
+            'password_confirmation' => 'RahasiaPanjang123',
+        ])->assertCreated();
+
+        $user = User::query()->where('email', 'calon.berjatah@gmail.com')->firstOrFail();
+        Notification::assertSentTo($user, VerifyEmailNotification::class);
+        $this->assertSame($before + 1, $this->used(), 'Register dengan jatah ada harus memakai tepat satu jatah.');
+    }
+
+    /**
+     * Jalur WEB: email asing tidak memakai jatah, email terdaftar memakai satu.
+     */
+    public function test_web_forgot_only_consumes_for_a_registered_email(): void
+    {
+        $before = $this->used();
+
+        $this->from('/lupa-password')
+            ->post('/lupa-password', ['email' => 'tidak.ada.web@gmail.com'])
+            ->assertRedirect();
+
+        $this->assertSame($before, $this->used(), 'Email asing (web) membakar jatah.');
+
+        User::factory()->create(['email' => 'ada.web.budget@gmail.com']);
+        $beforeKnown = $this->used();
+
+        $this->post('/lupa-password', ['email' => 'ada.web.budget@gmail.com'])
+            ->assertRedirect();
+
+        $this->assertSame($beforeKnown + 1, $this->used(), 'Email terdaftar (web) tidak memakai satu jatah.');
+    }
+
+    /**
+     * Throttle ganda: saat limit sudah tercapai, percobaan berikutnya tidak
+     * menambah hit/`used` (baik lewat broker throttle maupun budget penuh).
+     */
+    public function test_second_request_at_limit_does_not_increase_hits(): void
+    {
+        config(['dmi.mail_daily_budget' => 1]);
+        User::factory()->create(['email' => 'batas.jatah@gmail.com']);
+
+        $this->from('/lupa-password')
+            ->post('/lupa-password', ['email' => 'batas.jatah@gmail.com'])
+            ->assertRedirect();
+
+        $this->assertSame(1, $this->used(), 'Permintaan pertama harus memakai satu jatah.');
+        $this->assertSame(0, app(MailBudget::class)->remaining());
+
+        // Lewati throttle broker (60 detik) supaya yang menahan memang budget.
+        $this->travel(61)->seconds();
+
+        $this->post('/lupa-password', ['email' => 'batas.jatah@gmail.com'])
+            ->assertRedirect();
+
+        $this->assertSame(1, $this->used(), 'Permintaan kedua saat limit menambah hit anggaran.');
     }
 }
