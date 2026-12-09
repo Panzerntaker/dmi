@@ -27,6 +27,9 @@ class EmailVerificationController extends Controller
 
         return view('auth.verify-email', [
             'email' => (string) ($user?->email ?? ''),
+            // Jujur: bila email tidak mungkin berangkat, jangan tampilkan
+            // tombol "Kirim Ulang" dan jangan menjanjikan tautan terkirim.
+            'verificationAvailable' => (bool) config('mail.delivery_configured', false),
         ]);
     }
 
@@ -70,7 +73,17 @@ class EmailVerificationController extends Controller
             return redirect()->route('account')->with('status', 'Email Anda sudah terverifikasi.');
         }
 
-        $user->sendEmailVerificationNotification();
+        // Jalur OTP-equivalent (tautan bertanda tangan) dikirim SINKRON karena
+        // belum ada queue worker di STB. Kegagalan SMTP dilaporkan, tidak
+        // dilempar ke pengguna: pesan di UI tetap jujur karena tautan hanya
+        // dijanjikan bila mail.delivery_configured true (dijaga di view).
+        try {
+            $user->sendEmailVerificationNotification();
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('status', 'Email verifikasi gagal dikirim. Coba lagi beberapa saat atau hubungi admin admisi.');
+        }
 
         return back()->with('status', 'Tautan verifikasi baru telah dikirim ke '.$user->email.'.');
     }

@@ -45,7 +45,11 @@ return [
             'port' => env('MAIL_PORT', 2525),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
-            'timeout' => null,
+            // Timeout EKSPLISIT. Tanpa ini Symfony memakai default yang jauh
+            // lebih panjang; di FPM STB (1,8 GB, 24 worker) satu SMTP yang
+            // menggantung menahan satu worker dan memperlambat seluruh situs.
+            // Dipakai juga oleh Resend (smtp.resend.com).
+            'timeout' => (int) env('MAIL_TIMEOUT', 10),
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 

@@ -405,11 +405,17 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * Verifikasi email hanya masuk akal bila email benar-benar bisa berangkat.
+     *
+     * Dulu cek ini hanya membandingkan `mail.default` dengan log/array, sehingga
+     * mailer `failover` (smtp lalu log) atau `smtp` berkredensial kosong
+     * dianggap aktif — pengguna dijanjikan tautan yang tidak pernah datang.
+     * Sekarang satu sumber: `mail.delivery_configured` (config/mail.php).
+     */
     private function emailVerificationEnabled(): bool
     {
-        $mailer = (string) config('mail.default', 'log');
-
-        return ! in_array($mailer, ['log', 'array'], true);
+        return (bool) config('mail.delivery_configured', false);
     }
 
     private function tokenName(Request $request): string

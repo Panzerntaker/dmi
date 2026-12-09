@@ -63,7 +63,16 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         $notification = new \App\Notifications\ResetPasswordNotification($token);
 
-        defer(fn () => $this->notify($notification));
+        // Dijalankan di fase terminate: kegagalan SMTP (mis. Resend menolak
+        // domain pengirim) TIDAK boleh berubah menjadi error 500 pada respons
+        // — respons sudah terkirim ke pengguna. Cukup dilaporkan ke log.
+        defer(function () use ($notification): void {
+            try {
+                $this->notify($notification);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        });
     }
 
     /**
