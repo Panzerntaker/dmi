@@ -83,12 +83,23 @@ return [
             'transport' => 'array',
         ],
 
+        /*
+         * Failover TIDAK boleh berisi `log`/`array`.
+         *
+         * Konfigurasi lama `['smtp', 'log']` menelan kegagalan SMTP: bila
+         * kredensial provider salah atau domain pengirim belum terverifikasi,
+         * email "terkirim" ke berkas log dan — karena LOG_LEVEL=warning sementara
+         * LogTransport menulis di level debug — isinya bahkan tidak tercatat.
+         * Pengguna melihat "tautan telah dikirim" padahal tidak ada apa pun,
+         * dan token reset menumpuk tanpa pernah terpakai.
+         *
+         * Failover hanya masuk akal antar transport NYATA. `mail.delivery_configured`
+         * juga menolak mailer `failover` (lihat blok di bawah), jadi bila
+         * daftar ini kosong, reset dinyatakan tidak tersedia alih-alih berpura-pura.
+         */
         'failover' => [
             'transport' => 'failover',
-            'mailers' => [
-                'smtp',
-                'log',
-            ],
+            'mailers' => [],
             'retry_after' => 60,
         ],
 
@@ -131,6 +142,15 @@ return [
     |   3. `EnsureEmailVerifiedWhenEnforced` — gerbang verifikasi email hanya
     |      masuk akal bila email benar-benar terkirim.
     |
+    | PROVIDER-AGNOSTIC: blok ini tidak menyebut nama provider mana pun dan
+    | tidak boleh menyebutnya. Keputusan Hans: Brevo sebagai target utama
+    | (smtp-relay.brevo.com, login + SMTP key) dan Resend sebagai alternatif
+    | setara (smtp.resend.com, username `resend` + API key) — keduanya lewat
+    | SMTP, dan hanya SATU yang aktif pada satu waktu. Mengganti provider
+    | cukup dengan mengubah MAIL_* di .env; tidak ada kode yang berubah.
+    | Transport native `resend` sengaja tidak dipakai: paket
+    | `resend/resend-laravel` tidak ada di composer.json.
+    |
     | TRUE hanya bila mailer adalah transport nyata DAN kredensialnya lengkap.
     | Alasan tiap penolakan:
     |
@@ -168,9 +188,12 @@ return [
             return false;
         }
 
-        // Untuk SMTP, semua bagian koneksi wajib terisi. Dipakai Resend:
-        // MAIL_HOST=smtp.resend.com, MAIL_USERNAME=resend,
-        // MAIL_PASSWORD=<RESEND_API_KEY>.
+        // Untuk SMTP, semua bagian koneksi wajib terisi. Berlaku sama untuk
+        // Brevo (MAIL_HOST=smtp-relay.brevo.com, MAIL_USERNAME=<login SMTP>,
+        // MAIL_PASSWORD=<SMTP key Brevo>) maupun Resend
+        // (MAIL_HOST=smtp.resend.com, MAIL_USERNAME=resend,
+        // MAIL_PASSWORD=<RESEND_API_KEY>). Kredensial kosong = belum siap,
+        // apa pun nama providernya.
         if ($mailer === 'smtp') {
             $host = trim((string) env('MAIL_HOST', ''));
             $username = trim((string) env('MAIL_USERNAME', ''));
@@ -179,10 +202,10 @@ return [
             return $host !== '' && $username !== '' && $password !== '';
         }
 
-        // Transport API (resend native/ses/postmark/mailgun): butuh kuncinya.
+        // Transport API native (ses/postmark/mailgun/resend): butuh kuncinya.
         // CATATAN: transport `resend` native memerlukan paket
-        // `resend/resend-php` yang belum terpasang di repo ini; jalur yang
-        // dipakai adalah SMTP di atas.
+        // `resend/resend-laravel` yang belum terpasang; jalur yang dipakai
+        // adalah SMTP di atas.
         if ($mailer === 'resend') {
             return trim((string) env('RESEND_API_KEY', '')) !== '';
         }

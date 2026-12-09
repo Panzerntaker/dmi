@@ -114,36 +114,59 @@ ADMIN_EMAIL=admin@domain-anda.id
 ADMIN_PASSWORD=Minimal8Karakter!
 HASH_DRIVER=bcrypt          # 1 GB RAM: hemat memori vs argon2id
 MAIL_MAILER=smtp            # "log" = tidak ada email keluar; reset/verifikasi jujur dinonaktifkan
-MAIL_HOST=smtp.resend.com
+MAIL_HOST=smtp-relay.brevo.com   # atau smtp.resend.com
 MAIL_PORT=587
 MAIL_SCHEME=smtp
-MAIL_USERNAME=resend
-MAIL_PASSWORD=<RESEND_API_KEY>
-MAIL_FROM_ADDRESS=no-reply@domain-anda.id   # WAJIB domain terverifikasi di Resend
+MAIL_USERNAME=<SMTP login provider>
+MAIL_PASSWORD=<SMTP key provider>   # Brevo: SMTP key (BUKAN API key); Resend: API key
+MAIL_TIMEOUT=10
+MAIL_DAILY_BUDGET=90
+MAIL_FROM_ADDRESS=no-reply@domain-anda.id   # WAJIB domain terverifikasi provider
 ```
 
-### Email: Resend via SMTP
+### Email: satu mailer SMTP, provider-agnostic
 
-Keputusan operasional: satu mailer aktif, Resend lewat SMTP. Plan yang dipakai
-3.000 email/bulan dengan batas **100/hari** — reset kata sandi dan verifikasi
-email berbagi kuota yang sama.
+Keputusan Hans (9 Des): **Brevo = target utama**, **Resend = alternatif
+setara**. Keduanya lewat SMTP dan hanya **satu** yang aktif pada satu waktu.
+Konfigurasi tidak menyebut provider: mengganti provider cukup mengubah `MAIL_*`
+di `.env` server, tidak ada kode yang berubah.
 
-Langkah yang harus diselesaikan di dashboard Resend (bukan di repo):
+| Hal | Brevo | Resend |
+|---|---|---|
+| `MAIL_HOST` | `smtp-relay.brevo.com` | `smtp.resend.com` |
+| `MAIL_USERNAME` | login SMTP Brevo | `resend` |
+| `MAIL_PASSWORD` | **SMTP key** (bukan API key) | API key Resend |
+| Kuota | 300/hari (reset harian) | 3.000/bulan, keras 100/hari |
+| Domain | DKIM/DMARC di Brevo | SPF/DKIM di Resend |
 
-1. Verifikasi domain pengirim (mis. `dharmasagi.id`): tambahkan record **SPF**
-   dan **DKIM** yang diberikan Resend, lalu **DMARC**
-   (`_dmarc` TXT `v=DMARC1; p=none; rua=mailto:...`) supaya Gmail tidak
-   menaruh email di spam.
+Transport native `MAIL_MAILER=resend` **tidak** dipakai: paket
+`resend/resend-laravel` tidak ada di `composer.json`. Jalurnya SMTP.
+
+Langkah yang harus diselesaikan Hans di dashboard provider (bukan di repo):
+
+1. Verifikasi domain pengirim (mis. `dharmasagi.id`): record **SPF**, **DKIM**,
+   dan **DMARC** (`_dmarc` TXT `v=DMARC1; p=none; rua=mailto:...`) supaya Gmail
+   tidak menaruh email di spam.
 2. Pastikan `MAIL_FROM_ADDRESS` memakai domain itu. **Jangan** `@gmail.com`:
-   SPF/DKIM domain gmail.com tidak akan cocok dengan server kita, email masuk
-   spam atau ditolak.
-3. Simpan API key di `.env` server saja: `chmod 640`, `root:www-data`, dan
-   jangan pernah masuk repo/log.
+   SPF/DKIM domain gmail.com tidak akan cocok dengan server kita.
+3. Simpan kredensial di `.env` server saja: `chmod 640`, `root:www-data`,
+   jangan pernah masuk repo, chat, log, atau laporan.
+
+**Failover `smtp -> log` sudah dihapus** (`config/mail.php`: daftar mailers
+failover dikosongkan). Alasannya: kegagalan SMTP berubah menjadi email yang
+ditelan log — dan karena `LOG_LEVEL=warning` sementara `LogTransport` menulis di
+level `debug`, isinya bahkan tidak tercatat. Pengguna melihat "tautan terkirim"
+padahal tidak ada apa pun.
 
 Setelah `MAIL_*` terisi, `mail.delivery_configured` menjadi `true` dengan
-sendirinya (config/mail.php memeriksa host + username + password + From bukan
-domain surel gratis) sehingga `passwordResetAvailable` ikut `true`. Tidak ada
-kode yang perlu diubah.
+sendirinya (`config/mail.php` memeriksa host + username + password + From bukan
+domain surel gratis; **tidak** menyebut nama provider) sehingga
+`passwordResetAvailable` ikut `true`. Tidak ada kode yang perlu diubah.
+
+`MAIL_DAILY_BUDGET` (default 90) adalah penghitung global per hari di
+`App\Support\MailBudget` — pengaman batas keras 100/hari, karena throttle per
+IP/email tidak mencegah satu akun terdaftar menghabiskan kuota (~1 email/menit).
+Saat anggaran habis, pengiriman dilewati dan UI menyatakan tidak tersedia.
 
 Konsekuensi bila belum diisi: reset kata sandi mandiri tetap mati dan aplikasi
 mengatakannya terus terang. Pemulihan akun lewat
@@ -155,7 +178,7 @@ mengatakannya terus terang. Pemulihan akun lewat
 permintaan (header itu dikendalikan klien sehingga tautan reset bisa dibelokkan
 ke domain penyerang). Bila `APP_URL` masih IP privat/loopback, aplikasi
 menyatakan `passwordResetAvailable=false` dan tidak membuat token reset.
-Domain From Resend dan host `APP_URL` tidak wajib sama, tetapi sebaiknya satu
+Domain From provider dan host `APP_URL` tidak wajib sama, tetapi sebaiknya satu
 domain agar tautan dan pengirim email konsisten.
 
 Generate kunci:
