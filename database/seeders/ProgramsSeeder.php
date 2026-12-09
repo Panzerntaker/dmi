@@ -50,19 +50,39 @@ class ProgramsSeeder extends Seeder
                 ]
             );
 
-            DB::table('program_batches')->where('program_id', $program['id'])->delete();
+            // Batch: updateOrInsert per (program_id,label), TANPA delete().
+            //
+            // Versi lama menghapus seluruh batch lalu insert ulang dengan id
+            // baru. Karena `certificates.batch_id` memakai FK nullOnDelete,...
+            // setiap deploy memutus sertifikat dari batch-nya; dan `seats`
+            // diisi angka seed sehingga kuota membengkak di atas jumlah
+            // pendaftar nyata.
+            //
+            // `seats`/`capacity` hanya ditulis saat baris BARU. Untuk baris
+            // yang sudah ada, hanya metadata jadwal yang diperbarui.
             foreach (array_values($batches) as $index => $batch) {
-                DB::table('program_batches')->insert([
-                    'program_id' => $program['id'],
-                    'label' => $batch['label'],
+                $exists = DB::table('program_batches')
+                    ->where('program_id', $program['id'])
+                    ->where('label', $batch['label'])
+                    ->exists();
+
+                $payload = [
                     'mode' => $batch['mode'],
                     'place' => $batch['place'],
-                    'seats' => (int) $batch['seats'],
-                    'capacity' => (int) $batch['seats'],
                     'sort_order' => $index,
-                    'created_at' => now(),
                     'updated_at' => now(),
-                ]);
+                ];
+
+                if (! $exists) {
+                    $payload['seats'] = (int) $batch['seats'];
+                    $payload['capacity'] = (int) $batch['seats'];
+                    $payload['created_at'] = now();
+                }
+
+                DB::table('program_batches')->updateOrInsert(
+                    ['program_id' => $program['id'], 'label' => $batch['label']],
+                    $payload
+                );
             }
         }
     }

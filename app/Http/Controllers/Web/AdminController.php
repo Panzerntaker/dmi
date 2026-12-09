@@ -522,7 +522,13 @@ class AdminController extends Controller
             }
 
             $oldLabel = $registration->batch_label;
-            if ($registration->status !== Registration::STATUS_CANCELLED) {
+
+            // Hanya baris yang benar-benar MEMEGANG kursi (pending/confirmed/
+            // paid) yang boleh memindahkan kursi. Dulu kondisinya
+            // `!= CANCELLED`, sehingga baris `expired` — yang kursinya sudah
+            // dikembalikan scheduler — ikut mengklaim kursi batch baru dan
+            // melepas kursi batch lama untuk kedua kalinya (kursi hantu).
+            if (in_array($registration->status, Registration::HOLDING_STATUSES, true)) {
                 $this->seats->claimSeat($nextBatch);
                 $this->seats->releaseSeats($registration->program_id, $oldLabel);
             }
@@ -996,7 +1002,10 @@ class AdminController extends Controller
         DB::transaction(function () use ($admin, $current): void {
             $admin->delete();
 
-            $user = User::query()->where('uid', $admin->uid)->orWhere('email', $admin->email)->first();
+            // Hanya uid. Mencocokkan email di sini men-demote akun yang
+            // emailnya kebetulan sama dengan baris allowlist uid lain —
+            // sumber kebenaran kedua yang sudah ditutup di login dan register.
+            $user = User::query()->where('uid', $admin->uid)->first();
             if ($user !== null && ($current === null || $user->getKey() !== $current->getKey())) {
                 $user->forceFill(['role' => User::ROLE_MEMBER])->save();
                 $user->tokens()->delete();
@@ -1117,11 +1126,17 @@ class AdminController extends Controller
         ]);
 
         if (! empty($data['batch_label']) && ! empty($data['batch_place'])) {
+            $seats = (int) ($data['batch_seats'] ?? 15);
+
             $program->batches()->create([
                 'label' => trim((string) $data['batch_label']),
                 'mode' => 'offline',
                 'place' => trim((string) $data['batch_place']),
-                'seats' => (int) ($data['batch_seats'] ?? 15),
+                'seats' => $seats,
+                // `capacity` WAJIB terisi: tanpanya cabang `capacity > 0` di
+                // SeatQuotaService mati dan pelepasan kursi jadi tak terbatas
+                // (kursi hantu bertambah tiap siklus klaim/lepas).
+                'capacity' => $seats,
                 'sort_order' => 0,
             ]);
         }
@@ -1176,10 +1191,24 @@ class AdminController extends Controller
 
             if (! empty($data['batch_label']) && ! empty($data['batch_place'])) {
                 $firstBatch = $program->batches()->first();
+                $seats = (int) ($data['batch_seats'] ?? 15);
+
+                // `seats` adalah SISA kursi; tanpa menulis `capacity`, invariant
+                // `seats <= capacity` rusak dan penjaga over-release di
+                // SeatQuotaService (`seats < capacity`) memblokir pelepasan
+                // kursi yang sah. Hitung ulang dari kursi yang benar-benar
+                // dipegang pendaftaran aktif pada batch ini.
+                $held = Registration::query()
+                    ->where('program_id', $program->id)
+                    ->where('batch_label', $firstBatch?->label ?? trim((string) $data['batch_label']))
+                    ->whereIn('status', Registration::HOLDING_STATUSES)
+                    ->count();
+
                 $batchPayload = [
                     'label' => trim((string) $data['batch_label']),
                     'place' => trim((string) $data['batch_place']),
-                    'seats' => (int) ($data['batch_seats'] ?? 15),
+                    'seats' => $seats,
+                    'capacity' => max($seats + $held, (int) ($firstBatch->capacity ?? 0)),
                 ];
                 if ($firstBatch !== null) {
                     $firstBatch->fill($batchPayload)->save();

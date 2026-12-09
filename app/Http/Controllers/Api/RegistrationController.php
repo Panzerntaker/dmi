@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Pendaftaran peserta.
@@ -200,56 +201,105 @@ class RegistrationController extends Controller
             'batchEndDate' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
         ]);
 
-        $registration = Registration::query()->where('reg_code', $regCode)->firstOrFail();
-        $previousStatus = $registration->status;
-        $previousBatchLabel = $registration->batch_label;
+        Registration::query()->where('reg_code', $regCode)->firstOrFail();
 
-        DB::transaction(function () use ($registration, $data, $previousStatus, $previousBatchLabel): void {
+        // Seluruh pembacaan status + akuntansi kursi terjadi DI DALAM transaksi
+        // dengan lockForUpdate(). Dulu status dibaca di luar transaksi tanpa
+        // lock, sehingga dua admin yang memperbarui baris yang sama bersamaan
+        // sama-sama melihat status lama dan sama-sama melepas/mengklaim kursi
+        // (lost update pada kuota). Jalur cancel sudah seperti ini sejak
+        // perbaikan CANCEL-EXPIRED-DOUBLE-RELEASE; jalur PATCH belum.
+        $registration = DB::transaction(function () use ($data, $regCode): Registration {
+            /** @var Registration $locked */
+            $locked = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
+
+            $previousStatus = $locked->status;
+            $previousBatchLabel = $locked->batch_label;
+
             if (array_key_exists('status', $data)) {
-                $registration->status = $data['status'];
+                $locked->status = $data['status'];
             }
             if (array_key_exists('adminNote', $data)) {
-                $registration->admin_note = (string) ($data['adminNote'] ?? '');
+                $locked->admin_note = (string) ($data['adminNote'] ?? '');
             }
 
-            $batchChanged = array_key_exists('batchLabel', $data) && trim($data['batchLabel']) !== $previousBatchLabel;
+            $batchChanged = array_key_exists('batchLabel', $data)
+                && trim((string) $data['batchLabel']) !== $previousBatchLabel;
+
+            /** @var \App\Models\ProgramBatch|null $newBatch */
+            $newBatch = null;
+
             if (array_key_exists('batchLabel', $data)) {
-                $registration->batch_label = trim($data['batchLabel']);
+                $newLabel = trim((string) $data['batchLabel']);
+
+                // Label batch WAJIB ada pada program yang sama. Tanpa ini,
+                // `releaseSeats()` sudah menambah kursi batch lama sementara
+                // `claimSeat(null)` diam-diam tidak melakukan apa pun: peserta
+                // menunjuk batch yang tidak ada dan kuota lama ikut bocor.
+                $newBatch = \App\Models\ProgramBatch::query()
+                    ->where('program_id', $locked->program_id)
+                    ->where('label', $newLabel)
+                    ->first();
+
+                if ($newBatch === null) {
+                    throw ValidationException::withMessages([
+                        'batchLabel' => 'Batch "'.$newLabel.'" tidak ada pada program ini.',
+                    ]);
+                }
+
+                $locked->batch_label = $newBatch->label;
             }
+
             if (array_key_exists('batchPlace', $data)) {
-                $registration->batch_place = trim($data['batchPlace']);
+                $locked->batch_place = trim((string) $data['batchPlace']);
+            } elseif ($batchChanged && $newBatch !== null) {
+                $locked->batch_place = $newBatch->place;
             }
+
             if (array_key_exists('batchStartDate', $data)) {
-                $registration->batch_start_date = $data['batchStartDate'];
-            } elseif ($batchChanged) {
-                $parsed = $this->schedule->parseBatchLabelDates($registration->batch_label);
-                $registration->batch_start_date = $parsed['startDate'] ?? null;
-                $registration->batch_end_date = $parsed['endDate'] ?? null;
+                $locked->batch_start_date = $data['batchStartDate'];
+            } elseif ($batchChanged && $newBatch !== null) {
+                $dates = $this->schedule->resolveBatchDates($newBatch);
+                $locked->batch_start_date = $dates['startDate'] ?? null;
+                $locked->batch_end_date = $dates['endDate'] ?? null;
             }
             if (array_key_exists('batchEndDate', $data)) {
-                $registration->batch_end_date = $data['batchEndDate'];
+                $locked->batch_end_date = $data['batchEndDate'];
             }
 
-            $registration->save();
+            $locked->save();
 
-            if ($batchChanged && $registration->status !== Registration::STATUS_CANCELLED) {
-                if ($previousStatus !== Registration::STATUS_CANCELLED) {
-                    $this->seats->releaseSeats($registration->program_id, $previousBatchLabel);
+            $heldBefore = in_array($previousStatus, Registration::HOLDING_STATUSES, true);
+            $heldAfter = in_array($locked->status, Registration::HOLDING_STATUSES, true);
+
+            if ($batchChanged) {
+                // Pindah batch: lepas kursi batch LAMA hanya bila baris itu
+                // benar-benar memegang kursi, lalu klaim kursi batch BARU hanya
+                // bila status masih memegang kursi.
+                //
+                // Dulu kondisinya `!= CANCELLED`, sehingga baris `expired`
+                // (kursinya sudah dikembalikan scheduler) ikut me-release kursi
+                // batch lama — kursi hantu — sekaligus mengklaim kursi batch
+                // baru yang tidak akan pernah dilepas karena statusnya tetap
+                // `expired`. Kelas bug yang sama dengan
+                // CANCEL-EXPIRED-DOUBLE-RELEASE, di jalur yang belum ditutup.
+                if ($heldBefore) {
+                    $this->seats->releaseSeats($locked->program_id, $previousBatchLabel);
                 }
-                $newBatch = \App\Models\ProgramBatch::query()
-                    ->where('program_id', $registration->program_id)
-                    ->where('label', $registration->batch_label)
-                    ->first();
-                $this->seats->claimSeat($newBatch);
+                if ($heldAfter) {
+                    $this->seats->claimSeat($newBatch);
+                }
             } else {
                 // Pembatalan oleh admin mengembalikan kursi; reaktivasi dari cancelled mengklaim ulang.
                 $this->seats->syncForStatusTransition(
-                    $registration->program_id,
-                    $registration->batch_label,
+                    $locked->program_id,
+                    $locked->batch_label,
                     $previousStatus,
-                    $registration->status,
+                    $locked->status,
                 );
             }
+
+            return $locked;
         });
 
         return response()->json(new RegistrationResource($registration->refresh()));

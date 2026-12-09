@@ -32,7 +32,23 @@ class AdminSeeder extends Seeder
         $password = (string) ($_ENV['ADMIN_PASSWORD'] ?? '');
         $forceUpdate = filter_var($_ENV['ADMIN_FORCE_UPDATE'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
+        // Guard klaim email: bila sudah ada baris allowlist dengan email ini
+        // tetapi uid-nya berbeda, jangan promosikan pemilik email sekarang.
+        // Email bisa berpindah tangan (akun lama dihapus, alamat dipakai akun
+        // baru); mempromosikan otomatis akan menyerahkan akses admin ke akun
+        // yang tidak pernah ditunjuk baris allowlist.
+        $existingByEmail = Admin::query()->where('email', $email)->first();
         $user = User::query()->where('email', $email)->first();
+
+        if ($existingByEmail !== null && $user !== null && (string) $existingByEmail->uid !== (string) $user->uid) {
+            $this->command?->warn(
+                'ADMIN_EMAIL '.$email.' sudah terdaftar di tabel admins dengan uid '
+                .$existingByEmail->uid.' (akun sekarang: '.$user->uid.').'
+                .' Promosi dilewati; perbaiki barisnya manual bila memang akun baru.'
+            );
+
+            return;
+        }
 
         if ($user === null) {
             if (strlen($password) < 8) {
@@ -62,15 +78,21 @@ class AdminSeeder extends Seeder
             $user->save();
         }
 
-        Admin::query()->updateOrInsert(
-            ['uid' => $user->uid],
-            [
-                'email' => $email,
-                'label' => trim((string) ($_ENV['ADMIN_LABEL'] ?? 'Super Admin Utama')),
-                'added_by' => 'Sistem Dharma Masagi',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]
-        );
+        // `created_at` insert-only: di versi lama ia ikut ditulis pada update,
+        // sehingga setiap seeder run menghapus riwayat kapan akses diberikan.
+        $exists = Admin::query()->where('uid', $user->uid)->exists();
+
+        $payload = [
+            'email' => $email,
+            'label' => trim((string) ($_ENV['ADMIN_LABEL'] ?? 'Super Admin Utama')),
+            'added_by' => 'Sistem Dharma Masagi',
+            'updated_at' => now(),
+        ];
+
+        if (! $exists) {
+            $payload['created_at'] = now();
+        }
+
+        Admin::query()->updateOrInsert(['uid' => $user->uid], $payload);
     }
 }

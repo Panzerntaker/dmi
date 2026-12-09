@@ -43,13 +43,29 @@ class AdminController extends Controller
         $email = strtolower(trim((string) $data['email']));
         $uid = trim((string) $data['uid']);
 
-        if (Admin::query()->where('email', $email)->orWhere('uid', $uid)->exists()) {
+        if (Admin::query()->where('uid', $uid)->exists()) {
             throw ValidationException::withMessages([
-                'email' => 'Akun ini sudah terdaftar sebagai admin.',
+                'uid' => 'UID ini sudah terdaftar sebagai admin.',
             ]);
         }
 
-        $admin = DB::transaction(function () use ($data, $email, $uid, $request): Admin {
+        // Akun HARUS sudah ada dan dicocokkan lewat uid — bukan email.
+        //
+        // Versi lama memakai `where('uid', $uid)->orWhere('email', $email)`
+        // saat mempromosikan: baris allowlist untuk uid X + email milik akun Y
+        // menaikkan role akun Y menjadi admin TANPA baris allowlist yang
+        // menunjuk uid-nya. Itu membuka jalur promosi lewat email yang sudah
+        // ditutup di jalur register dan login. Jalur web
+        // (Web\AdminController::storeAdmin) memang sudah mewajibkan akun ada.
+        $user = User::query()->where('uid', $uid)->first();
+
+        if ($user === null) {
+            throw ValidationException::withMessages([
+                'uid' => 'UID tidak dikenal. Minta pengguna mendaftar lebih dulu, atau kirim uid akun yang sudah ada.',
+            ]);
+        }
+
+        $admin = DB::transaction(function () use ($data, $email, $uid, $request, $user): Admin {
             $admin = Admin::create([
                 'uid' => $uid,
                 'email' => $email,
@@ -57,11 +73,7 @@ class AdminController extends Controller
                 'added_by' => (string) ($request->user()->email ?: $request->user()->uid),
             ]);
 
-            // Jika akunnya sudah ada, langsung promosikan perannya.
-            $user = User::query()->where('uid', $uid)->orWhere('email', $email)->first();
-            if ($user !== null) {
-                $user->forceFill(['role' => User::ROLE_ADMIN])->save();
-            }
+            $user->forceFill(['role' => User::ROLE_ADMIN])->save();
 
             return $admin;
         });

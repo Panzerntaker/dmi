@@ -27,9 +27,14 @@ class AdminApiTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
 
+        // Akun target harus SUDAH ADA dan dicocokkan lewat uid: promosi hanya
+        // uid-authoritative (F-04). Menambah admin untuk uid yang belum punya
+        // akun ditolak 422, lihat test_admin_uid_that_does_not_exist_is_rejected.
+        $target = User::factory()->create(['email' => 'admin2@example.com']);
+
         $this->actingAs($admin, 'sanctum')
             ->postJson('/api/admins', [
-                'uid' => 'usr_admin_kedua',
+                'uid' => $target->uid,
                 'email' => 'Admin2@Example.com',
                 'label' => 'Admin Kedua',
                 'addedBy' => 'palsu@example.com',
@@ -37,6 +42,46 @@ class AdminApiTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('email', 'admin2@example.com')
             ->assertJsonPath('addedBy', $admin->email);
+    }
+
+    public function test_admin_uid_that_does_not_exist_is_rejected(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admins', [
+                'uid' => 'usr_tidak_ada',
+                'email' => 'hantu@example.com',
+                'label' => 'Hantu',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('uid');
+
+        $this->assertDatabaseMissing('admins', ['uid' => 'usr_tidak_ada']);
+    }
+
+    public function test_uid_and_email_must_belong_to_the_same_account(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $uidOwner = User::factory()->create(['email' => 'pemilik.uid@example.com']);
+        User::factory()->create(['email' => 'pemilik.email@example.com']);
+
+        // uid milik akun A, email milik akun B: dulu akun B ikut dipromosikan
+        // lewat orWhere('email', ...). Sekarang hanya uid yang menentukan.
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admins', [
+                'uid' => $uidOwner->uid,
+                'email' => 'pemilik.email@example.com',
+                'label' => 'Silang',
+            ])
+            ->assertCreated();
+
+        $this->assertSame(User::ROLE_ADMIN, $uidOwner->fresh()->role);
+        $this->assertSame(
+            User::ROLE_MEMBER,
+            User::query()->where('email', 'pemilik.email@example.com')->first()->role,
+            'Akun pemilik email ikut dipromosikan tanpa baris allowlist.'
+        );
     }
 
     public function test_adding_admin_promotes_existing_account(): void

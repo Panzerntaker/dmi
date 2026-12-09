@@ -14,25 +14,33 @@ class CertificatesSeeder extends Seeder
     public function run(): void
     {
         foreach (self::certificates() as $cert) {
-            DB::table('certificates')->updateOrInsert(
-                ['cert_id' => $cert['certId']],
-                [
-                    'holder' => $cert['holder'],
-                    'scheme' => $cert['scheme'],
-                    'unit_group' => $cert['unitGroup'],
-                    'issued' => $cert['issued'],
-                    'issued_label' => $cert['issuedLabel'],
-                    'valid_label' => $cert['validLabel'],
-                    'assessor' => $cert['assessor'],
-                    'reg_bnsp' => $cert['regBnsp'],
-                    'tuk' => $cert['tuk'],
-                    'lsp' => $cert['lsp'],
-                    'status' => $cert['status'],
-                    'issued_by_uid' => $cert['issuedByUid'],
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]
-            );
+            // `status`, `issued_by_uid`, dan `created_at` hanya diisi saat
+            // INSERT. Dulu ketiganya ikut ditulis pada update, sehingga setiap
+            // `db:seed --force` mengaktifkan kembali sertifikat yang sudah
+            // dicabut (masalah kepatuhan: sertifikat tercabut tampil valid di
+            // halaman verifikasi publik) dan menimpa waktu terbit aslinya.
+            $payload = [
+                'holder' => $cert['holder'],
+                'scheme' => $cert['scheme'],
+                'unit_group' => $cert['unitGroup'],
+                'issued' => $cert['issued'],
+                'issued_label' => $cert['issuedLabel'],
+                'valid_label' => $cert['validLabel'],
+                'assessor' => $cert['assessor'],
+                'reg_bnsp' => $cert['regBnsp'],
+                'tuk' => $cert['tuk'],
+                'lsp' => $cert['lsp'],
+                'updated_at' => now(),
+            ];
+
+            $exists = DB::table('certificates')->where('cert_id', $cert['certId'])->exists();
+            if (! $exists) {
+                $payload['status'] = $cert['status'];
+                $payload['issued_by_uid'] = $cert['issuedByUid'];
+                $payload['created_at'] = now();
+            }
+
+            DB::table('certificates')->updateOrInsert(['cert_id' => $cert['certId']], $payload);
         }
     }
 
