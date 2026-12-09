@@ -113,8 +113,50 @@ DB_PASSWORD=GANTI_PASSWORD_KUAT
 ADMIN_EMAIL=admin@domain-anda.id
 ADMIN_PASSWORD=Minimal8Karakter!
 HASH_DRIVER=bcrypt          # 1 GB RAM: hemat memori vs argon2id
-MAIL_MAILER=smtp            # "log" = verifikasi email dimatikan (akun langsung terverifikasi)
+MAIL_MAILER=smtp            # "log" = tidak ada email keluar; reset/verifikasi jujur dinonaktifkan
+MAIL_HOST=smtp.resend.com
+MAIL_PORT=587
+MAIL_SCHEME=smtp
+MAIL_USERNAME=resend
+MAIL_PASSWORD=<RESEND_API_KEY>
+MAIL_FROM_ADDRESS=no-reply@domain-anda.id   # WAJIB domain terverifikasi di Resend
 ```
+
+### Email: Resend via SMTP
+
+Keputusan operasional: satu mailer aktif, Resend lewat SMTP. Plan yang dipakai
+3.000 email/bulan dengan batas **100/hari** — reset kata sandi dan verifikasi
+email berbagi kuota yang sama.
+
+Langkah yang harus diselesaikan di dashboard Resend (bukan di repo):
+
+1. Verifikasi domain pengirim (mis. `dharmasagi.id`): tambahkan record **SPF**
+   dan **DKIM** yang diberikan Resend, lalu **DMARC**
+   (`_dmarc` TXT `v=DMARC1; p=none; rua=mailto:...`) supaya Gmail tidak
+   menaruh email di spam.
+2. Pastikan `MAIL_FROM_ADDRESS` memakai domain itu. **Jangan** `@gmail.com`:
+   SPF/DKIM domain gmail.com tidak akan cocok dengan server kita, email masuk
+   spam atau ditolak.
+3. Simpan API key di `.env` server saja: `chmod 640`, `root:www-data`, dan
+   jangan pernah masuk repo/log.
+
+Setelah `MAIL_*` terisi, `mail.delivery_configured` menjadi `true` dengan
+sendirinya (config/mail.php memeriksa host + username + password + From bukan
+domain surel gratis) sehingga `passwordResetAvailable` ikut `true`. Tidak ada
+kode yang perlu diubah.
+
+Konsekuensi bila belum diisi: reset kata sandi mandiri tetap mati dan aplikasi
+mengatakannya terus terang. Pemulihan akun lewat
+`POST /admin/akses/sandi` (panel admin, tercatat di audit_logs tanpa kata sandi).
+
+### APP_URL wajib domain publik
+
+`auth.resets.url` dibangun dari `APP_URL`, **bukan** dari header `Host`
+permintaan (header itu dikendalikan klien sehingga tautan reset bisa dibelokkan
+ke domain penyerang). Bila `APP_URL` masih IP privat/loopback, aplikasi
+menyatakan `passwordResetAvailable=false` dan tidak membuat token reset.
+Domain From Resend dan host `APP_URL` tidak wajib sama, tetapi sebaiknya satu
+domain agar tautan dan pengirim email konsisten.
 
 Generate kunci:
 
@@ -194,11 +236,22 @@ php artisan event:cache
 php artisan optimize
 ```
 
-Cache driver `file` (bukan Redis) agar tidak menambah proses. Queue driver `database`; jalankan worker ringan bila diperlukan:
+Cache driver `file` (bukan Redis) agar tidak menambah proses.
 
-```bash
-php artisan queue:work --sleep=3 --tries=2 --max-time=3600
-```
+**Queue: TIDAK ada worker di STB.** `QUEUE_CONNECTION=sync` dan tidak ada unit
+systemd worker (cek: `systemctl list-units | grep -i queue`). Karena itu kedua
+email transaksional dikirim di jalur request:
+
+- reset kata sandi → `defer()` ke fase terminate (respons sudah terkirim lebih
+  dulu), dengan try/catch + `report()` supaya kegagalan SMTP tidak menjadi 500;
+- verifikasi email → sinkron, dibungkus try/catch yang sama.
+
+`MAIL_TIMEOUT=10` menjaga satu koneksi SMTP yang menggantung tidak menahan
+worker FPM terlalu lama. Kalau volume email naik dan worker mau diaktifkan:
+tambahkan unit systemd `dmi-queue.service` (`php artisan queue:work
+--sleep=3 --tries=2 --max-time=3600`), ubah `QUEUE_CONNECTION=database`, lalu
+smoke-test satu reset end-to-end **sebelum** mengaktifkannya di jam sibuk.
+Jangan mengaktifkan worker diam-diam.
 
 Satukan dengan systemd (opsional) atau cron `schedule:run`:
 
@@ -222,14 +275,42 @@ curl -sI https://dharmasagi.example.com/ | grep -iE "content-security|x-frame|st
 
 ## 11. Alur rilis berikutnya
 
+Server **tidak punya `.git`** — kode dikirim dengan rsync dari laptop. Jangan
+`git pull` di server. Gunakan skrip repo:
+
 ```bash
-cd /var/www/dharmasagi
-git pull origin feat/laravel-vps
-composer install --no-dev --optimize-autoloader
-php artisan migrate --force
-php artisan optimize
-sudo systemctl reload php8.3-fpm nginx
+./deploy/deploy.sh --check    # lihat selisih dulu, tanpa menulis
+./deploy/deploy.sh            # deploy HEAD
 ```
+
+Yang dilakukan skrip (dan tidak boleh dilakukan manual):
+
+1. gate `php artisan test` — suite merah membatalkan deploy
+   (`--skip-tests` hanya untuk darurat);
+2. `git archive <ref>` sebagai sumber, jadi perubahan yang belum di-commit
+   tidak ikut terbang (checkout dipakai bersama);
+3. `rsync -rlptDc --no-owner --no-group` — tanpa itu berkas menjadi
+   `UNKNOWN:UNKNOWN` dan `bootstrap/cache` tak bisa ditulis;
+4. `chown -R root:root` lalu `.env` disetel `root:www-data 640`; `storage`,
+   `bootstrap/cache`, `database` diserahkan ke `www-data`;
+5. menghapus `tests/`, `phpunit.xml`, `.phpunit.result.cache` basi di server;
+6. `migrate --force` + `optimize:clear`;
+7. `systemctl reload php8.3-fpm` — WAJIB, karena pool menyetel
+   `opcache.validate_timestamps=0`;
+8. smoke `GET /` dan `GET /api/programs`, lalu menulis
+   `storage/app/deployed-commit`.
+
+Perubahan dependensi: `--exclude=/vendor/` berarti `composer.lock` yang berubah
+TIDAK ikut terpasang. Bila lock berubah, jalankan
+`composer install --no-dev --optimize-autoloader` di server secara sadar dan
+catat di laporan rilis.
+
+Konfigurasi nginx: `deploy/nginx.conf` disalin manual ke
+`/etc/nginx/sites-available/dharmasagi`, dan
+`/etc/nginx/sites-enabled/dharmasagi` **harus tetap symlink** ke berkas itu.
+Saat ini sempat berupa berkas biasa sehingga mengedit `sites-available` tidak
+berpengaruh — pastikan `test -L /etc/nginx/sites-enabled/dharmasagi` benar
+sebelum menyimpulkan "nginx tidak sinkron".
 
 ---
 

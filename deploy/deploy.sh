@@ -23,6 +23,7 @@
 #   ./deploy/deploy.sh --check         # bandingkan produksi dengan ref, tanpa menulis
 #   ./deploy/deploy.sh --ref <commit>  # deploy commit tertentu
 #   ./deploy/deploy.sh --prune         # ikut menghapus berkas yang sudah tidak ada
+#   ./deploy/deploy.sh --skip-tests    # lewati gate `php artisan test` (darurat saja)
 #
 set -Eeuo pipefail
 
@@ -38,11 +39,13 @@ SMOKE_SNI="${DMI_SMOKE_SNI:-100.79.26.53}"
 REF="HEAD"
 MODE="deploy"
 PRUNE=0
+RUN_TESTS=1
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) MODE="check" ;;
         --prune) PRUNE=1 ;;
+        --skip-tests) RUN_TESTS=0 ;;
         --ref)   shift; REF="${1:?--ref butuh argumen}" ;;
         -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
         *) echo "argumen tidak dikenal: $1" >&2; exit 2 ;;
@@ -75,6 +78,18 @@ fi
 
 if ! git diff --quiet "$REF" -- deploy/rsync-exclude.txt 2>/dev/null; then
     note "catatan: deploy/rsync-exclude.txt berbeda dari ref, yang dipakai versi ref"
+fi
+
+# Gate tes: kode yang tidak lolos suite tidak boleh naik ke produksi. Dulu
+# skrip ini hanya smoke-test dua URL, jadi regresi logika lolos selama halaman
+# utama masih 200.
+if [ "$RUN_TESTS" -eq 1 ]; then
+    say "0b. Gate tes (php artisan test)"
+    if ! "$PHP_BIN" artisan test >/tmp/dmi-deploy-tests.log 2>&1; then
+        tail -30 /tmp/dmi-deploy-tests.log >&2
+        die "suite tes gagal — deploy dibatalkan (log: /tmp/dmi-deploy-tests.log)"
+    fi
+    note "$(grep -E '^  Tests:' /tmp/dmi-deploy-tests.log | tail -1 | sed 's/^ *//')"
 fi
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/dmi-deploy.XXXXXX")"
@@ -141,6 +156,15 @@ ssh "$TARGET" "set -e
     find storage bootstrap/cache database -type f -exec chmod 664 {} +
 "
 note "storage, bootstrap/cache, database -> $WEB_USER:$WEB_USER 775/664"
+
+# Repo tidak pernah mengirim tests/ maupun phpunit.xml (keduanya di-exclude),
+# jadi yang ada di server adalah sisa deploy lama. Artefak basi itu menyesatkan:
+# siapa pun yang menjalankan suite DI SERVER melihat puluhan kegagalan yang
+# tidak ada di repo. Hapus, lalu laporkan jumlahnya.
+STALE="$(ssh "$TARGET" "cd '$DEST' && n=0; for p in tests phpunit.xml .phpunit.result.cache; do if [ -e \"\$p\" ]; then rm -rf \"\$p\"; n=\$((n+1)); fi; done; echo \$n")"
+if [ "$STALE" != "0" ]; then
+    note "artefak tes basi di server dihapus: $STALE entri (tests/, phpunit.xml, .phpunit.result.cache)"
+fi
 
 say "3. Migrasi & bersihkan cache Laravel"
 ssh "$TARGET" "set -e
