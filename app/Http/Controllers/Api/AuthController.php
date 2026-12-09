@@ -124,12 +124,12 @@ class AuthController extends Controller
             // harian provider tanpa satu pun jatah tercatat.
             $budget = app(\App\Support\MailBudget::class);
 
-            if ($budget->hasCapacity()) {
+            if ($budget->reserve()) {
                 try {
                     $user->sendEmailVerificationNotification();
-                    $budget->consume();
                 } catch (\Throwable $e) {
                     report($e);
+                    $budget->refund();
                 }
             }
         }
@@ -287,16 +287,23 @@ class AuthController extends Controller
         // reset. Status anggaran global, bukan per email -> tetap seragam.
         $budget = app(\App\Support\MailBudget::class);
 
-        if ($resetAvailable && ! $budget->hasCapacity()) {
+        if ($resetAvailable && ! $budget->reserve()) {
             $resetAvailable = false;
         }
 
         if ($resetAvailable) {
-            $status = Password::sendResetLink(['email' => $email]);
+            try {
+                $status = Password::sendResetLink(['email' => $email]);
+            } catch (\Throwable $e) {
+                // Kegagalan infra tidak boleh menjadi 500 + SQLSTATE.
+                report($e);
+                $budget->refund();
+                $status = null;
+            }
 
-            // Jatah dipakai hanya bila broker benar-benar mengirim.
-            if ($status === Password::RESET_LINK_SENT) {
-                $budget->consume();
+            // Jatah dikembalikan bila broker tidak mengirim (asing / throttle).
+            if ($status !== Password::RESET_LINK_SENT) {
+                $budget->refund();
             }
 
             // Jangan bocorkan keberadaan akun DAN jangan bocorkan throttle per-email:
@@ -396,7 +403,9 @@ class AuthController extends Controller
 
         RateLimiter::hit($key, 300);
 
-        if (! app(\App\Support\MailBudget::class)->consume()) {
+        $budget = app(\App\Support\MailBudget::class);
+
+        if (! $budget->reserve()) {
             // Anggaran harian habis: jangan kirim dan jangan pura-pura terkirim.
             return response()->json([
                 'message' => 'Pengiriman email sedang penuh hari ini. Coba lagi besok atau hubungi admin admisi.',
@@ -407,6 +416,8 @@ class AuthController extends Controller
             $user->sendEmailVerificationNotification();
         } catch (\Throwable $e) {
             report($e);
+            // SMTP mati tidak boleh membakar jatah harian.
+            $budget->refund();
 
             return response()->json([
                 'message' => 'Email verifikasi gagal dikirim. Coba lagi beberapa saat atau hubungi admin admisi.',

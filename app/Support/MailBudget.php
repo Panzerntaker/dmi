@@ -2,34 +2,40 @@
 
 namespace App\Support;
 
-use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Anggaran email keluar harian.
  *
- * Plan Resend yang dipakai: 3.000/bulan dengan batas KERAS 100/hari. Batas itu
- * mudah habis tanpa disadari karena tiga jalur berbagi kuota yang sama:
- * lupa sandi, kirim ulang verifikasi, dan verifikasi saat mendaftar.
+ * Plan provider (Brevo 300/hari, Resend 100/hari) adalah batas KERAS yang
+ * dipakai bersama tiga jalur: lupa sandi, kirim-ulang verifikasi, dan
+ * verifikasi saat mendaftar.
  *
- * Angka throttle yang ada TIDAK cukup menahan ini sendiri:
- *   - `throttle:auth` = 10/menit per IP + 5/menit per email;
- *   - broker reset punya throttle 60 detik per akun (`auth.throttle`).
- * Artinya SATU akun yang sudah terdaftar tetap bisa memicu ~1 email/menit
- * (`Password::sendResetLink` mengembalikan RESET_THROTTLED di antaranya, tetapi
- * setiap 60 detik email baru benar-benar dikirim) — 100 email habis dalam
- * kurang dari dua jam, dari satu alamat IP, tanpa perlu banyak akun.
+ * Pola pemakaian yang benar:
  *
- * Karena itu ditambahkan penghitung global per hari. Bila anggaran habis,
- * pengiriman DILEWATI (bukan diulang, bukan failover ke log) dan pemanggil
- * menyatakan terus terang bahwa pengiriman sedang tidak tersedia.
+ *     if ($budget->reserve()) {          // atomik: cek + pesan satu jatah
+ *         try { kirim(); }               // sukses
+ *         catch { $budget->refund(); }   // gagal -> jatah dikembalikan
+ *     }
  *
- * Penghitung disimpan di cache dengan kunci harian dan TTL 1 hari, memakai
- * `RateLimiter` (bukan cache mentah) supaya hitungannya tidak hilang saat
- * `cache:clear` berbeda perilaku antar driver.
+ * JANGAN kembali ke pola lama `consume()` sebelum broker: jatahnya terbakar
+ * untuk email yang tidak pernah terkirim (alamat asing pun), sehingga penyerang
+ * anonim bisa menghabiskan kuota harian dan pengguna sah kehilangan reset.
+ *
+ * RESERVASI ATOMIK (W3A9-MAILBUDGET-HASCAPACITY-RACE): pola
+ * `hasCapacity() -> kirim -> consume()` tidak atomik. Terukur dengan cache file
+ * dan limit 2, enam worker paralel: ENAM email terkirim sementara `used` hanya
+ * 3 — batas harian provider bisa ditembus beberapa kali lipat. Karena itu
+ * cek-dan-pesan dilakukan di dalam `Cache::lock`.
  */
 final class MailBudget
 {
-    /** Kunci RateLimiter untuk hari ini. */
+    /** Nama kunci lock untuk serialisasi cek-dan-pesan. */
+    private const LOCK_KEY = 'mail-budget-reserve';
+
+    /** Batas tunggu lock, detik. Cukup untuk antrean normal; bukan untuk menahan request lama. */
+    private const LOCK_WAIT_SECONDS = 3;
+
     public function key(): string
     {
         return 'mail-budget:'.now()->format('Y-m-d');
@@ -42,9 +48,7 @@ final class MailBudget
 
     public function used(): int
     {
-        $value = RateLimiter::attempts($this->key());
-
-        return (int) $value;
+        return (int) Cache::get($this->key(), 0);
     }
 
     public function remaining(): int
@@ -53,30 +57,64 @@ final class MailBudget
     }
 
     /**
-     * Masih ada jatah hari ini? Diperiksa SEBELUM mengirim supaya email tidak
-     * terlanjur keluar saat anggaran sudah habis. Tidak memakan jatah —
-     * pemakaian dicatat oleh consume() setelah pengiriman benar-benar terjadi.
+     * Pesan satu jatah secara ATOMIK. True bila email boleh dikirim.
+     *
+     * Bila pengiriman kemudian gagal, panggil refund().
      */
-    public function hasCapacity(): bool
+    public function reserve(): bool
     {
-        return $this->remaining() > 0;
+        return $this->withLock(function (): bool {
+            $used = $this->used();
+
+            if ($used >= $this->limit()) {
+                return false;
+            }
+
+            Cache::put($this->key(), $used + 1, now()->addDay());
+
+            return true;
+        });
     }
 
     /**
-     * Pesan satu jatah. True bila email boleh dikirim.
+     * Kembalikan satu jatah yang sudah direservasi tetapi emailnya gagal
+     * terkirim (mis. broker melempar exception).
      */
-    public function consume(): bool
+    public function refund(): void
     {
-        $key = $this->key();
+        $this->withLock(function (): bool {
+            $used = $this->used();
 
-        // Sisa kuota hari ini kurang dari anggaran -> tolak tanpa menambah hit.
-        if (RateLimiter::tooManyAttempts($key, $this->limit())) {
-            return false;
+            if ($used > 0) {
+                Cache::put($this->key(), $used - 1, now()->addDay());
+            }
+
+            return true;
+        });
+    }
+
+    /**
+     * Jalankan operasi di bawah lock. Store tanpa dukungan lock (mis. null)
+     * tetap jalan tanpa serialisasi — lebih baik daripada menolak semua email.
+     *
+     * @param  callable(): bool  $operation
+     */
+    private function withLock(callable $operation): bool
+    {
+        $store = Cache::getStore();
+
+        if (! $store instanceof \Illuminate\Contracts\Cache\LockProvider) {
+            return $operation();
         }
 
-        // decay 24 jam: penghitung mati sendiri walau kunci harian berubah.
-        RateLimiter::hit($key, 86400);
+        $lock = Cache::lock(self::LOCK_KEY, self::LOCK_WAIT_SECONDS + 2);
 
-        return true;
+        try {
+            return $lock->block(self::LOCK_WAIT_SECONDS, $operation) ?? false;
+        } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
+            // Tidak bisa mengunci: perlakukan sebagai "jatah tidak tersedia".
+            // Fail-closed, karena overshoot kuota provider lebih merugikan.
+            return false;
+        }
     }
 }

@@ -58,14 +58,52 @@ class MailBudgetTest extends TestCase
         config(['dmi.mail_daily_budget' => 1]);
         $budget = app(MailBudget::class);
 
-        $this->assertTrue($budget->consume());
-        $this->assertFalse($budget->consume());
+        $this->assertTrue($budget->reserve());
+        $this->assertFalse($budget->reserve());
         $this->assertSame(0, $budget->remaining());
 
         // Hari berikutnya: kunci berubah, anggaran penuh lagi.
         $this->travel(1)->days();
         cache()->flush();
-        $this->assertTrue(app(MailBudget::class)->consume());
+        $this->assertTrue(app(MailBudget::class)->reserve());
+    }
+
+    /**
+     * W3A9-MAILBUDGET-HASCAPACITY-RACE: reservasi harus atomik.
+     *
+     * Pola lama `hasCapacity() -> kirim -> consume()` bisa mengirim lebih banyak
+     * daripada batas (terukur 6 email terkirim dengan limit 2 pada cache file,
+     * enam worker paralel). reserve() menutup celah itu: cek dan pesan terjadi
+     * di dalam satu lock.
+     */
+    public function test_reserve_never_exceeds_the_limit_even_under_repeated_calls(): void
+    {
+        config(['dmi.mail_daily_budget' => 2]);
+        $budget = app(MailBudget::class);
+
+        $granted = 0;
+        for ($i = 0; $i < 10; $i++) {
+            if ($budget->reserve()) {
+                $granted++;
+            }
+        }
+
+        $this->assertSame(2, $granted, 'Reservasi melebihi batas harian.');
+        $this->assertSame(0, $budget->remaining());
+    }
+
+    public function test_refund_returns_an_unused_reservation(): void
+    {
+        config(['dmi.mail_daily_budget' => 1]);
+        $budget = app(MailBudget::class);
+
+        $this->assertTrue($budget->reserve());
+        $this->assertFalse($budget->reserve());
+
+        // Pengiriman gagal -> jatah kembali, satu email sah masih bisa dikirim.
+        $budget->refund();
+        $this->assertSame(1, $budget->remaining());
+        $this->assertTrue($budget->reserve());
     }
 
     public function test_resend_verification_reports_exhausted_budget(): void
@@ -75,7 +113,7 @@ class MailBudgetTest extends TestCase
         $token = $user->createToken('uji')->plainTextToken;
 
         // Pakai jatah pertama untuk jalur lain.
-        app(MailBudget::class)->consume();
+        app(MailBudget::class)->reserve();
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/auth/resend-verification')

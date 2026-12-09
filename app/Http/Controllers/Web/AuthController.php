@@ -291,20 +291,29 @@ class AuthController extends Controller
         // menghabiskan 90/hari dalam hitungan menit dan pengguna sah ikut
         // kehilangan reset.
         $budget = app(\App\Support\MailBudget::class);
-        $withinBudget = $resetAvailability->isAvailable() && $budget->hasCapacity();
+        $reserved = $resetAvailability->isAvailable() && $budget->reserve();
 
-        if ($withinBudget) {
-            $status = Password::sendResetLink(['email' => Str::lower(trim((string) $data['email']))]);
+        if ($reserved) {
+            try {
+                $status = Password::sendResetLink(['email' => Str::lower(trim((string) $data['email']))]);
+            } catch (\Throwable $e) {
+                // Kegagalan infra (mis. tabel token hilang) tidak boleh menjadi
+                // 500 + SQLSTATE: kontrak "pesan seragam" runtuh di jalur gagal.
+                report($e);
+                $budget->refund();
+                $status = null;
+            }
 
-            // Jatah HANYA dipakai bila broker benar-benar mengirim. Status
-            // broker (throttle / email tidak ada) tidak dibedakan ke klien:
-            // kalau throttle terlihat, email terdaftar bisa dideteksi.
-            if ($status === Password::RESET_LINK_SENT) {
-                $budget->consume();
+            // Jatah dikembalikan bila broker TIDAK mengirim (email asing /
+            // throttle). Status tidak dibedakan ke klien.
+            if ($status !== Password::RESET_LINK_SENT) {
+                $budget->refund();
             }
 
             unset($status);
         }
+
+        $withinBudget = $reserved;
 
         // Pesan seragam: tidak membocorkan apakah email terdaftar. Waktu respons
         // juga disamakan (TEMUAN: TIMING-ENUM-FORGOT).

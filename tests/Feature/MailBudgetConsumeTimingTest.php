@@ -64,7 +64,7 @@ class MailBudgetConsumeTimingTest extends TestCase
         config(['dmi.mail_daily_budget' => 1]);
 
         // Habiskan jatah lewat jalur lain.
-        app(MailBudget::class)->consume();
+        app(MailBudget::class)->reserve();
         $this->assertSame(0, app(MailBudget::class)->remaining());
 
         // Pendaftaran tetap berhasil, tetapi TIDAK boleh mengirim email dan
