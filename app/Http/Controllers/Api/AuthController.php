@@ -118,10 +118,19 @@ class AuthController extends Controller
         // jujur lewat `emailVerificationAvailable:false`, dan middleware
         // `verified.if_enforced` tetap no-op supaya pengguna tidak terkunci.
         if ($this->emailVerificationEnabled()) {
-            try {
-                $user->sendEmailVerificationNotification();
-            } catch (\Throwable $e) {
-                report($e);
+            // Registrasi juga mengirim email, jadi WAJIB memakai anggaran yang
+            // sama dengan reset & kirim-ulang verifikasi. Dulu jalur ini tidak
+            // memeriksa apa pun: pendaftaran massal bisa menghabiskan kuota
+            // harian provider tanpa satu pun jatah tercatat.
+            $budget = app(\App\Support\MailBudget::class);
+
+            if ($budget->hasCapacity()) {
+                try {
+                    $user->sendEmailVerificationNotification();
+                    $budget->consume();
+                } catch (\Throwable $e) {
+                    report($e);
+                }
             }
         }
 
@@ -272,16 +281,23 @@ class AuthController extends Controller
         // menjadi oracle keberadaan akun.
         $resetAvailable = $resetAvailability->isAvailable();
 
-        // Anggaran email harian (Resend 100/hari). Diperiksa di sini, bukan
-        // hanya di throttle: satu akun terdaftar tetap bisa memicu ~1 email per
-        // menit, cukup untuk menghabiskan kuota harian dari satu IP.
-        // Status anggaran bersifat global, bukan per email -> tetap seragam.
-        if ($resetAvailable && ! app(\App\Support\MailBudget::class)->consume()) {
+        // Anggaran email harian, diperiksa TANPA memakannya. Memakai jatah di
+        // sini membuat email yang tidak terdaftar pun membakar kuota, sehingga
+        // penyerang anonim bisa menghabiskannya dan pengguna sah kehilangan
+        // reset. Status anggaran global, bukan per email -> tetap seragam.
+        $budget = app(\App\Support\MailBudget::class);
+
+        if ($resetAvailable && ! $budget->hasCapacity()) {
             $resetAvailable = false;
         }
 
         if ($resetAvailable) {
             $status = Password::sendResetLink(['email' => $email]);
+
+            // Jatah dipakai hanya bila broker benar-benar mengirim.
+            if ($status === Password::RESET_LINK_SENT) {
+                $budget->consume();
+            }
 
             // Jangan bocorkan keberadaan akun DAN jangan bocorkan throttle per-email:
             // dulu email terdaftar yang diminta dua kali membalas 429 sementara email

@@ -53,6 +53,16 @@ final class MailBudget
     }
 
     /**
+     * Masih ada jatah hari ini? Diperiksa SEBELUM mengirim supaya email tidak
+     * terlanjur keluar saat anggaran sudah habis. Tidak memakan jatah —
+     * pemakaian dicatat oleh consume() setelah pengiriman benar-benar terjadi.
+     */
+    public function hasCapacity(): bool
+    {
+        return $this->remaining() > 0;
+    }
+
+    /**
      * Pesan satu jatah. True bila email boleh dikirim.
      */
     public function consume(): bool

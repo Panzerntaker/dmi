@@ -285,16 +285,24 @@ class AuthController extends Controller
         // atau tautan menunjuk host internal, jangan tulis baris
         // `password_reset_tokens` yang tidak akan pernah terpakai.
         // Flag ini konstan per instalasi, bukan per email.
-        // Anggaran email harian juga berlaku di jalur web (lihat MailBudget).
-        $withinBudget = $resetAvailability->isAvailable()
-            && app(\App\Support\MailBudget::class)->consume();
+        // Anggaran email harian (App\Support\MailBudget), diperiksa TANPA
+        // memakannya. Dulu `consume()` dipanggil sebelum broker, sehingga email
+        // yang tidak terdaftar pun membakar kuota — penyerang anonim bisa
+        // menghabiskan 90/hari dalam hitungan menit dan pengguna sah ikut
+        // kehilangan reset.
+        $budget = app(\App\Support\MailBudget::class);
+        $withinBudget = $resetAvailability->isAvailable() && $budget->hasCapacity();
 
         if ($withinBudget) {
             $status = Password::sendResetLink(['email' => Str::lower(trim((string) $data['email']))]);
 
-            // Status broker (throttle / email tidak ada) sengaja tidak dibedakan:
-            // kalau throttle terlihat, email terdaftar bisa dideteksi dengan dua
-            // permintaan beruntun.
+            // Jatah HANYA dipakai bila broker benar-benar mengirim. Status
+            // broker (throttle / email tidak ada) tidak dibedakan ke klien:
+            // kalau throttle terlihat, email terdaftar bisa dideteksi.
+            if ($status === Password::RESET_LINK_SENT) {
+                $budget->consume();
+            }
+
             unset($status);
         }
 
