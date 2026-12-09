@@ -81,19 +81,19 @@ class OrchAdminUidAuthorityTest extends TestCase
     {
         Admin::query()->create([
             'uid' => 'usr_belum_ada_pemiliknya',
-            'email' => 'calon.admin@example.com',
+            'email' => 'calon.admin@gmail.com',
             'label' => 'Allowlist tanpa akun',
             'added_by' => 'test',
         ]);
 
         $this->postJson('/api/auth/register', [
             'name' => 'Penyusup Allowlist',
-            'email' => 'calon.admin@example.com',
+            'email' => 'calon.admin@gmail.com',
             'password' => 'RahasiaPanjang123',
             'password_confirmation' => 'RahasiaPanjang123',
         ])->assertCreated();
 
-        $user = User::query()->where('email', 'calon.admin@example.com')->firstOrFail();
+        $user = User::query()->where('email', 'calon.admin@gmail.com')->firstOrFail();
 
         $this->assertSame(
             User::ROLE_MEMBER,

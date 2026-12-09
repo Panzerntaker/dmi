@@ -8,6 +8,7 @@ use App\Models\Admin;
 use App\Models\User;
 use App\Rules\EmailDomainResolves;
 use App\Rules\NotDisposableEmail;
+use App\Rules\GmailAccountEmail;
 use App\Rules\NotReservedEmail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,6 +67,10 @@ class AuthController extends Controller
                 new NotDisposableEmail,
                 new EmailDomainResolves,
                 new NotReservedEmail,
+                // Keputusan Hans: AKUN baru hanya @gmail.com. Pemeriksaan ini
+                // berjalan sebelum cek duplikat, jadi tidak bergantung pada
+                // ada/tidaknya akun -> bukan oracle enumerasi.
+                new GmailAccountEmail,
             ],
             'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
         ]);

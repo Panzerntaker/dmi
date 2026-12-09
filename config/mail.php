@@ -120,14 +120,70 @@ return [
     |--------------------------------------------------------------------------
     | Apakah pengiriman email benar-benar berjalan
     |--------------------------------------------------------------------------
-    | Driver `log`/`array` menulis email ke berkas atau menelannya, sehingga
-    | tautan verifikasi & reset tidak pernah sampai ke pengguna. Penegakan
-    | "email harus terverifikasi" hanya masuk akal bila nilai ini true.
+    | Nilai ini dipakai untuk tiga hal yang harus konsisten satu sama lain:
+    |   1. `passwordResetAvailable` di UI/API — jangan menjanjikan tautan reset
+    |      bila emailnya tidak mungkin berangkat;
+    |   2. guard yang mencegah pembuatan baris `password_reset_tokens` percuma;
+    |   3. `EnsureEmailVerifiedWhenEnforced` — gerbang verifikasi email hanya
+    |      masuk akal bila email benar-benar terkirim.
+    |
+    | TRUE hanya bila mailer adalah transport nyata DAN kredensialnya lengkap.
+    | Alasan tiap penolakan:
+    |
+    |   - `log`/`array`  : email ditulis ke berkas / ditelan. Dengan
+    |                      LOG_LEVEL=warning isinya bahkan tidak tercatat,
+    |                      karena LogTransport menulis di level `debug`.
+    |   - `failover`     : smtp lalu log. Kegagalan SMTP berubah menjadi email
+    |                      yang hilang diam-diam tanpa error ke pengguna —
+    |                      persis kondisi yang membuat reset "terlihat
+    |                      berhasil" padahal tautan tidak pernah sampai.
+    |   - kredensial kosong (username/password/host) atau From kosong:
+    |                      transport akan gagal saat runtime; lebih jujur
+    |                      menyatakan belum terkonfigurasi.
+    |   - From di domain surel publik (gmail.com dll): SPF/DKIM domain
+    |                      pengirim tidak akan cocok, email masuk spam atau
+    |                      ditolak provider penerima.
     */
-    'delivery_configured' => ! in_array(
-        strtolower((string) env('MAIL_MAILER', 'log')),
-        ['log', 'array'],
-        true
-    ),
+    'delivery_configured' => (static function (): bool {
+        $mailer = strtolower(trim((string) env('MAIL_MAILER', 'log')));
+
+        // Transport yang menelan email atau menyembunyikan kegagalan.
+        if (in_array($mailer, ['log', 'array', 'failover'], true)) {
+            return false;
+        }
+
+        $from = strtolower(trim((string) env('MAIL_FROM_ADDRESS', '')));
+
+        if ($from === '' || ! str_contains($from, '@')) {
+            return false;
+        }
+
+        // From di domain surel gratis: SPF/DKIM pengirim tidak akan cocok.
+        $fromDomain = substr($from, strrpos($from, '@') + 1);
+        if (in_array($fromDomain, ['gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com'], true)) {
+            return false;
+        }
+
+        // Untuk SMTP, semua bagian koneksi wajib terisi. Dipakai Resend:
+        // MAIL_HOST=smtp.resend.com, MAIL_USERNAME=resend,
+        // MAIL_PASSWORD=<RESEND_API_KEY>.
+        if ($mailer === 'smtp') {
+            $host = trim((string) env('MAIL_HOST', ''));
+            $username = trim((string) env('MAIL_USERNAME', ''));
+            $password = (string) env('MAIL_PASSWORD', '');
+
+            return $host !== '' && $username !== '' && $password !== '';
+        }
+
+        // Transport API (resend native/ses/postmark/mailgun): butuh kuncinya.
+        // CATATAN: transport `resend` native memerlukan paket
+        // `resend/resend-php` yang belum terpasang di repo ini; jalur yang
+        // dipakai adalah SMTP di atas.
+        if ($mailer === 'resend') {
+            return trim((string) env('RESEND_API_KEY', '')) !== '';
+        }
+
+        return true;
+    })(),
 
 ];

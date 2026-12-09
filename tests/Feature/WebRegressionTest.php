@@ -219,7 +219,7 @@ class WebRegressionTest extends TestCase
         // (tanpa auto-login, agar email terdaftar & baru tidak bisa dibedakan).
         $this->post('/daftar-akun', [
             'name' => 'Peserta Baru',
-            'email' => 'peserta.web@example.com',
+            'email' => 'peserta.web@gmail.com',
             'password' => 'SandiPeserta!123',
             'password_confirmation' => 'SandiPeserta!123',
         ])->assertRedirect('/masuk');
@@ -229,7 +229,7 @@ class WebRegressionTest extends TestCase
         // Login lewat /masuk.
 
         $this->post('/masuk', [
-            'email' => 'peserta.web@example.com',
+            'email' => 'peserta.web@gmail.com',
             'password' => 'SandiPeserta!123',
         ])->assertRedirect('/akun');
 
@@ -241,7 +241,7 @@ class WebRegressionTest extends TestCase
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'name' => 'Peserta Baru',
-            'email' => 'peserta.web@example.com',
+            'email' => 'peserta.web@gmail.com',
             'phone' => '081234567899',
             'affiliation' => 'Umum',
             'consent' => '1',
@@ -262,7 +262,7 @@ class WebRegressionTest extends TestCase
             ->assertNotFound();
 
         // Pemilik membatalkan -> status cancelled & kursi kembali ke 3.
-        $member = User::query()->where('email', 'peserta.web@example.com')->firstOrFail();
+        $member = User::query()->where('email', 'peserta.web@gmail.com')->firstOrFail();
         $this->actingAs($member)
             ->patch('/akun/pendaftaran/'.$registration->reg_code.'/batal')
             ->assertRedirect();

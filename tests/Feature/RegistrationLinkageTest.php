@@ -211,12 +211,12 @@ class RegistrationLinkageTest extends TestCase
         $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.63'])
             ->postJson('/api/auth/register', [
                 'name' => 'Belum Verifikasi',
-                'email' => 'belum.verifikasi@example.com',
+                'email' => 'belum.verifikasi@gmail.com',
                 'password' => 'Rahasia123!',
                 'password_confirmation' => 'Rahasia123!',
             ])->assertCreated();
 
-        $user = User::query()->where('email', 'belum.verifikasi@example.com')->firstOrFail();
+        $user = User::query()->where('email', 'belum.verifikasi@gmail.com')->firstOrFail();
         $this->assertNull($user->email_verified_at, 'Akun baru tidak boleh dicap terverifikasi.');
         $this->assertFalse($user->hasVerifiedEmail());
 

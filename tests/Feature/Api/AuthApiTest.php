@@ -16,7 +16,7 @@ class AuthApiTest extends TestCase
     {
         $response = $this->postJson('/api/auth/register', [
             'name' => 'Peserta Baru',
-            'email' => 'Peserta.Baru@Example.com',
+            'email' => 'Peserta.Baru@Gmail.com',
             'password' => 'Rahasia123!',
             'password_confirmation' => 'Rahasia123!',
         ]);
@@ -27,22 +27,22 @@ class AuthApiTest extends TestCase
         $response->assertJsonMissingPath('token');
         $response->assertJsonMissingPath('user');
 
-        $this->assertDatabaseHas('users', ['email' => 'peserta.baru@example.com', 'role' => 'member']);
+        $this->assertDatabaseHas('users', ['email' => 'peserta.baru@gmail.com', 'role' => 'member']);
 
         // Akun yang baru dibuat bisa langsung dipakai lewat endpoint login.
         $this->postJson('/api/auth/login', [
-            'email' => 'peserta.baru@example.com',
+            'email' => 'peserta.baru@gmail.com',
             'password' => 'Rahasia123!',
         ])->assertOk()->assertJsonStructure(['user' => ['uid', 'email', 'displayName', 'role', 'emailVerified'], 'token']);
     }
 
     public function test_register_duplicate_email_response_is_indistinguishable(): void
     {
-        User::factory()->create(['email' => 'ganda@example.com']);
+        User::factory()->create(['email' => 'ganda@gmail.com']);
 
         $payload = [
             'name' => 'Peserta Ganda',
-            'email' => 'ganda@example.com',
+            'email' => 'ganda@gmail.com',
             'password' => 'Rahasia123!',
             'password_confirmation' => 'Rahasia123!',
         ];
@@ -54,7 +54,7 @@ class AuthApiTest extends TestCase
 
         $fresh = $this->postJson('/api/auth/register', [
             'name' => 'Peserta Lain',
-            'email' => 'lain@example.com',
+            'email' => 'lain@gmail.com',
             'password' => 'Rahasia123!',
             'password_confirmation' => 'Rahasia123!',
         ]);

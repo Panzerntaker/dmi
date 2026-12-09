@@ -92,7 +92,7 @@ class SecurityHardeningTest extends TestCase
 
     public function test_registration_response_is_identical_for_new_and_existing_email(): void
     {
-        User::factory()->create(['email' => 'sudah.ada@example.com']);
+        User::factory()->create(['email' => 'sudah.ada@gmail.com']);
 
         $payload = [
             'name' => 'Peserta Uji',
@@ -100,18 +100,18 @@ class SecurityHardeningTest extends TestCase
             'password_confirmation' => 'RahasiaAman1',
         ];
 
-        $existing = $this->post('/daftar-akun', $payload + ['email' => 'sudah.ada@example.com']);
+        $existing = $this->post('/daftar-akun', $payload + ['email' => 'sudah.ada@gmail.com']);
         $existing->assertRedirect('/masuk');
         $existing->assertSessionHas('status');
         $this->assertGuest();
 
-        $baru = $this->post('/daftar-akun', $payload + ['email' => 'baru.uji@example.com']);
+        $baru = $this->post('/daftar-akun', $payload + ['email' => 'baru.uji@gmail.com']);
         $baru->assertRedirect('/masuk');
         $baru->assertSessionHas('status');
         $this->assertGuest();
 
         // Hanya email baru yang membuat akun; pesan & tujuan redirect sama.
-        $this->assertSame(1, User::query()->where('email', 'baru.uji@example.com')->count());
+        $this->assertSame(1, User::query()->where('email', 'baru.uji@gmail.com')->count());
     }
 
     public function test_registration_enforces_stronger_password_policy(): void
