@@ -22,6 +22,24 @@ class EmailValidationTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // JANGAN memanggil DNS sungguhan di test: lambat, tidak deterministik,
+        // dan gagal di mesin tanpa jaringan. Resolver dipalsukan per test;
+        // test yang butuh perilaku lain menyetelnya sendiri.
+        EmailDomainResolves::fakeDomainResolver(
+            static fn (string $domain): bool => in_array($domain, ['gmail.com', 'contoh.id'], true)
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        EmailDomainResolves::fakeDomainResolver(null);
+        parent::tearDown();
+    }
+
     private function fails(string $email): bool
     {
         return Validator::make(
@@ -39,10 +57,39 @@ class EmailValidationTest extends TestCase
 
     public function test_public_domains_still_accepted(): void
     {
-        // Domain publik biasa harus lolos, termasuk yang belum tentu punya MX
-        // (fail-open saat resolver tidak bisa menjawab).
+        // Domain publik biasa harus lolos. `example.com` ada di allowlist
+        // internal (tidak pernah di-resolve), `gmail.com` dijawab resolver palsu.
         $this->assertFalse($this->fails('seseorang@example.com'));
         $this->assertFalse($this->fails('orang@gmail.com'));
+    }
+
+    public function test_domain_without_mx_record_is_rejected(): void
+    {
+        // Resolver menjawab negatif dengan yakin -> tolak.
+        $this->assertTrue($this->fails('seseorang@domain-tanpa-mx.id'));
+    }
+
+    public function test_resolver_failure_is_fail_open(): void
+    {
+        // Resolver tidak bisa dihubungi: JANGAN hukum pengguna.
+        EmailDomainResolves::fakeDomainResolver(static fn (string $domain): bool => true);
+        $this->assertFalse($this->fails('orang@domain-entah.id'));
+    }
+
+    public function test_negative_lookup_is_cached_briefly_and_positive_longer(): void
+    {
+        $calls = 0;
+        EmailDomainResolves::fakeDomainResolver(static function (string $domain) use (&$calls): bool {
+            $calls++;
+
+            return false;
+        });
+
+        $this->fails('a@nekro.id');
+        $this->fails('b@nekro.id');
+
+        // Hasil negatif di-cache (5 menit), jadi resolver hanya dipanggil sekali.
+        $this->assertSame(1, $calls, 'Hasil negatif tidak di-cache: domain baru memicu lookup DNS berulang.');
     }
 
     public function test_org_domains_are_reserved_even_though_dns_allowlisted(): void

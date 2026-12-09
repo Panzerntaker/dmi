@@ -166,12 +166,47 @@ if [ "$STALE" != "0" ]; then
     note "artefak tes basi di server dihapus: $STALE entri (tests/, phpunit.xml, .phpunit.result.cache)"
 fi
 
-say "3. Migrasi & bersihkan cache Laravel"
+say "3. Migrasi & bangun cache Laravel"
 ssh "$TARGET" "set -e
     cd '$DEST'
     sudo -u '$WEB_USER' $PHP_BIN artisan migrate --force
+    # Clear lalu BANGUN ULANG. Dulu hanya `optimize:clear`, sehingga config /
+    # route / view cache tidak pernah ada di produksi: setiap request membaca
+    # ulang seluruh config/*.php dan me-render ulang view terkompilasi dari nol.
+    # Di VPS 1,8 GB dengan 24 worker itu biaya tetap yang tidak perlu.
     sudo -u '$WEB_USER' $PHP_BIN artisan optimize:clear
+    sudo -u '$WEB_USER' $PHP_BIN artisan config:cache
+    sudo -u '$WEB_USER' $PHP_BIN artisan route:cache
+    sudo -u '$WEB_USER' $PHP_BIN artisan view:cache
+    sudo -u '$WEB_USER' $PHP_BIN artisan event:cache
 "
+note "config/route/view/event cache dibangun ulang"
+
+# Dependensi: /vendor/ di-exclude dari rsync, jadi bump composer.lock TIDAK
+# pernah sampai ke server. Dulu tidak ada langkah ini sama sekali dan smoke
+# test tetap 200 walau kode memanggil library yang belum terpasang. Sekarang:
+# - lock berubah sejak deploy terakhir -> composer install (wajib);
+# - vendor hilang padahal kode ada -> gagal keras, jangan sajikan situs rusak.
+say "3b. Sinkronisasi dependensi (composer)"
+LOCK_HASH="\$(sha1sum composer.lock 2>/dev/null | cut -d' ' -f1)"
+REMOTE_LOCK="$(ssh "$TARGET" "test -f '$DEST/storage/app/deployed-composer-lock' && cat '$DEST/storage/app/deployed-composer-lock' || echo belum-pernah")"
+REMOTE_VENDOR="$(ssh "$TARGET" "test -d '$DEST/vendor/laravel' && echo ada || echo hilang")"
+
+if [ "$REMOTE_VENDOR" = "hilang" ]; then
+    die "vendor/ tidak ada di server. Jalankan composer install manual lebih dulu, jangan deploy di atas instalasi rusak."
+fi
+
+if [ "$LOCK_HASH" != "$REMOTE_LOCK" ]; then
+    note "composer.lock berubah (lokal $LOCK_HASH, server $REMOTE_LOCK) -> composer install"
+    ssh "$TARGET" "set -e
+        cd '$DEST'
+        COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader --no-interaction
+    "
+    ssh "$TARGET" "printf '%s' '$LOCK_HASH' > '$DEST/storage/app/deployed-composer-lock'"
+    note "composer install selesai"
+else
+    note "composer.lock tidak berubah; composer install dilewati"
+fi
 
 say "4. Reload $FPM_SERVICE (opcache.validate_timestamps=0)"
 ssh "$TARGET" "systemctl reload '$FPM_SERVICE' && systemctl is-active '$FPM_SERVICE'"

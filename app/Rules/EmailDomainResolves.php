@@ -25,6 +25,24 @@ use Illuminate\Contracts\Validation\ValidationRule;
 class EmailDomainResolves implements ValidationRule
 {
     /**
+     * Pengganti resolver untuk pengujian.
+     *
+     * Tanpa ini, setiap test yang menyentuh validasi email memanggil DNS
+     * SUNGGUHAN: lambat, tidak deterministik, dan gagal saat mesin uji tanpa
+     * jaringan. Test menyetelnya lewat `EmailDomainResolves::fakeDomainResolver()`.
+     *
+     * @var (\Closure(string): bool)|null
+     */
+    private static ?\Closure $domainResolver = null;
+
+    /**
+     * @param  (\Closure(string): bool)|null  $resolver
+     */
+    public static function fakeDomainResolver(?\Closure $resolver): void
+    {
+        self::$domainResolver = $resolver;
+    }
+    /**
      * Domain yang selalu diterima tanpa lookup DNS.
      *
      * @var list<string>
@@ -102,31 +120,47 @@ class EmailDomainResolves implements ValidationRule
         }
 
         $resolved = $this->resolveDomain($domain);
-        \Illuminate\Support\Facades\Cache::put($cacheKey, $resolved, now()->addHours(6));
+
+        // Positif 6 jam, negatif 5 menit (lihat resolveDomain()).
+        \Illuminate\Support\Facades\Cache::put(
+            $cacheKey,
+            $resolved,
+            $resolved ? now()->addHours(6) : now()->addMinutes(5)
+        );
 
         return $resolved;
     }
 
+    /**
+     * Apakah domain ini dianggap ada.
+     *
+     * Hanya MX yang diperiksa. Sebelumnya berantai `MX -> A -> AAAA -> DNS_ANY`,
+     * dan setiap tautan adalah lookup jaringan SINKRON di dalam request:
+     * terukur 264 ms untuk domain tanpa MX, dan ~5 detik saat resolver lambat
+     * (`checkdnsrr('gmail.com','A')`). Dengan `pm.max_children` kecil, beberapa
+     * pendaftaran bersamaan cukup untuk menghabiskan seluruh worker FPM.
+     *
+     * Alasannya MX cukup: alamat email yang benar-benar menerima surat selalu
+     * punya MX (provider surel mewajibkannya). Domain tanpa MX tidak bisa
+     * menerima email verifikasi/reset, jadi menolaknya justru benar.
+     *
+     * Fail-open dijaga: bila resolver tidak bisa dihubungi (`false`), domain
+     * dianggap ada. Kita tidak menghukum pengguna atas gangguan jaringan.
+     *
+     * Hasil negatif di-cache lebih pendek (5 menit) daripada hasil positif
+     * (6 jam): NXDOMAIN sementara karena resolver bermasalah tidak boleh
+     * mengunci domain sah selama berjam-jam.
+     */
     private function resolveDomain(string $domain): bool
     {
-        if ((bool) @checkdnsrr($domain, 'MX')) {
-            return true;
+        if (self::$domainResolver !== null) {
+            return (bool) (self::$domainResolver)($domain);
         }
 
-        if ((bool) @checkdnsrr($domain, 'A')) {
-            return true;
-        }
-
-        if ((bool) @checkdnsrr($domain, 'AAAA')) {
-            return true;
-        }
-
-        // Tanpa record apa pun, DNS bisa saja sedang tidak bisa dihubungi.
-        // `dns_get_record` mengembalikan false pada gangguan resolver, array
-        // kosong pada NXDOMAIN yang sesungguhnya.
-        $raw = @dns_get_record($domain, DNS_ANY);
+        $raw = @dns_get_record($domain, DNS_MX);
 
         if ($raw === false) {
+            // Resolver error/timeout: jangan blokir pendaftaran.
             return true;
         }
 

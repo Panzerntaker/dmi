@@ -4,9 +4,11 @@
     $isHome = $routeName === 'home';
     $homePrefix = $isHome ? '' : url('/');
     $user = auth()->user();
-    $isAdminUser = $user !== null
-        && $user->isAdmin()
-        && \App\Models\Admin::query()->where('email', $user->email)->orWhere('uid', $user->uid)->exists();
+    // Satu sumber kebenaran otoritas: Admin::grantsAdmin() (role admin DAN
+    // baris allowlist ber-uid sama). Sebelumnya layout ini menyusun ulang
+    // syaratnya sendiri dengan `email OR uid`, sehingga tampilan "masuk sebagai
+    // admin" bisa berbeda dari gerbang yang sebenarnya menolak.
+    $isAdminUser = $user !== null && \App\Models\Admin::grantsAdmin($user);
 @endphp
 <!DOCTYPE html>
 <html lang="id">
