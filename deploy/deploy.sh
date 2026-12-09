@@ -188,7 +188,7 @@ note "config/route/view/event cache dibangun ulang"
 # - lock berubah sejak deploy terakhir -> composer install (wajib);
 # - vendor hilang padahal kode ada -> gagal keras, jangan sajikan situs rusak.
 say "3b. Sinkronisasi dependensi (composer)"
-LOCK_HASH="\$(sha1sum composer.lock 2>/dev/null | cut -d' ' -f1)"
+LOCK_HASH="$(sha1sum composer.lock 2>/dev/null | cut -d' ' -f1)"
 REMOTE_LOCK="$(ssh "$TARGET" "test -f '$DEST/storage/app/deployed-composer-lock' && cat '$DEST/storage/app/deployed-composer-lock' || echo belum-pernah")"
 REMOTE_VENDOR="$(ssh "$TARGET" "test -d '$DEST/vendor/laravel' && echo ada || echo hilang")"
 
