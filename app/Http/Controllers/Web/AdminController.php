@@ -1209,12 +1209,45 @@ class AdminController extends Controller
                     ->whereIn('status', Registration::HOLDING_STATUSES)
                     ->count();
 
+                $newLabel = trim((string) $data['batch_label']);
+                $oldLabel = (string) ($firstBatch?->label ?? '');
+
                 $batchPayload = [
-                    'label' => trim((string) $data['batch_label']),
+                    'label' => $newLabel,
                     'place' => trim((string) $data['batch_place']),
                     'seats' => $seats,
                     'capacity' => max($seats + $held, (int) ($firstBatch->capacity ?? 0)),
                 ];
+
+                // Rename label WAJIB memigrasikan `registrations.batch_label`.
+                //
+                // Akuntansi kursi mencari batch lewat (program_id,label). Bila
+                // label batch diganti tanpa memindahkan baris pendaftaran, baris
+                // lama menunjuk label yang tidak ada: `SeatQuotaService::
+                // releaseSeats()` tidak menemukan batch lalu RETURN SENYAP, jadi
+                // pembatalan tidak pernah mengembalikan kursi (NEW-01 /
+                // W3A9-WEBPANEL-RENAME-ORPHAN).
+                if ($firstBatch !== null && $oldLabel !== '' && $newLabel !== $oldLabel) {
+                    // Tolak tabrakan label: dua batch berlabel sama membuat
+                    // pencarian `first()` memilih baris arbitrer.
+                    $collision = ProgramBatch::query()
+                        ->where('program_id', $program->id)
+                        ->where('label', $newLabel)
+                        ->whereKeyNot($firstBatch->getKey())
+                        ->exists();
+
+                    if ($collision) {
+                        throw ValidationException::withMessages([
+                            'batch_label' => 'Batch dengan label "'.$newLabel.'" sudah ada pada program ini.',
+                        ]);
+                    }
+
+                    Registration::query()
+                        ->where('program_id', $program->id)
+                        ->where('batch_label', $oldLabel)
+                        ->update(['batch_label' => $newLabel]);
+                }
+
                 if ($firstBatch !== null) {
                     $firstBatch->fill($batchPayload)->save();
                 } else {

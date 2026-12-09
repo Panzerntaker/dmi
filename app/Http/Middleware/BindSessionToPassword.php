@@ -220,9 +220,13 @@ class BindSessionToPassword
 
     private function store(Request $request, string $uid): void
     {
+        // Hash SEGAR dari database, bukan dari instance User yang di-cache guard.
+        // Instance itu bisa memegang hash sebelum perubahan, sehingga cap yang
+        // ditulis tidak cocok dengan kenyataan dan pengguna ter-logout palsu
+        // pada request berikutnya (W3A9-STORE-CAP-INSTANCE-HASH).
         $request->session()->put([
             'password_uid_web' => $uid,
-            'password_hash_web' => (string) $request->user()?->getAuthPassword(),
+            'password_hash_web' => $this->currentHash($request),
         ]);
     }
 

@@ -74,6 +74,17 @@ class AuthController extends Controller
         $displayName = trim((string) ($data['display_name'] ?? $data['name']));
         $email = Str::lower(trim((string) $data['email']));
 
+        // Apakah verifikasi email bisa dikirim SEKARANG. Dihitung sebelum cabang
+        // duplikat dan dipakai di KEDUA respons, supaya nilainya tidak bergantung
+        // pada ada/tidaknya akun — kalau berbeda, field ini sendiri menjadi
+        // oracle enumerasi yang justru ditutup oleh respons seragam.
+        //
+        // Isinya keadaan instalasi (mailer aktif + sisa jatah harian), bukan
+        // nasib satu email: dua pendaftaran berurutan pada keadaan yang sama
+        // mendapat nilai sama.
+        $verificationAvailable = $this->emailVerificationEnabled()
+            && app(\App\Support\MailBudget::class)->remaining() > 0;
+
         // Respons SERAGAM untuk email baru maupun yang sudah terdaftar.
         //
         // Endpoint ini sengaja TIDAK lagi menerbitkan token dan TIDAK
@@ -90,6 +101,7 @@ class AuthController extends Controller
 
             return response()->json([
                 'message' => self::REGISTER_GENERIC_MESSAGE,
+                'emailVerificationAvailable' => $verificationAvailable,
             ], 201);
         }
 
@@ -138,6 +150,7 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => self::REGISTER_GENERIC_MESSAGE,
+            'emailVerificationAvailable' => $verificationAvailable,
         ], 201);
     }
 

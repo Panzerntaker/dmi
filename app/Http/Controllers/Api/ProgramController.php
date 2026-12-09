@@ -272,6 +272,20 @@ class ProgramController extends Controller
             $payload['end_date'] = $batch['endDate'] ?? ($target->end_date ?? ($dates['endDate'] ?? null));
 
             if ($target !== null) {
+                // Rename label lewat `id` WAJIB memigrasikan
+                // `registrations.batch_label`. Akuntansi kursi mencari batch
+                // lewat (program_id,label); label lama yang ditinggalkan membuat
+                // `SeatQuotaService::releaseSeats()` tidak menemukan batch lalu
+                // return senyap — pembatalan tidak mengembalikan kursi (NEW-01).
+                $oldLabel = (string) $target->label;
+
+                if ($oldLabel !== $label) {
+                    Registration::query()
+                        ->where('program_id', $program->id)
+                        ->where('batch_label', $oldLabel)
+                        ->update(['batch_label' => $label]);
+                }
+
                 $target->fill($payload)->save();
                 $keepIds[] = $target->getKey();
             } else {
