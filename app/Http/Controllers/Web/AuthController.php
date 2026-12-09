@@ -11,6 +11,7 @@ use App\Rules\NotDisposableEmail;
 use App\Rules\GmailAccountEmail;
 use App\Rules\NotReservedEmail;
 use App\Services\SeatQuotaService;
+use App\Support\LoginLockout;
 use App\Support\PasswordResetAvailability;
 use App\Support\ResponseFloor;
 use Illuminate\Contracts\View\View;
@@ -62,8 +63,6 @@ class AuthController extends Controller
 
         $email = strtolower(trim((string) $credentials['email']));
         $throttleKey = 'login:'.$email.'|'.$request->ip();
-        $lockKey = 'login-lock:'.sha1($email);
-        $failKey = 'login-fail:'.sha1($email);
 
         // Kunci per akun (bukan hanya per IP): menutup brute force terdistribusi
         // yang memakai banyak IP terhadap satu email admin.
@@ -73,8 +72,10 @@ class AuthController extends Controller
         // dievaluasi: kata sandi salah dibalas 429, kata sandi benar dibalas
         // 200+login. Itu meninggalkan oracle 200-vs-429 per tebakan dan membuat
         // kunci praktis tidak menahan brute force — hanya mengganti pesannya.
-        $lock = Cache::get($lockKey);
-        $isLocked = is_array($lock) && (int) ($lock['until'] ?? 0) > time();
+        // Kunci per akun dipakai BERSAMA API (App\Support\LoginLockout).
+        // Dulu web dan API punya kunci cache sendiri-sendiri dengan ambang
+        // berbeda, sehingga jatah tebakan efektif menjadi gabungan keduanya.
+        $isLocked = LoginLockout::isLocked($email);
 
         if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
             throw ValidationException::withMessages([
@@ -88,7 +89,7 @@ class AuthController extends Controller
             $existing = User::query()->where('email', $email)->first();
             Hash::check($credentials['password'], $existing?->password ?? self::DUMMY_HASH);
 
-            $minutes = max(1, (int) ceil(((int) $lock['until'] - time()) / 60));
+            $minutes = LoginLockout::remainingMinutes($email);
             Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'minutes' => $minutes]);
 
             throw ValidationException::withMessages([
@@ -111,14 +112,9 @@ class AuthController extends Controller
         if (! $ok) {
             RateLimiter::hit($throttleKey, 300);
 
-            if (! Cache::has($failKey)) {
-                Cache::put($failKey, 0, now()->addMinutes(15));
-            }
-            $fails = (int) Cache::increment($failKey);
+            $fails = LoginLockout::registerFailure($email);
 
-            if ($fails >= self::MAX_LOGIN_FAILURES) {
-                Cache::put($lockKey, ['until' => time() + self::LOGIN_LOCK_SECONDS], now()->addMinutes(15));
-                Cache::forget($failKey);
+            if ($fails >= LoginLockout::MAX_FAILURES) {
                 Log::warning('auth.account_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'failures' => $fails]);
             } else {
                 Log::info('auth.login_failed', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'failures' => $fails]);
@@ -129,8 +125,7 @@ class AuthController extends Controller
             ]);
         }
 
-        Cache::forget($failKey);
-        Cache::forget($lockKey);
+        LoginLockout::clear($email);
         RateLimiter::clear($throttleKey);
         $request->session()->regenerate();
 
@@ -270,11 +265,6 @@ class AuthController extends Controller
      */
     private const DUMMY_HASH = '$argon2id$v=19$m=19456,t=2,p=1$MFA0TWNubzIvTk5WamdRRg$KgZGlaxkbleQzrPymXmkRdKj/d5IvaCsZXUziyjL/64';
 
-    /** Ambang kunci akun: 5 kegagalan dalam 15 menit mengunci login 10 menit. */
-    private const MAX_LOGIN_FAILURES = 5;
-
-    private const LOGIN_LOCK_SECONDS = 600;
-
     public function showForgotForm(PasswordResetAvailability $resetAvailability): View
     {
         return view('auth.forgot-password', [
@@ -335,6 +325,9 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
         ]);
 
+        /** @var string|null $resettingUserId uid pemilik kata sandi yang direset */
+        $resettingUserId = null;
+
         $status = Password::reset(
             [
                 'token' => (string) $data['token'],
@@ -342,13 +335,15 @@ class AuthController extends Controller
                 'password' => (string) $data['password'],
                 'password_confirmation' => (string) $request->input('password_confirmation'),
             ],
-            function (User $user, string $password): void {
+            function (User $user, string $password) use (&$resettingUserId): void {
                 $user->forceFill([
                     'password' => $password,
                     'remember_token' => Str::random(60),
                 ])->save();
 
                 $user->tokens()->delete();
+
+                $resettingUserId = (string) $user->getKey();
             }
         );
 
@@ -362,12 +357,22 @@ class AuthController extends Controller
 
         Log::info('auth.password_reset', ['email_hash' => sha1(strtolower((string) $data['email'])), 'ip' => $request->ip()]);
 
-        // Sesi web yang dipakai untuk reset ini diakhiri paksa. Password sudah
-        // berganti, jadi sesi ini memegang kredensial lama; membiarkannya berarti
-        // perangkat yang mungkin ditinggalkan dalam keadaan masuk tetap aktif.
-        // Sesi/perangkat LAIN dimatikan oleh AuthenticateSession (hash kata sandi
-        // di sesi tidak lagi cocok dengan hash sekarang).
-        if ($request->hasSession()) {
+        // Sesi web yang dipakai untuk reset ini diakhiri paksa HANYA bila sesi
+        // itu memang milik akun yang kata sandinya baru diganti. Password sudah
+        // berganti, jadi sesi tersebut memegang kredensial lama.
+        //
+        // Jangan logout tanpa syarat: orang yang sedang masuk sebagai A bisa
+        // membuka tautan reset milik B (mis. di perangkat bersama), dan A tidak
+        // boleh ikut terlempar. Sesi milik B di perangkat lain dimatikan oleh
+        // BindSessionToPassword (hash di sesinya tidak lagi cocok).
+        $current = Auth::guard('web')->user();
+
+        if (
+            $request->hasSession()
+            && $current !== null
+            && $resettingUserId !== null
+            && (string) $current->getKey() === $resettingUserId
+        ) {
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();

@@ -197,9 +197,9 @@ class SeatHoldAndLockoutTest extends TestCase
 
         $user = User::factory()->create(['password' => 'Rahasia123!']);
 
-        // 10 kegagalan dari IP BERBEDA — limiter per IP tidak pernah tercapai,
+        // 5 kegagalan dari IP BERBEDA — limiter per IP tidak pernah tercapai,
         // tetapi penghitung per akun harus tetap mengunci.
-        for ($i = 1; $i <= 10; $i++) {
+        for ($i = 1; $i <= 5; $i++) {
             $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$i])
                 ->postJson('/api/auth/login', [
                     'email' => $user->email,
@@ -242,15 +242,14 @@ class SeatHoldAndLockoutTest extends TestCase
         Cache::flush();
 
         $user = User::factory()->create(['password' => 'Rahasia123!']);
-        $lockKey = 'login:fail:'.sha1($user->email);
 
-        for ($i = 0; $i < 10; $i++) {
+        for ($i = 0; $i < 5; $i++) {
             $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.($i + 1)])
                 ->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'salah'])
                 ->assertStatus(422);
         }
 
-        $untilBefore = (int) Cache::get($lockKey.':until');
+        $untilBefore = (int) Cache::get(\App\Support\LoginLockout::class === null ? '' : 'login-fail:'.sha1(strtolower(trim($user->email))).':until');
         $this->assertGreaterThan(time(), $untilBefore, 'Kunci per akun tidak terbentuk.');
 
         for ($i = 0; $i < 3; $i++) {
@@ -261,7 +260,7 @@ class SeatHoldAndLockoutTest extends TestCase
 
         $this->assertSame(
             $untilBefore,
-            (int) Cache::get($lockKey.':until'),
+            (int) Cache::get('login-fail:'.sha1(strtolower(trim($user->email))).':until'),
             'Percobaan selama kunci memperpanjang jendela kunci.'
         );
     }

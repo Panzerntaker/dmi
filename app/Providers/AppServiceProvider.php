@@ -213,11 +213,13 @@ class AppServiceProvider extends ServiceProvider
 
         // Login: burst per IP saja.
         //
-        // Limiter per AKUN di sini sempat menjadi DoS tertarget: lima percobaan
-        // salah milik penyerang menghabiskan kuota akun, sehingga kata sandi
-        // BENAR ikut ditolak selama jendela. Perlindungan brute force per akun
-        // sekarang dipegang penghitung `login:fail:<sha1(email)>` di controller
-        // — yang hanya menahan percobaan SALAH dan melayani kredensial benar.
+        // Limiter per AKUN tidak dipasang di sini karena ia tidak bisa
+        // membedakan percobaan salah dari yang benar: lima salah ketik milik
+        // penyerang akan menghabiskan kuota akun dan menolak pemiliknya.
+        // Perlindungan brute force per akun dipegang App\Support\LoginLockout
+        // (satu kunci untuk web DAN API), yang HANYA menghitung kredensial
+        // salah dan, sejak AUTH380-06, menolak SEMUA kata sandi selama kunci
+        // aktif — termasuk yang benar — supaya tidak ada oracle 200-vs-429.
         RateLimiter::for('login', function (Request $request): array {
             return [
                 // 10/menit per IP (bukan 5): cukup untuk salah ketik wajar di

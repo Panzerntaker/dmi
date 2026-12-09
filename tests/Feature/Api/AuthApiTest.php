@@ -159,9 +159,9 @@ class AuthApiTest extends TestCase
     {
         $user = User::factory()->create(['email' => 'brute@example.com', 'password' => 'Rahasia123!']);
 
-        // Sepuluh kegagalan dari IP berbeda: limiter per IP tidak tercapai,
-        // penghitung per akun yang mengunci.
-        for ($i = 1; $i <= 10; $i++) {
+        // Lima kegagalan dari IP berbeda: limiter per IP tidak tercapai,
+        // penghitung per akun yang mengunci (LoginLockout: 5 / 600 detik).
+        for ($i = 1; $i <= 5; $i++) {
             $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$i])
                 ->postJson('/api/auth/login', [
                     'email' => 'brute@example.com',

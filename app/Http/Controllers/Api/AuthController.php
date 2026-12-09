@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
+use App\Support\LoginLockout;
 use App\Support\PasswordResetAvailability;
 use App\Support\ResponseFloor;
 use Illuminate\Support\Str;
@@ -37,11 +38,6 @@ class AuthController extends Controller
      * daripada jalur normal dan timing oracle kembali terbuka.
      */
     private const DUMMY_HASH = '$argon2id$v=19$m=19456,t=2,p=1$MFA0TWNubzIvTk5WamdRRg$KgZGlaxkbleQzrPymXmkRdKj/d5IvaCsZXUziyjL/64';
-
-    /** Ambang kegagalan sebelum akun dikunci sementara (lintas IP). */
-    private const MAX_LOGIN_FAILURES = 10;
-
-    private const LOGIN_LOCK_SECONDS = 900;
 
     /**
      * Balasan pendaftaran yang SERAGAM untuk email baru maupun yang sudah
@@ -152,9 +148,10 @@ class AuthController extends Controller
         //    rotasi IP — inilah yang sebenarnya menahan brute force terdistribusi.
         $email = Str::lower(trim((string) $data['email']));
 
-        $lockKey = 'login:fail:'.sha1($email);
-        $lockedUntil = Cache::get($lockKey.':until');
-        $isLocked = is_int($lockedUntil) && $lockedUntil > time();
+        // Kunci per akun dipakai BERSAMA web dan API (App\Support\LoginLockout).
+        // Dulu kedua transport punya kunci cache sendiri, sehingga jatah tebakan
+        // efektif menjadi gabungan keduanya (15 per jendela).
+        $isLocked = LoginLockout::isLocked($email);
 
         $user = User::query()->where('email', $email)->first();
 
@@ -170,7 +167,7 @@ class AuthController extends Controller
             // keberadaan akun, tetapi kredensial TIDAK diperiksa.
             Hash::check($data['password'], $user?->password ?? self::DUMMY_HASH);
 
-            $minutes = max(1, (int) ceil(($lockedUntil - time()) / 60));
+            $minutes = LoginLockout::remainingMinutes($email);
             Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
 
             throw ValidationException::withMessages([
@@ -187,15 +184,14 @@ class AuthController extends Controller
         }
 
         if ($user === null || ! Hash::check($data['password'], $user->password)) {
-            $this->registerFailedLogin($lockKey, $email, $request);
+            $this->registerFailedLogin($email, $request);
 
             throw ValidationException::withMessages([
                 'email' => 'Email atau kata sandi tidak sesuai.',
             ]);
         }
 
-        Cache::forget($lockKey);
-        Cache::forget($lockKey.':until');
+        LoginLockout::clear($email);
 
         // Naikkan hash lama ke parameter argon2id yang berlaku sekarang.
         //
@@ -401,17 +397,17 @@ class AuthController extends Controller
     }
 
     /**
-     * Catat kegagalan login dan kunci akun setelah ambang terlampaui.
+     * Catat kegagalan kredensial ke kunci bersama (web + API).
      *
-     * Penghitung ini per AKUN (bukan per IP), jadi penyerang dengan 1.000 IP
-     * tetap hanya mendapat jumlah percobaan yang sama terhadap satu akun.
+     * Sejak AUTH380-06 kunci diperiksa SEBELUM verifikasi, sehingga method ini
+     * hanya terpanggil untuk kredensial yang benar-benar salah — percobaan saat
+     * terkunci keluar lebih awal dan tidak memperpanjang kunci.
      */
-    private function registerFailedLogin(string $lockKey, string $email, Request $request): void
+    private function registerFailedLogin(string $email, Request $request): void
     {
-        Cache::add($lockKey, 0, now()->addHour());
-        $failures = (int) Cache::increment($lockKey);
+        $failures = LoginLockout::registerFailure($email);
 
-        if ($failures < self::MAX_LOGIN_FAILURES) {
+        if ($failures < LoginLockout::MAX_FAILURES) {
             Log::info('auth.login_failed', [
                 'email_hash' => sha1($email),
                 'ip' => $request->ip(),
@@ -420,9 +416,6 @@ class AuthController extends Controller
 
             return;
         }
-
-        Cache::put($lockKey.':until', time() + self::LOGIN_LOCK_SECONDS, now()->addHour());
-        Cache::forget($lockKey);
 
         Log::warning('auth.account_locked', [
             'email_hash' => sha1($email),

@@ -1,0 +1,125 @@
+<?php
+
+namespace App\Support;
+
+use Illuminate\Support\Facades\Cache;
+
+/**
+ * Kunci login per AKUN — satu sumber kebenaran untuk web DAN API.
+ *
+ * Sebelumnya kedua transport memelihara penghitungnya sendiri dengan kunci
+ * cache berbeda dan ambang berbeda:
+ *
+ *   web : `login-lock:`, `login-fail:` — 5 kegagalan / 600 detik
+ *   API : `login:fail:`, `login:fail:<...>:until` — 10 kegagalan / 900 detik
+ *
+ * Karena kuncinya berbeda, keduanya tidak saling melihat. Penyerang yang
+ * bergantian memakai web dan API mendapat jatah EFEKTIF 15 tebakan per jendela,
+ * bukan 5 atau 10. Kunci yang sama sekarang dipakai oleh keduanya.
+ *
+ * PILIHAN AMBANG: 5 kegagalan / 600 detik untuk kedua transport.
+ *
+ *   1. Ini yang LEBIH KETAT di antara dua kontrak lama (web 5/600, API 10/900).
+ *      Menyatukan ke 10/900 justru melonggarkan web dari 5 menjadi 10 — regresi
+ *      keamanan, bukan perbaikan.
+ *   2. Jendela 600 detik lebih pendek, dan itu penting sekarang: sejak
+ *      AUTH380-06 kunci menolak kata sandi BENAR juga, jadi setiap menit kunci
+ *      adalah menit pemilik akun ikut tertahan. Jendela lebih pendek memperkecil
+ *      permukaan DoS tertarget tanpa melemahkan batas tebakan (5 per 10 menit
+ *      per akun, tidak bisa dikalahkan rotasi IP).
+ *   3. Tidak ada verifikasi eksternal yang bergantung pada angka 10/900:
+ *      temuan yang diverifikasi pentester adalah ORACLE-nya (kata sandi benar
+ *      dilayani saat terkunci), bukan ambangnya.
+ *
+ * Catatan: penghitung di sini hanya berlaku saat kredensial SALAH. Percobaan
+ * saat akun terkunci keluar lebih awal (kunci diperiksa sebelum verifikasi)
+ * sehingga tidak pernah menambah atau memperpanjang kunci.
+ */
+final class LoginLockout
+{
+    /** Jumlah kegagalan yang memicu kunci. */
+    public const MAX_FAILURES = 5;
+
+    /** Lama jendela kunci, detik. */
+    public const LOCK_SECONDS = 600;
+
+    /** Lama jendela penghitung kegagalan, detik. */
+    public const WINDOW_SECONDS = 3600;
+
+    private static function failKey(string $email): string
+    {
+        return 'login-fail:'.sha1(strtolower(trim($email)));
+    }
+
+    private static function untilKey(string $email): string
+    {
+        return self::failKey($email).':until';
+    }
+
+    /**
+     * Waktu (unix) sampai kunci berakhir, atau null bila tidak terkunci.
+     */
+    public static function lockedUntil(string $email): ?int
+    {
+        $until = Cache::get(self::untilKey($email));
+
+        if (! is_int($until) || $until <= time()) {
+            return null;
+        }
+
+        return $until;
+    }
+
+    public static function isLocked(string $email): bool
+    {
+        return self::lockedUntil($email) !== null;
+    }
+
+    /**
+     * Sisa menit kunci, minimal 1. Hanya dipanggil saat terkunci.
+     */
+    public static function remainingMinutes(string $email): int
+    {
+        $until = self::lockedUntil($email);
+
+        if ($until === null) {
+            return 0;
+        }
+
+        return max(1, (int) ceil(($until - time()) / 60));
+    }
+
+    /**
+     * Catat satu kegagalan kredensial. Mengembalikan jumlah kegagalan dalam
+     * jendela sekarang, dan mengunci akun saat ambang tercapai.
+     */
+    public static function registerFailure(string $email): int
+    {
+        $failKey = self::failKey($email);
+
+        Cache::add($failKey, 0, now()->addSeconds(self::WINDOW_SECONDS));
+        $failures = (int) Cache::increment($failKey);
+
+        if ($failures < self::MAX_FAILURES) {
+            return $failures;
+        }
+
+        Cache::put(
+            self::untilKey($email),
+            time() + self::LOCK_SECONDS,
+            now()->addSeconds(self::WINDOW_SECONDS)
+        );
+        Cache::forget($failKey);
+
+        return $failures;
+    }
+
+    /**
+     * Login berhasil: bersihkan penghitung dan kunci.
+     */
+    public static function clear(string $email): void
+    {
+        Cache::forget(self::failKey($email));
+        Cache::forget(self::untilKey($email));
+    }
+}
