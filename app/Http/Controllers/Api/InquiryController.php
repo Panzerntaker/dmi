@@ -30,11 +30,12 @@ class InquiryController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'email' => ['required', 'string', 'email:rfc', 'max:160', new NotDisposableEmail],
-            // Topik wajib salah satu dari allowlist form kontak; tanpa ini
-            // isian bebas ("TOPIK NGAWUR", "") masuk ke basis data.
-            // Bila topic dikirim, wajib salah satu allowlist form kontak dan
-            // tidak boleh kosong. Tidak dikirim sama sekali tetap boleh.
-            'topic' => ['sometimes', 'required', 'string', Rule::in(config('dmi.inquiry_topics'))],
+            // Topik WAJIB, sama seperti form web (/kontak). Dulu
+            // `sometimes` membuat POST tanpa topic menghasilkan baris dengan
+            // topic '' — data yang tidak bisa diklasifikasi di panel admin dan
+            // tidak cocok dengan kontrak web. Tidak ada klien di repo (JS
+            // halaman publik maupun tes) yang mengirim tanpa topic.
+            'topic' => ['required', 'string', Rule::in(config('dmi.inquiry_topics'))],
             'message' => ['required', 'string', 'min:10', 'max:5000'],
         ]);
 

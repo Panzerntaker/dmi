@@ -27,6 +27,16 @@ class ForgotPasswordDeferralTest extends TestCase
 
         // Jangan tambahkan 400 ms per request ke durasi suite.
         config(['dmi.forgot_response_floor_ms' => 10]);
+
+        // Tes ini menguji jalur "tautan BISA dikirim": mailer dianggap aktif dan
+        // APP_URL memakai domain publik. Bila reset tidak tersedia, controller
+        // sengaja tidak memanggil broker sama sekali (lihat
+        // PasswordResetAvailability + OrchPasswordResetAvailabilityTest).
+        config([
+            'mail.delivery_configured' => true,
+            'app.url' => 'https://dharmasagi.example.com',
+            'auth.resets.url' => 'https://dharmasagi.example.com/reset-password',
+        ]);
     }
 
     public function test_notification_is_deferred_instead_of_sent_inline(): void

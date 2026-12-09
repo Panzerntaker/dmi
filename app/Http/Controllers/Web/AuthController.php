@@ -10,6 +10,7 @@ use App\Rules\EmailDomainResolves;
 use App\Rules\NotDisposableEmail;
 use App\Rules\NotReservedEmail;
 use App\Services\SeatQuotaService;
+use App\Support\PasswordResetAvailability;
 use App\Support\ResponseFloor;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -33,16 +34,22 @@ use Illuminate\Validation\ValidationException;
  */
 class AuthController extends Controller
 {
-    public function create(Request $request): View
+    public function create(Request $request, PasswordResetAvailability $resetAvailability): View
     {
         $tab = $request->query('tab') === 'register' ? 'register' : 'login';
 
-        return view('auth.login', ['initialTab' => $tab]);
+        return view('auth.login', [
+            'initialTab' => $tab,
+            'resetAvailable' => $resetAvailability->isAvailable(),
+        ]);
     }
 
-    public function createRegister(): View
+    public function createRegister(PasswordResetAvailability $resetAvailability): View
     {
-        return view('auth.login', ['initialTab' => 'register']);
+        return view('auth.login', [
+            'initialTab' => 'register',
+            'resetAvailable' => $resetAvailability->isAvailable(),
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -250,12 +257,15 @@ class AuthController extends Controller
 
     private const LOGIN_LOCK_SECONDS = 600;
 
-    public function showForgotForm(): View
+    public function showForgotForm(PasswordResetAvailability $resetAvailability): View
     {
-        return view('auth.forgot-password');
+        return view('auth.forgot-password', [
+            'resetAvailable' => $resetAvailability->isAvailable(),
+            'resetUnavailableReason' => $resetAvailability->reason(),
+        ]);
     }
 
-    public function sendResetLink(Request $request): RedirectResponse
+    public function sendResetLink(Request $request, PasswordResetAvailability $resetAvailability): RedirectResponse
     {
         $startedAt = microtime(true);
 
@@ -263,16 +273,26 @@ class AuthController extends Controller
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
         ]);
 
-        $status = Password::sendResetLink(['email' => Str::lower(trim((string) $data['email']))]);
+        // Cek ketersediaan SEBELUM broker: bila email tidak mungkin berangkat
+        // atau tautan menunjuk host internal, jangan tulis baris
+        // `password_reset_tokens` yang tidak akan pernah terpakai.
+        // Flag ini konstan per instalasi, bukan per email.
+        if ($resetAvailability->isAvailable()) {
+            $status = Password::sendResetLink(['email' => Str::lower(trim((string) $data['email']))]);
 
-        // Status broker (throttle / email tidak ada) sengaja tidak dibedakan:
-        // kalau throttle terlihat, email terdaftar bisa dideteksi dengan dua
-        // permintaan beruntun.
-        unset($status);
+            // Status broker (throttle / email tidak ada) sengaja tidak dibedakan:
+            // kalau throttle terlihat, email terdaftar bisa dideteksi dengan dua
+            // permintaan beruntun.
+            unset($status);
+        }
 
         // Pesan seragam: tidak membocorkan apakah email terdaftar. Waktu respons
         // juga disamakan (TEMUAN: TIMING-ENUM-FORGOT).
         ResponseFloor::pad($startedAt, (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS));
+
+        if (! $resetAvailability->isAvailable()) {
+            return back()->with('status', 'Reset kata sandi mandiri belum tersedia di server ini. Hubungi admin untuk mengatur ulang kata sandi.');
+        }
 
         return back()->with('status', 'Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.');
     }

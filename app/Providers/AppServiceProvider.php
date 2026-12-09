@@ -195,6 +195,22 @@ class AppServiceProvider extends ServiceProvider
             return $limits;
         });
 
+        // Operasi tulis admin yang sensitif (mis. setel kata sandi sementara).
+        // Sengaja ketat: endpoint ini mengubah kredensial akun lain, jadi
+        // penyalahgunaan token admin yang dicuri harus cepat terlihat.
+        RateLimiter::for('admin-write', function (Request $request): array {
+            $limits = [
+                Limit::perMinute(10)->by('adminw:ip:'.$request->ip()),
+            ];
+
+            $user = $request->user();
+            if ($user !== null) {
+                $limits[] = Limit::perMinute(20)->by('adminw:uid:'.$user->uid);
+            }
+
+            return $limits;
+        });
+
         // Login: burst per IP saja.
         //
         // Limiter per AKUN di sini sempat menjadi DoS tertarget: lima percobaan

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
+use App\Support\PasswordResetAvailability;
 use App\Support\ResponseFloor;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
@@ -242,9 +243,9 @@ class AuthController extends Controller
     }
 
     /**
-     * POST /api/auth/forgot-password -> { message }
+     * POST /api/auth/forgot-password -> { message, passwordResetAvailable }
      */
-    public function forgotPassword(Request $request): JsonResponse
+    public function forgotPassword(Request $request, PasswordResetAvailability $resetAvailability): JsonResponse
     {
         $startedAt = microtime(true);
 
@@ -253,19 +254,34 @@ class AuthController extends Controller
         ]);
 
         $email = Str::lower(trim((string) $data['email']));
-        $status = Password::sendResetLink(['email' => $email]);
 
-        // Jangan bocorkan keberadaan akun DAN jangan bocorkan throttle per-email:
-        // dulu email terdaftar yang diminta dua kali membalas 429 sementara email
-        // asing selalu 200 — itu oracle. Throttle broker tetap berjalan diam-diam
-        // (tidak mengirim ulang), sementara klien selalu melihat 200 yang sama.
-        unset($status);
+        // Cek ketersediaan SEBELUM broker. Bila email tidak mungkin berangkat
+        // (mailer log/array) atau tautan reset menunjuk host internal, jangan
+        // buat baris `password_reset_tokens`: token itu tidak akan pernah
+        // sampai ke pengguna dan hanya menumpuk sebagai sampah.
+        //
+        // Nilai flag konstan per instalasi (bukan per email), jadi tidak
+        // menjadi oracle keberadaan akun.
+        $resetAvailable = $resetAvailability->isAvailable();
+
+        if ($resetAvailable) {
+            $status = Password::sendResetLink(['email' => $email]);
+
+            // Jangan bocorkan keberadaan akun DAN jangan bocorkan throttle per-email:
+            // dulu email terdaftar yang diminta dua kali membalas 429 sementara email
+            // asing selalu 200 — itu oracle. Throttle broker tetap berjalan diam-diam
+            // (tidak mengirim ulang), sementara klien selalu melihat 200 yang sama.
+            unset($status);
+        }
 
         // Samakan waktu respons kedua cabang (TEMUAN: TIMING-ENUM-FORGOT).
         ResponseFloor::pad($startedAt, (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS));
 
         return response()->json([
-            'message' => 'Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.',
+            'message' => $resetAvailable
+                ? 'Jika alamat email terdaftar, tautan reset kata sandi telah dikirim.'
+                : 'Reset kata sandi mandiri belum tersedia di server ini. Hubungi admin untuk mengatur ulang kata sandi.',
+            'passwordResetAvailable' => $resetAvailable,
         ]);
     }
 

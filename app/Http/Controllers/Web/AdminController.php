@@ -26,10 +26,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -1007,6 +1009,53 @@ class AdminController extends Controller
         ], [], ['by' => $current?->email]);
 
         return back()->with('status', 'Akses admin '.$admin->email.' dicabut.');
+    }
+
+    /**
+     * POST /admin/akses/sandi — admin menyetel kata sandi sementara untuk akun.
+     *
+     * Jalur pemulihan resmi selama reset mandiri lewat email belum bisa dipakai
+     * (MAIL_MAILER=log dan/atau APP_URL masih IP internal). Admin mengetik kata
+     * sandi sementara, menyampaikannya lewat kanal aman (WhatsApp/telepon), lalu
+     * pengguna menggantinya sendiri.
+     *
+     * Yang SENGAJA tidak dilakukan: membuat token reset dan menampilkannya di
+     * respons. Token di respons berarti token masuk riwayat peramban, cache
+     * proxy, dan log akses. Kata sandi tidak pernah masuk audit_logs (kunci
+     * sensitif dibuang AuditLogger) maupun Log::.
+     */
+    public function setTemporaryPassword(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'string', 'email:rfc', 'max:160'],
+            'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
+        ]);
+
+        $email = strtolower(trim((string) $data['email']));
+        $user = User::query()->where('email', $email)->first();
+
+        if ($user === null) {
+            throw ValidationException::withMessages([
+                'email' => 'Belum ada akun dengan email '.$email.'. Minta pengguna mendaftar di /daftar-akun lebih dulu.',
+            ]);
+        }
+
+        DB::transaction(function () use ($user, $data): void {
+            $user->forceFill([
+                'password' => $data['password'],
+                'remember_token' => Str::random(60),
+            ])->save();
+
+            // Semua token API lama mati: bila kata sandi disetel karena akun
+            // disalahgunakan, token yang sudah beredar harus ikut dicabut.
+            $user->tokens()->delete();
+        });
+
+        $this->audit->record('admin.password_reset', 'user', (string) $user->uid, [
+            'email' => $email,
+        ], [], ['by' => $request->user()?->email, 'mode' => 'temporary-password']);
+
+        return back()->with('status', 'Kata sandi sementara untuk '.$email.' sudah disetel. Sampaikan lewat kanal aman dan minta pengguna segera menggantinya.');
     }
 
     public function programs(): View

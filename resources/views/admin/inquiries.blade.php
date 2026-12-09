@@ -122,6 +122,29 @@
                     Tambahkan Admin
                 </button>
             </form>
+
+            {{-- Jalur pemulihan saat reset mandiri lewat email tidak tersedia
+                 (MAIL_MAILER=log / APP_URL masih IP internal). Admin menyetel
+                 kata sandi sementara, menyampaikannya lewat kanal aman, lalu
+                 pengguna menggantinya sendiri. Token reset tidak pernah dibuat
+                 dan tidak pernah ditampilkan di respons. --}}
+            <form method="POST" action="{{ route('admin.admins.password') }}"
+                  style="padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 10px;">
+                @csrf
+                <div style="font-size: 12px; font-weight: 600; color: var(--ink);">Setel Kata Sandi Sementara</div>
+                <p style="font-size: 11.5px; color: var(--ink-soft); margin: 0; line-height: 1.5;">
+                    Untuk akun yang tidak bisa memakai reset lewat email. Kata sandi tidak dicatat di log audit.
+                </p>
+                <input name="email" type="email" required value="{{ old('email') }}"
+                       placeholder="Email akun" style="height: 36px;">
+                <input name="password" type="password" required minlength="10" autocomplete="new-password"
+                       placeholder="Kata sandi sementara (min. 10)" style="height: 36px;">
+                <input name="password_confirmation" type="password" required minlength="10" autocomplete="new-password"
+                       placeholder="Ulangi kata sandi" style="height: 36px;">
+                <button type="submit" class="admin-btn-navy" style="width: 100%; height: 36px;">
+                    Setel Kata Sandi
+                </button>
+            </form>
         </div>
     </div>
 @endsection

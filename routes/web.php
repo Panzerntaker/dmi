@@ -152,6 +152,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.
     Route::delete('/akses/{uid}', [AdminController::class, 'destroyAdmin'])
         ->where('uid', '[A-Za-z0-9_\-]+')
         ->name('admins.destroy');
+    // Setel kata sandi sementara: jalur pemulihan saat reset lewat email mati.
+    Route::post('/akses/sandi', [AdminController::class, 'setTemporaryPassword'])
+        ->middleware('throttle:admin-write')
+        ->name('admins.password');
 
     Route::get('/program', [AdminController::class, 'programs'])->name('programs');
     Route::post('/program', [AdminController::class, 'storeProgram'])->name('programs.store');

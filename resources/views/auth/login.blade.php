@@ -60,7 +60,13 @@
                 <input id="loginPassword" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan kata sandi">
             </div>
             <p style="font-size:12.5px;margin:-6px 0 12px">
-                <a href="{{ route('password.request') }}">Lupa kata sandi?</a>
+                @if ($resetAvailable ?? false)
+                    <a href="{{ route('password.request') }}">Lupa kata sandi?</a>
+                @else
+                    {{-- Reset mandiri tidak tersedia: jangan arahkan pengguna ke
+                         formulir yang tidak bisa mengirim apa pun. --}}
+                    <span style="opacity:.75">Lupa kata sandi? Hubungi admin admisi untuk mengatur ulang.</span>
+                @endif
             </p>
             <div class="field">
                 <label class="check">
