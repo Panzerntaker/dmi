@@ -34,7 +34,7 @@ class BindSessionToPassword
 
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $request->hasSession() || $request->user() === null || ! $request->user()->getAuthPassword()) {
+        if (! $request->hasSession() || $request->user() === null) {
             return $next($request);
         }
 
@@ -49,7 +49,16 @@ class BindSessionToPassword
             $parts = explode('|', (string) $request->cookies->get($guard->getRecallerName()));
             $hashFromCookie = $parts[2] ?? null;
 
-            if ($hashFromCookie === null || ! $this->matches((string) $request->user()->getAuthPassword(), $hashFromCookie)) {
+            // Cookie remember-me menyimpan `hashPasswordForCookie()` — HMAC-SHA256
+            // dari hash kata sandi — BUKAN hash kata sandinya. Membandingkannya
+            // dengan hash mentah tidak pernah bisa cocok, sehingga remember-me
+            // SELALU di-logout di sini (bug pra-eksis sejak 8577cf4).
+            //
+            // Vendor sudah memvalidasi token DB + HMAC sebelum `viaRemember()`
+            // bernilai true, jadi kecocokan di sini hanya memastikan kuncinya
+            // masih sama dengan kata sandi sekarang. Setelah reset, remember_token
+            // diputar dan cookie lama tidak lagi cocok -> tetap ditolak.
+            if ($hashFromCookie === null || ! $this->matchesRememberCookie($request, $hashFromCookie)) {
                 $this->logout($request);
             }
         }
@@ -63,7 +72,7 @@ class BindSessionToPassword
         // hash-nya cocok: kecocokan hash sudah membuktikan sesi itu dibuat
         // dengan kata sandi akun ini.
         if (is_string($sessionHash) && $sessionHash !== '' && ($sessionUid === '' || $sessionUid === $uid)) {
-            if (! $this->matches((string) $request->user()->getAuthPassword(), $sessionHash)) {
+            if (! $this->matches($this->currentHash($request), $sessionHash)) {
                 $this->logout($request);
             }
 
@@ -146,6 +155,56 @@ class BindSessionToPassword
             'password_uid_web' => (string) $user->getKey(),
             'password_hash_web' => (string) $user->getAuthPassword(),
         ]);
+    }
+
+    /**
+     * Hash kata sandi akun ini, dibaca SEGAR dari database.
+     *
+     * `$request->user()` bisa berupa instance User yang sudah termuat sebelum
+     * kata sandi diubah — terjadi di test, ketika satu instance aplikasi
+     * melayani beberapa request berurutan dan guard menyimpan modelnya. Hash
+     * basi membuat sesi yang seharusnya mati tetap lolos, dan sebaliknya.
+     * Satu query ber-indeks per request web terautentikasi adalah harga yang
+     * wajar untuk perbandingan yang benar.
+     */
+    /**
+     * Cocokkan hash di cookie remember-me dengan kata sandi sekarang.
+     *
+     * Nilai cookie adalah HMAC-SHA256 dari hash kata sandi (dihitung
+     * `SessionGuard::hashPasswordForCookie()`), jadi perbandingan harus lewat
+     * fungsi yang sama. `matches()` juga menerima bentuk mentah demi
+     * kompatibilitas sesi lama.
+     */
+    private function matchesRememberCookie(Request $request, string $hashFromCookie): bool
+    {
+        // Guard SESSION eksplisit. `$this->auth->guard()` bisa menunjuk RequestGuard
+        // (mis. saat actingAs), yang tidak punya `hashPasswordForCookie()`.
+        $guard = $this->auth->guard('web');
+        $current = $this->currentHash($request);
+
+        if ($current === '') {
+            return false;
+        }
+
+        if (method_exists($guard, 'hashPasswordForCookie')
+            && hash_equals((string) $guard->hashPasswordForCookie($current), $hashFromCookie)) {
+            return true;
+        }
+
+        return $this->matches($current, $hashFromCookie);
+    }
+
+    private function currentHash(Request $request): string
+    {
+        $user = $request->user();
+
+        if ($user === null) {
+            return '';
+        }
+
+        $fresh = $user->newQuery()->whereKey($user->getKey())->value('password');
+
+        return (string) ($fresh ?? $user->getAuthPassword());
     }
 
     private function store(Request $request, string $uid): void
