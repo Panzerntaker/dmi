@@ -28,8 +28,9 @@ class ProgramController extends Controller
     {
         $viewer = auth('sanctum')->user();
 
+        // Otoritas sama dengan EnsureAdmin (role + baris allowlist ber-uid).
         $includeInactive = $viewer !== null
-            && $viewer->isAdmin()
+            && \App\Models\Admin::grantsAdmin($viewer)
             && $request->boolean('includeInactive');
 
         $programs = Program::query()

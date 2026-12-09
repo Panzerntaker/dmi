@@ -331,6 +331,9 @@ class AuthController extends Controller
 
                 // Semua sesi lama dicabut: token yang bocor tidak lagi berlaku.
                 $user->tokens()->delete();
+
+                // Reset kata sandi membuka kunci login akun ini (lihat LoginLockout).
+                LoginLockout::clear((string) $user->email);
             }
         );
 

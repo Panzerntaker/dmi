@@ -16,7 +16,10 @@ class RegistrationResource extends JsonResource
         // verifikasi berkas). Hanya administrator yang boleh melihatnya;
         // peserta cukup melihat status pendaftarannya sendiri.
         $viewer = $request->user();
-        $isAdmin = $viewer instanceof \App\Models\User && $viewer->isAdmin();
+        // Gerbang yang sama dengan EnsureAdmin: role admin DAN baris allowlist
+        // ber-uid sama. Dulu hanya kolom role, sehingga akun ber-role admin
+        // tanpa baris allowlist melihat memo internal (`adminNote`).
+        $isAdmin = $viewer instanceof \App\Models\User && \App\Models\Admin::grantsAdmin($viewer);
 
         return [
             'regCode' => $this->reg_code,

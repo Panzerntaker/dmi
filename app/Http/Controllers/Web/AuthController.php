@@ -343,6 +343,11 @@ class AuthController extends Controller
 
                 $user->tokens()->delete();
 
+                // Pemulihan akun juga membuka kunci login. Tanpa ini, akun yang
+                // terkunci lalu me-reset kata sandi tetap ditolak 429 sampai
+                // jendela kunci habis — pemulihan yang tidak memulihkan.
+                LoginLockout::clear((string) $user->email);
+
                 $resettingUserId = (string) $user->getKey();
             }
         );

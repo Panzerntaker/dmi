@@ -43,8 +43,14 @@ final class LoginLockout
     /** Lama jendela kunci, detik. */
     public const LOCK_SECONDS = 600;
 
-    /** Lama jendela penghitung kegagalan, detik. */
-    public const WINDOW_SECONDS = 3600;
+    /**
+     * Lama jendela penghitung kegagalan, detik.
+     *
+     * HARUS sama dengan jendela yang diklaim (5 gagal / 600 detik). Dulu 3600,
+     * sehingga empat salah ketik yang tersebar dalam 59 menit + satu lagi
+     * langsung mengunci — perilakunya 5 gagal per JAM, bukan per 10 menit.
+     */
+    public const WINDOW_SECONDS = 600;
 
     private static function failKey(string $email): string
     {
@@ -63,7 +69,13 @@ final class LoginLockout
     {
         $until = Cache::get(self::untilKey($email));
 
-        if (! is_int($until) || $until <= time()) {
+        // JANGAN `is_int()`. RedisStore/MemcachedStore mengembalikan nilai
+        // numerik sebagai STRING, dan NullStore sebagai null; dengan cek tipe
+        // ketat, kunci terbaca null SELAMANYA dan lockout mati senyap begitu
+        // CACHE_STORE dipindah dari array/file.
+        $until = filter_var($until, FILTER_VALIDATE_INT);
+
+        if ($until === false || $until <= time()) {
             return null;
         }
 
