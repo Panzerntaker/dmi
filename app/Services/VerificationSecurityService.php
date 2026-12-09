@@ -70,7 +70,16 @@ class VerificationSecurityService
     {
         $user = $request->user() ?? $request->user('sanctum');
 
-        return $user instanceof User && $user->isAdmin();
+        if (! $user instanceof User) {
+            return false;
+        }
+
+        // Gerbang yang SAMA dengan EnsureAdmin/EnsureAdminWeb (role admin DAN
+        // baris allowlist ber-uid sama). Dulu hanya `$user->isAdmin()` alias
+        // cek kolom role, sehingga akun ber-role admin tanpa baris allowlist
+        // tetap melihat nama pemegang sertifikat tanpa masking dan melewati
+        // tantangan verifikasi — dua efek yang justru dikunci oleh allowlist.
+        return \App\Models\Admin::grantsAdmin($user);
     }
 
     public function maskHolderName(string $name): string
