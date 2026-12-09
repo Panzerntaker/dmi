@@ -167,6 +167,9 @@
 </button>
 
 <main id="konten">
+    <div class="wrap" style="padding-top:18px">
+        @include('partials.flash')
+    </div>
     @yield('content')
 </main>
 
