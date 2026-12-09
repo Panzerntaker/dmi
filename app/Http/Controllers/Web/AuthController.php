@@ -282,7 +282,11 @@ class AuthController extends Controller
         // atau tautan menunjuk host internal, jangan tulis baris
         // `password_reset_tokens` yang tidak akan pernah terpakai.
         // Flag ini konstan per instalasi, bukan per email.
-        if ($resetAvailability->isAvailable()) {
+        // Anggaran email harian juga berlaku di jalur web (lihat MailBudget).
+        $withinBudget = $resetAvailability->isAvailable()
+            && app(\App\Support\MailBudget::class)->consume();
+
+        if ($withinBudget) {
             $status = Password::sendResetLink(['email' => Str::lower(trim((string) $data['email']))]);
 
             // Status broker (throttle / email tidak ada) sengaja tidak dibedakan:
@@ -295,7 +299,7 @@ class AuthController extends Controller
         // juga disamakan (TEMUAN: TIMING-ENUM-FORGOT).
         ResponseFloor::pad($startedAt, (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS));
 
-        if (! $resetAvailability->isAvailable()) {
+        if (! $withinBudget) {
             return back()->with('status', 'Reset kata sandi mandiri belum tersedia di server ini. Hubungi admin untuk mengatur ulang kata sandi.');
         }
 
@@ -344,6 +348,17 @@ class AuthController extends Controller
         }
 
         Log::info('auth.password_reset', ['email_hash' => sha1(strtolower((string) $data['email'])), 'ip' => $request->ip()]);
+
+        // Sesi web yang dipakai untuk reset ini diakhiri paksa. Password sudah
+        // berganti, jadi sesi ini memegang kredensial lama; membiarkannya berarti
+        // perangkat yang mungkin ditinggalkan dalam keadaan masuk tetap aktif.
+        // Sesi/perangkat LAIN dimatikan oleh AuthenticateSession (hash kata sandi
+        // di sesi tidak lagi cocok dengan hash sekarang).
+        if ($request->hasSession()) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
 
         return redirect()
             ->route('login')

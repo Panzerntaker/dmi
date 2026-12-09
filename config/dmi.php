@@ -209,6 +209,14 @@ return [
      */
     'forgot_response_floor_ms' => (int) env('FORGOT_RESPONSE_FLOOR_MS', 400),
 
+    /*
+     * Anggaran email keluar per hari. Plan Resend: 3.000/bulan, batas keras
+     * 100/hari. Default 90 menyisakan ruang untuk email operasional lain.
+     * Dipakai App\Support\MailBudget; bila habis, pengiriman dilewati dan UI
+     * menyatakan pengiriman tidak tersedia (tidak ada failover ke log).
+     */
+    'mail_daily_budget' => (int) env('MAIL_DAILY_BUDGET', 90),
+
     // Batas token API aktif per akun. Setiap login menerbitkan token Sanctum
     // baru dan token lama TIDAK pernah kedaluwarsa sendiri (expiration hanya
     // berlaku bila diset), sehingga akun yang login berulang menumpuk token

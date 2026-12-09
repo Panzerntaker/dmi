@@ -77,6 +77,10 @@ class EmailVerificationController extends Controller
         // belum ada queue worker di STB. Kegagalan SMTP dilaporkan, tidak
         // dilempar ke pengguna: pesan di UI tetap jujur karena tautan hanya
         // dijanjikan bila mail.delivery_configured true (dijaga di view).
+        if (! app(\App\Support\MailBudget::class)->consume()) {
+            return back()->with('status', 'Pengiriman email sedang penuh hari ini. Coba lagi besok atau hubungi admin admisi.');
+        }
+
         try {
             $user->sendEmailVerificationNotification();
         } catch (\Throwable $e) {

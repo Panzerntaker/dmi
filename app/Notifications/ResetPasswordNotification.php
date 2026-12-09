@@ -25,12 +25,22 @@ class ResetPasswordNotification extends BaseResetPassword
             ->line('Jika Anda tidak meminta pengaturan ulang, abaikan email ini.');
     }
 
+    /**
+     * URL formulir reset.
+     *
+     * Bentuknya HARUS cocok dengan route terdaftar `GET /reset-password/{token}`
+     * (routes/web.php). Sebelumnya dibangun `/reset-password?token=...`, yang
+     * tidak cocok dengan route mana pun sehingga setiap tautan di email
+     * berakhir 404 — reset mustahil diselesaikan walau emailnya terkirim.
+     * Email tetap dikirim sebagai query karena formulir membutuhkannya
+     * (token saja tidak mengidentifikasi akun).
+     */
     protected function resetUrl($notifiable): string
     {
-        $base = (string) config('auth.resets.url', rtrim((string) config('app.url'), '/').'/reset-password');
+        $base = rtrim((string) config('auth.resets.url', rtrim((string) config('app.url'), '/').'/reset-password'), '/');
 
         return $base
-            .'?token='.urlencode($this->token)
-            .'&email='.urlencode((string) $notifiable->getEmailForPasswordReset());
+            .'/'.urlencode($this->token)
+            .'?email='.urlencode((string) $notifiable->getEmailForPasswordReset());
     }
 }

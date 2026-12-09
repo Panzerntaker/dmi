@@ -52,16 +52,28 @@ Route::middleware('guest')->group(function (): void {
         ->middleware('throttle:auth')
         ->name('register.store');
 
-    // Reset kata sandi mandiri (tautan dikirim lewat email).
     Route::get('/lupa-password', [AuthController::class, 'showForgotForm'])->name('password.request');
     Route::post('/lupa-password', [AuthController::class, 'sendResetLink'])
         ->middleware('throttle:auth')
         ->name('password.email');
-    Route::get('/reset-password/{token}', [AuthController::class, 'showResetForm'])->name('password.reset');
-    Route::post('/reset-password', [AuthController::class, 'resetPassword'])
-        ->middleware('throttle:auth')
-        ->name('password.update');
 });
+
+// Formulir reset SENGAJA di luar grup `guest`.
+//
+// Tautan reset dibuka dari email, dan perangkat itu bisa saja masih punya sesi
+// login aktif (perilaku normal: pengguna minta tautan justru karena lupa sandi
+// di perangkat lain, lalu membukanya di perangkat yang masih masuk). Kalau
+// rutenya di dalam `guest`, pengguna sah mendapat redirect dan reset tidak
+// pernah selesai. Keamanannya tetap dipegang token bertanda tangan + email +
+// `throttle:auth`, bukan status login.
+//
+// Konsekuensi yang diinginkan: setelah kata sandi berganti, sesi lama harus
+// mati — dijaga `AuthenticateSession` (lihat bootstrap/app.php) yang
+// membandingkan hash kata sandi di sesi dengan hash sekarang.
+Route::get('/reset-password/{token}', [AuthController::class, 'showResetForm'])->name('password.reset');
+Route::post('/reset-password', [AuthController::class, 'resetPassword'])
+    ->middleware('throttle:auth')
+    ->name('password.update');
 
 // RFC 9116 security.txt — kontak pelaporan kerentanan.
 Route::get('/.well-known/security.txt', function (): \Illuminate\Http\Response {

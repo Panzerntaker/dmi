@@ -1,0 +1,84 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Support\MailBudget;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+/**
+ * Anggaran email harian (plan Resend: 100/hari).
+ *
+ * Throttle yang ada tidak cukup: satu akun terdaftar tetap bisa memicu ~1 email
+ * per menit lewat /lupa-password, cukup menghabiskan kuota harian dari satu IP.
+ */
+class MailBudgetTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'dmi.forgot_response_floor_ms' => 1,
+            'mail.delivery_configured' => true,
+            'app.url' => 'https://dharmasagi.example.com',
+            'auth.resets.url' => 'https://dharmasagi.example.com/reset-password',
+        ]);
+    }
+
+    public function test_budget_stops_sending_and_stops_creating_reset_tokens(): void
+    {
+        config(['dmi.mail_daily_budget' => 2]);
+        $user = User::factory()->create(['email' => 'anggaran@gmail.com']);
+
+        for ($i = 0; $i < 2; $i++) {
+            $this->postJson('/api/auth/forgot-password', ['email' => $user->email])
+                ->assertOk()
+                ->assertJsonPath('passwordResetAvailable', true);
+            // Reset token per akun punya throttle 60 detik; lewati agar tiap
+            // percobaan benar-benar mengirim.
+            $this->travel(61)->seconds();
+        }
+
+        $before = DB::table('password_reset_tokens')->count();
+
+        $this->postJson('/api/auth/forgot-password', ['email' => $user->email])
+            ->assertOk()
+            ->assertJsonPath('passwordResetAvailable', false);
+
+        $this->assertSame($before, DB::table('password_reset_tokens')->count(), 'Token baru dibuat padahal anggaran email habis.');
+    }
+
+    public function test_budget_is_counted_per_day(): void
+    {
+        config(['dmi.mail_daily_budget' => 1]);
+        $budget = app(MailBudget::class);
+
+        $this->assertTrue($budget->consume());
+        $this->assertFalse($budget->consume());
+        $this->assertSame(0, $budget->remaining());
+
+        // Hari berikutnya: kunci berubah, anggaran penuh lagi.
+        $this->travel(1)->days();
+        cache()->flush();
+        $this->assertTrue(app(MailBudget::class)->consume());
+    }
+
+    public function test_resend_verification_reports_exhausted_budget(): void
+    {
+        config(['dmi.mail_daily_budget' => 1]);
+        $user = User::factory()->unverified()->create(['email' => 'anggaran2@gmail.com']);
+        $token = $user->createToken('uji')->plainTextToken;
+
+        // Pakai jatah pertama untuk jalur lain.
+        app(MailBudget::class)->consume();
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/auth/resend-verification')
+            ->assertStatus(429);
+    }
+}

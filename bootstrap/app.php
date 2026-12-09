@@ -31,6 +31,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // dipalsukan untuk melewati throttle/login lockout/allowlist admin.
         $middleware->trustProxies(at: '*', headers: Request::HEADER_X_FORWARDED_PROTO);
 
+        // Sesi web diikat ke hash kata sandi saat ini. Tanpa ini, mengganti
+        // kata sandi (reset mandiri atau setel-dari-panel-admin) TIDAK mematikan
+        // sesi/perangkat lain: cookie sesi lama tetap terautentikasi sampai
+        // kedaluwarsa, dan cookie remember-me lama bisa menghidupkan sesi baru.
+        // Middleware Laravel ini membandingkan `password_hash_web` di sesi
+        // dengan hash user sekarang, lalu logout bila berbeda.
+        $middleware->appendToGroup('web', App\Http\Middleware\BindSessionToPassword::class);
+
         $middleware->alias([
             'admin' => App\Http\Middleware\EnsureAdmin::class,
             'admin.web' => App\Http\Middleware\EnsureAdminWeb::class,

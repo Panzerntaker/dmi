@@ -269,6 +269,14 @@ class AuthController extends Controller
         // menjadi oracle keberadaan akun.
         $resetAvailable = $resetAvailability->isAvailable();
 
+        // Anggaran email harian (Resend 100/hari). Diperiksa di sini, bukan
+        // hanya di throttle: satu akun terdaftar tetap bisa memicu ~1 email per
+        // menit, cukup untuk menghabiskan kuota harian dari satu IP.
+        // Status anggaran bersifat global, bukan per email -> tetap seragam.
+        if ($resetAvailable && ! app(\App\Support\MailBudget::class)->consume()) {
+            $resetAvailable = false;
+        }
+
         if ($resetAvailable) {
             $status = Password::sendResetLink(['email' => $email]);
 
@@ -365,10 +373,21 @@ class AuthController extends Controller
 
         RateLimiter::hit($key, 300);
 
+        if (! app(\App\Support\MailBudget::class)->consume()) {
+            // Anggaran harian habis: jangan kirim dan jangan pura-pura terkirim.
+            return response()->json([
+                'message' => 'Pengiriman email sedang penuh hari ini. Coba lagi besok atau hubungi admin admisi.',
+            ], 429);
+        }
+
         try {
             $user->sendEmailVerificationNotification();
         } catch (\Throwable $e) {
             report($e);
+
+            return response()->json([
+                'message' => 'Email verifikasi gagal dikirim. Coba lagi beberapa saat atau hubungi admin admisi.',
+            ], 502);
         }
 
         return response()->json(['message' => 'Tautan verifikasi email baru telah dikirim.']);
