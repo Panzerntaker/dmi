@@ -61,6 +61,17 @@ class BindSessionToPassword
             if ($hashFromCookie === null || ! $this->matchesRememberCookie($request, $hashFromCookie)) {
                 $this->logout($request);
             }
+
+            // Cookie lolos verifikasi. Tulis cap kata sandi untuk sesi ini
+            // SEBELUM blok hasStoredLogin di bawah.
+            //
+            // Wajib: guard baru saja membuat sesi ini pada request yang sama —
+            // `user()` -> `userFromRecaller()` -> `updateSession()` menulis KUNCI
+            // LOGIN saja, tidak menulis cap `password_hash_web` milik aplikasi.
+            // Tanpa cap di sini, sesi hasil recaller selalu terlihat sebagai
+            // "sesi tersimpan tanpa cap" dan ditolak cabang hasStoredLogin —
+            // itulah sebab remember-me SELALU 302 walau HMAC-nya sudah cocok.
+            $this->store($request, (string) $request->user()->getKey());
         }
 
         $uid = (string) $request->user()->getKey();

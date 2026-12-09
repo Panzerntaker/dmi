@@ -1058,11 +1058,12 @@ class AdminController extends Controller
             // Semua token API lama mati: bila kata sandi disetel karena akun
             // disalahgunakan, token yang sudah beredar harus ikut dicabut.
             $user->tokens()->delete();
-
-            // Setel-sandi oleh admin juga membuka kunci login: admin biasanya
-            // dipanggil justru karena pengguna tidak bisa masuk.
-            \App\Support\LoginLockout::clear((string) $user->email);
         });
+
+        // Buka kunci login SETELAH transaksi commit. Di dalam transaksi,
+        // rollback akan membuka kunci tanpa kata sandi benar-benar berganti.
+        // Admin biasanya dipanggil justru karena pengguna tidak bisa masuk.
+        \App\Support\LoginLockout::clear((string) $user->email);
 
         $this->audit->record('admin.password_reset', 'user', (string) $user->uid, [
             'email' => $email,

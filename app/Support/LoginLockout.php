@@ -116,10 +116,13 @@ final class LoginLockout
             return $failures;
         }
 
+        // TTL entri `until` HARUS >= LOCK_SECONDS. Memakai WINDOW_SECONDS
+        // membuat kunci terhapus sebelum waktunya bila WINDOW kelak diperpendek
+        // di bawah LOCK — lockout jadi fail-open tanpa gejala.
         Cache::put(
             self::untilKey($email),
             time() + self::LOCK_SECONDS,
-            now()->addSeconds(self::WINDOW_SECONDS)
+            now()->addSeconds(max(self::WINDOW_SECONDS, self::LOCK_SECONDS))
         );
         Cache::forget($failKey);
 

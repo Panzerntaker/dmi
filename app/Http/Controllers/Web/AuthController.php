@@ -343,11 +343,6 @@ class AuthController extends Controller
 
                 $user->tokens()->delete();
 
-                // Pemulihan akun juga membuka kunci login. Tanpa ini, akun yang
-                // terkunci lalu me-reset kata sandi tetap ditolak 429 sampai
-                // jendela kunci habis — pemulihan yang tidak memulihkan.
-                LoginLockout::clear((string) $user->email);
-
                 $resettingUserId = (string) $user->getKey();
             }
         );
@@ -359,6 +354,12 @@ class AuthController extends Controller
                 'email' => 'Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Mohon minta tautan baru.',
             ]);
         }
+
+        // Buka kunci login SETELAH reset benar-benar berhasil (di luar callback
+        // broker). Memanggilnya di dalam callback berarti rollback apa pun akan
+        // membuka kunci tanpa kata sandi berganti — akun terkunci jadi terbuka
+        // lewat jalur yang gagal.
+        LoginLockout::clear((string) $data['email']);
 
         Log::info('auth.password_reset', ['email_hash' => sha1(strtolower((string) $data['email'])), 'ip' => $request->ip()]);
 

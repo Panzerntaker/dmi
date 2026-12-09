@@ -331,9 +331,6 @@ class AuthController extends Controller
 
                 // Semua sesi lama dicabut: token yang bocor tidak lagi berlaku.
                 $user->tokens()->delete();
-
-                // Reset kata sandi membuka kunci login akun ini (lihat LoginLockout).
-                LoginLockout::clear((string) $user->email);
             }
         );
 
@@ -345,6 +342,10 @@ class AuthController extends Controller
                 'email' => 'Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Mohon minta tautan baru.',
             ]);
         }
+
+        // Buka kunci login SETELAH broker melaporkan sukses. Di dalam callback,
+        // rollback apa pun akan membuka kunci tanpa kata sandi berganti.
+        LoginLockout::clear((string) $data['email']);
 
         return response()->json([
             'message' => 'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru.',
