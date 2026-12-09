@@ -2,13 +2,17 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Admin;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Menolak akses endpoint admin bila user tidak berperan `admin`
- * atau emailnya tidak lagi terdaftar di tabel `admins`.
+ * atau uid-nya tidak terdaftar di tabel `admins`.
+ *
+ * Otoritas uid-authoritative: pencocokan email TIDAK diterima (lihat
+ * Admin::grantsAdmin()). Email di tabel `admins` hanya informasi.
  */
 class EnsureAdmin
 {
@@ -22,12 +26,7 @@ class EnsureAdmin
             ], 401);
         }
 
-        $isListedAdmin = \App\Models\Admin::query()
-            ->where('email', $user->email)
-            ->orWhere('uid', $user->uid)
-            ->exists();
-
-        if (! $user->isAdmin() || ! $isListedAdmin) {
+        if (! Admin::grantsAdmin($user)) {
             // 404 (bukan 403) supaya namespace admin tidak bisa dipetakan dari
             // beda status: web sudah 404, API harus sama.
             return response()->json([

@@ -32,12 +32,7 @@ class EnsureAdminWeb
             abort(404);
         }
 
-        $listed = Admin::query()
-            ->where('email', $user->email)
-            ->orWhere('uid', $user->uid)
-            ->exists();
-
-        if (! ($user->isAdmin() && $listed)) {
+        if (! Admin::grantsAdmin($user)) {
             Log::warning('admin.access_denied', ['uid' => $user->uid, 'ip' => $request->ip(), 'path' => $request->path()]);
 
             abort(404);
