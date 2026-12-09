@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ProgramResource;
 use App\Models\Program;
+use App\Services\ProgramDeletionGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -74,11 +75,26 @@ class ProgramController extends Controller
 
     /**
      * DELETE /api/programs/{id} (admin) -> 204
+     *
+     * Menolak 409 bila program masih punya pendaftaran yang memegang kursi
+     * (pending/confirmed/paid) atau sertifikat yang menunjuk batch program ini.
+     * Tanpa penjaga itu, penghapusan meninggalkan baris pendaftaran yatim
+     * (`registrations.program_id` tidak ber-FK) dan memutus sertifikat dari
+     * batch-nya (`certificates.batch_id` nullOnDelete).
      */
-    public function destroy(string $id): JsonResponse
+    public function destroy(string $id, ProgramDeletionGuard $guard): JsonResponse
     {
         $program = Program::query()->findOrFail($id);
-        $program->delete();
+
+        if (! $guard->canDelete($program)) {
+            // Pesan generik: tidak menyebut jumlah pendaftar/sertifikat, supaya
+            // endpoint ini tidak bisa dipakai menghitung isi program orang lain.
+            return response()->json([
+                'message' => 'Program tidak dapat dihapus karena masih memiliki data terkait. Nonaktifkan saja atau pindahkan datanya lebih dulu.',
+            ], 409);
+        }
+
+        $guard->delete($program);
 
         return response()->json(null, 204);
     }

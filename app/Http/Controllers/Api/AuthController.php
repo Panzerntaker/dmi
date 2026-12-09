@@ -100,11 +100,12 @@ class AuthController extends Controller
                 'photo_url' => '',
             ]);
 
-            // Bila email admin sudah ada di allowlist sebelum akunnya dibuat, promosikan sekaligus.
-            if (Admin::query()->where('email', $email)->exists()) {
-                $user->forceFill(['role' => User::ROLE_ADMIN])->save();
-            }
-
+            // Peran TIDAK PERNAH diberikan saat mendaftar. Dulu ada promosi
+            // otomatis bila email pendaftar kebetulan ada di tabel `admins`,
+            // sehingga baris allowlist yang belum punya pemilik bisa "diklaim"
+            // siapa pun yang mendaftar lebih dulu. uid dibuat server, jadi
+            // baris allowlist tidak mungkin sudah menunjuk akun ini sekarang;
+            // promosi hanya lewat panel admin (uid) atau AdminSeeder.
             return $user;
         });
 

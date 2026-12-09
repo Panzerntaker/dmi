@@ -172,9 +172,10 @@ class AuthController extends Controller
                     'email_verified_at' => null,
                 ]);
 
-                if (Admin::query()->where('email', $email)->exists()) {
-                    $user->forceFill(['role' => User::ROLE_ADMIN])->save();
-                }
+                // Peran tidak diberikan saat mendaftar: baris `admins` yang
+                // emailnya cocok belum tentu milik akun ini (uid dibuat server,
+                // jadi tidak mungkin sudah cocok sekarang). Promosi hanya lewat
+                // panel admin (uid) atau AdminSeeder.
             });
 
             Log::info('auth.register_created', ['email_hash' => sha1($email), 'ip' => $request->ip()]);

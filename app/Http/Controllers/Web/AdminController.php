@@ -17,6 +17,7 @@ use App\Services\BatchScheduleService;
 use App\Services\CertificateBundleService;
 use App\Services\IdentifierService;
 use App\Services\PartnerLogoStorageService;
+use App\Services\ProgramDeletionGuard;
 use App\Services\SeatQuotaService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -1173,19 +1174,23 @@ class AdminController extends Controller
         );
     }
 
-    public function destroyProgram(string $id): RedirectResponse
+    public function destroyProgram(string $id, ProgramDeletionGuard $guard): RedirectResponse
     {
         $program = Program::query()->findOrFail($id);
 
-        if (Registration::query()->where('program_id', $program->id)->exists()) {
+        // Aturan sama dengan DELETE /api/programs/{id}: tolak bila ada
+        // pendaftaran yang memegang kursi atau sertifikat yang menunjuk batch
+        // program ini. Sebelumnya jalur web menolak untuk SEMUA pendaftaran
+        // (termasuk yang sudah cancelled/expired) sementara API tidak menolak
+        // sama sekali — dua perilaku berbeda untuk data yang sama.
+        if (! $guard->canDelete($program)) {
             return back()->withErrors([
-                'program' => 'Program "'.$program->title.'" sudah memiliki pendaftar dan tidak bisa dihapus. Nonaktifkan saja agar tidak tampil di katalog.',
+                'program' => 'Program "'.$program->title.'" masih memiliki pendaftaran aktif atau sertifikat terbit dan tidak bisa dihapus. Nonaktifkan saja agar tidak tampil di katalog.',
             ]);
         }
 
         $title = $program->title;
-        $program->batches()->delete();
-        $program->delete();
+        $guard->delete($program);
 
         return back()->with('status', 'Program "'.$title.'" dihapus dari katalog.');
     }
