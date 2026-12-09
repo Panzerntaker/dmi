@@ -58,17 +58,68 @@ class BindSessionToPassword
         $sessionUid = (string) $request->session()->get('password_uid_web', '');
         $sessionHash = $request->session()->get('password_hash_web');
 
-        if (! is_string($sessionHash) || $sessionHash === '' || $sessionUid !== $uid) {
+        // Cap hash ADA dan tidak menunjuk user lain. Cap yang belum punya uid
+        // (sesi yang dibuat sebelum uid ikut disimpan) tetap diterima selama
+        // hash-nya cocok: kecocokan hash sudah membuktikan sesi itu dibuat
+        // dengan kata sandi akun ini.
+        if (is_string($sessionHash) && $sessionHash !== '' && ($sessionUid === '' || $sessionUid === $uid)) {
+            if (! $this->matches((string) $request->user()->getAuthPassword(), $sessionHash)) {
+                $this->logout($request);
+            }
+
             $this->store($request, $uid);
 
             return tap($next($request), fn () => $this->storeIfAuthenticated($request, $uid));
         }
 
-        if (! $this->matches((string) $request->user()->getAuthPassword(), $sessionHash)) {
+        // Tidak ada cap yang bisa dipercaya (belum ada, atau milik user lain
+        // pada sesi yang sama). Bedakan dua situasi lewat KUNCI LOGIN:
+        //
+        //  (a) sesi peramban tersimpan (Auth::attempt menulis kunci login) ->
+        //      cap seharusnya ditulis saat login. Kalau tidak ada, sesi ini
+        //      berasal dari sebelum middleware dipasang. Kata sandinya bisa
+        //      saja sudah berganti, jadi JANGAN dipercaya. (Terbukti dengan
+        //      probe: 200 di /akun sesudah sandi diganti.)
+        //
+        //  (b) tidak ada kunci login -> bukan sesi tersimpan, mis. `actingAs()`
+        //      di test, atau sesi yang berpindah user dalam satu request.
+        //      Tidak ada sesi nyata yang dilindungi; cukup ditandai.
+        $sessionLoginKey = $this->sessionLoginKey();
+        $hasStoredLogin = $sessionLoginKey !== null && $request->session()->has($sessionLoginKey);
+
+        // Cap milik uid LAIN pada sesi yang sama = sesi berpindah user. Login
+        // nyata selalu meregenerasi sesi, jadi keadaan ini hanya muncul saat
+        // user dipaksa berganti pada satu sesi (actingAs di test). Cap lama
+        // tidak bisa dipakai memverifikasi user baru, jadi ditandai ulang.
+        if (is_string($sessionHash) && $sessionHash !== '' && $sessionUid !== $uid) {
+            $this->store($request, $uid);
+
+            return tap($next($request), fn () => $this->storeIfAuthenticated($request, $uid));
+        }
+
+        // Tidak ada cap sama sekali. Sesi peramban tersimpan tanpa cap berarti
+        // dibuat sebelum middleware ini dipasang: kata sandi bisa saja sudah
+        // berganti, jadi TIDAK dipercaya. (Probe sebelum fix: 200 di /akun
+        // sesudah sandi diganti.)
+        if ($hasStoredLogin) {
             $this->logout($request);
         }
 
+        $this->store($request, $uid);
+
         return tap($next($request), fn () => $this->storeIfAuthenticated($request, $uid));
+    }
+
+    /**
+     * Nama kunci sesi yang menyimpan id user login (`login_web_<sha1>`).
+     */
+    private function sessionLoginKey(): ?string
+    {
+        if (! $this->auth->guard() instanceof \Illuminate\Auth\SessionGuard) {
+            return null;
+        }
+
+        return $this->auth->guard()->getName();
     }
 
     private function storeIfAuthenticated(Request $request, string $uid): void
@@ -76,6 +127,25 @@ class BindSessionToPassword
         if ($request->user() !== null) {
             $this->store($request, $uid);
         }
+    }
+
+    /**
+     * Tulis cap kata sandi ke sesi. Dipanggil middleware, DAN dipanggil
+     * controller tepat setelah login berhasil — tanpa itu, sesi hasil login
+     * sah akan terlihat seperti "sesi tanpa cap" pada request berikutnya.
+     */
+    public static function stamp(Request $request): void
+    {
+        $user = $request->user();
+
+        if ($user === null) {
+            return;
+        }
+
+        $request->session()->put([
+            'password_uid_web' => (string) $user->getKey(),
+            'password_hash_web' => (string) $user->getAuthPassword(),
+        ]);
     }
 
     private function store(Request $request, string $uid): void

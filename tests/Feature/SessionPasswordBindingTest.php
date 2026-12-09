@@ -68,6 +68,52 @@ class SessionPasswordBindingTest extends TestCase
         $this->assertStringContainsString('?email='.urlencode('tautan2@gmail.com'), $url);
     }
 
+    /**
+     * AUTH380-01: sesi tersimpan yang TIDAK punya cap kata sandi (dibuat
+     * sebelum middleware ini dipasang, mis. sesudah deploy) tidak boleh
+     * diadopsi. Dulu cabang "cap belum ada" langsung menstempel dan lanjut,
+     * sehingga sesi pra-deploy tetap 200 di /akun walau kata sandinya sudah
+     * diganti (terbukti dengan probe).
+     */
+    public function test_stored_session_without_password_stamp_is_rejected(): void
+    {
+        $user = User::factory()->create(['email' => 'pra.deploy@gmail.com', 'password' => 'SandiLama12345']);
+        $sessionKey = Auth::guard('web')->getName();
+
+        // Kunci login ada (sesi peramban sungguhan), cap tidak ada.
+        $legacy = [$sessionKey => $user->getKey()];
+
+        $this->withSession($legacy)->get('/akun')->assertRedirect('/masuk');
+    }
+
+    public function test_session_with_matching_stamp_still_works(): void
+    {
+        $user = User::factory()->create(['email' => 'bercap@gmail.com', 'password' => 'SandiLama12345']);
+        $sessionKey = Auth::guard('web')->getName();
+
+        $session = [
+            $sessionKey => $user->getKey(),
+            'password_uid_web' => (string) $user->getKey(),
+            'password_hash_web' => (string) $user->getAuthPassword(),
+        ];
+
+        $this->withSession($session)->get('/akun')->assertOk();
+    }
+
+    public function test_login_writes_the_stamp_so_the_next_request_passes(): void
+    {
+        $user = User::factory()->create(['email' => 'login.stamp@gmail.com', 'password' => 'SandiBenar12345']);
+
+        $this->from('/masuk')->post('/masuk', [
+            'email' => $user->email,
+            'password' => 'SandiBenar12345',
+        ])->assertRedirect('/akun');
+
+        // Request berikutnya memakai sesi hasil login: harus lolos, bukan
+        // ditolak sebagai "sesi tanpa cap".
+        $this->get('/akun')->assertOk();
+    }
+
     public function test_admin_password_reset_invalidates_existing_web_session(): void
     {
         $target = User::factory()->create([

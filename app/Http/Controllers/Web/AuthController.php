@@ -135,6 +135,12 @@ class AuthController extends Controller
 
         /** @var User $user */
         $user = Auth::user();
+
+        // Cap kata sandi untuk sesi ini. Tanpa cap, request berikutnya terlihat
+        // seperti sesi yang dibuat sebelum middleware pengikat dipasang dan
+        // akan ditolak (lihat BindSessionToPassword).
+        \App\Http\Middleware\BindSessionToPassword::stamp($request);
+
         $listedAdmin = $this->syncAdminRole($user);
 
         // Jejak audit untuk setiap login admin (siapa, dari IP mana).
