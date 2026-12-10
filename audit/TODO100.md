@@ -76,12 +76,12 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 61. [ ] [V] WEB-DAFTAR-SILENT-ERROR katalog $errors — browser-check scratch
 62. [x] katalog array (TERNYATA masih 500 -> fixed) 73-07 katalog ?q[]=x,(string)cast aman @41-42 — verifikasi HTTP array = 200 bukan 500
 63. [ ] TZ-TWO-BASES (lihat #36)
-64. [ ] INQUIRY-TOPIC: API topic sometimes vs web required allowlist — samakan
+64. [x] V (topic required+allowlist kedua transport) INQUIRY-TOPIC: API topic sometimes vs web required allowlist — samakan
 65. [ ] N2 duplikat query katalog ?q= + admin composer double paid-load — ukur query count
 66. [ ] N3 assets blocking: pow+cert JS unconditional, admin CSS 85KB — defer/lazy per halaman
 67. [ ] N4 footer logo eager 56KB PNG — lazy + decoding async
 68. [ ] N5 gzip_types saja, tanpa gzip on/vary — tambah gzip on di nginx.conf repo
-69. [ ] N7 index hilang: programs(title), certs(issued/assessor), LIKE columns — migrasi index
+69. [x] migrasi indeks perf N7 index hilang: programs(title), certs(issued/assessor), LIKE columns — migrasi index
 70. [ ] C-03 query di Blade katalog isFinished per batch — eager/precompute
 71. [ ] 100-01 timing web register (lihat #9)
 72. [ ] prerender speculation /* ambang sedang — evaluasi
@@ -93,7 +93,7 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 76. [ ] H2 seeder destruktif di prod — penjaga environment (hanya local/testing)
 77. [ ] D-21 pindah batch ke label tak ada -> kursi hantu — validasi label ada di transaksi
 78. [x] web cancel = API D-14 cancel paid/confirmed beda API vs Web — samakan semantik
-79. [ ] D-15 lockout ambang beda web/API (5/600 vs 10/900) — seragamkan
+79. [x] V (LoginLockout 5/600 tunggal) D-15 lockout ambang beda web/API (5/600 vs 10/900) — seragamkan
 80. [ ] F-09/D-13 form edit menulis seats bukan capacity — pisahkan field
 81. [x] skip batch penuh F-10 findNextAvailableBatch abaikan sisa kursi — cek seats>0
 82. [x] V verified tanpa edit [V] seat `!== CANCELLED` -> HOLDING_STATUSES (H3 lama) — grep @HEAD
@@ -101,9 +101,9 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 ## H. TEST & OPS (83-92)
 83. [ ] [V] full suite @814a7df hijau 475 — jaga paratest p4 tiap commit (SPEED.md)
 84. [ ] T-02 CI/deploy gate belum ada — GitHub Actions paratest pada push security-update?
-85. [ ] T-17 EmailValidationTest DNS asli — fake resolver di setUp
+85. [x] V (fakeDomainResolver dipakai) T-17 EmailValidationTest DNS asli — fake resolver di setUp
 86. [ ] T-21 upload test tanpa Storage::fake — fake disk
-87. [ ] T-12 dua kelas satu file tak terkoleksi — pastikan kini terpisah (cek)
+87. [x] V (nol file multi-class) T-12 dua kelas satu file tak terkoleksi — pastikan kini terpisah (cek)
 88. [ ] [H] push round10-plan.md + TODO100 ini ke repo (audit/) 
 89. [ ] [H] bersihkan junk prod 261 users @example.* — keputusan Hans
 90. [ ] [V] storage/app/deployed-commit MISSING lokal — cek marker di STB
@@ -111,9 +111,9 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 92. [ ] [V] 104-05 deploy drift .env.example (sqlite STB vs mysql, token 5/3) — selaraskan contoh
 
 ## I. DOCS & KEBERSIHAN (93-100)
-93. [ ] README.md repo ada? (M-01 lama) — pastikan setup paratest tercatat
-94. [ ] M-03 FINDINGS.md root stale — arsipkan/arahkah ke audit_dmi
-95. [ ] C-15 config dmi.team tak ada (dead branch) — hapus atau definisikan
+93. [x] README.md dibuat README.md repo ada? (M-01 lama) — pastikan setup paratest tercatat
+94. [x] FINDINGS.md ditandai ARSIP M-03 FINDINGS.md root stale — arsipkan/arahkah ke audit_dmi
+95. [x] dead branch dmi.team dibuang C-15 config dmi.team tak ada (dead branch) — hapus atau definisikan
 96. [ ] C-13 drift config vs .env.example (MAX_API_TOKENS dll) — audit satu putaran
 97. [ ] N-02 dead code (alias, konstanta tak terpakai, VITE_API_BASE_URL) — hapus aman
 98. [ ] [V] N-08 payload PII 24 jam di cache idempotensi — TTL periksa

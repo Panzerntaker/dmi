@@ -1,3 +1,5 @@
+> STATUS: ARSIP historis (pra-Laravel-port). Sumber kebenaran kini: audit_dmi/watch-log.md + audit/TODO100.md + audit/round*.md di repo ini. Isi di bawah dipertahankan sebagai jejak, JANGAN jadikan acuan operasional.
+
 # Deploy dmi (Laravel 12 + React) → STB 100.79.26.53
 
 - repo `Panzerntaker/dmi` branch `main` = frontend React/Vite ONLY (no composer.json/artisan); branch `feat/laravel-vps` = Laravel 12 + Sanctum | GitHub API trees + branches

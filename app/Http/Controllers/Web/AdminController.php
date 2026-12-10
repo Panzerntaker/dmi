@@ -800,17 +800,14 @@ class AdminController extends Controller
             Certificate::query()->count() + 1,
         );
 
-        $teamAssessors = collect(config('dmi.team', []))
-            ->filter(fn (array $member): bool => stripos((string) ($member['role'] ?? ''), 'Asesor') !== false)
-            ->pluck('name');
-
+        // TODO100 #95: dulu membaca config('dmi.team') yang tidak ada di
+        // config/dmi.php (selalu []) — cabang mati. Opsi asesor murni DB.
         $dbAssessors = Certificate::query()
             ->select('assessor')
             ->distinct()
             ->pluck('assessor');
 
-        $assessorOptions = $teamAssessors
-            ->merge($dbAssessors)
+        $assessorOptions = $dbAssessors
             ->map(fn ($v) => trim((string) $v))
             ->filter()
             ->unique()

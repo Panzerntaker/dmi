@@ -98,6 +98,13 @@ class LogWebTraffic
     private function sanitizeUri(Request $request): string
     {
         $path = '/'.ltrim($request->path(), '/');
+
+        // TODO100 #47 (OPFOR70-06): token reset hidup di PATH
+        // (/reset-password/{token}), bukan query — redaksi query saja
+        // membiarkannya tertulis utuh di log trafik.
+        $path = preg_replace('#^(/reset-password)/[^/]+#', '$1/[redacted]', $path) ?? $path;
+        $path = preg_replace('#^(/api/auth/reset-password)/[^/]+#', '$1/[redacted]', $path) ?? $path;
+
         $query = $request->query();
 
         if ($query !== []) {
