@@ -129,6 +129,10 @@ class MailBudgetConsumeTimingTest extends TestCase
             'password_confirmation' => 'RahasiaPanjang123',
         ])->assertCreated();
 
+        config(['queue.default' => 'database']); // worker di bawah membaca tabel jobs (100-03)
+        // OPFOR100-03: verifikasi register kini job antrian database —
+        // jalankan worker dulu, baru assertion terkirim berlaku.
+        $this->artisan('queue:work', ['--once' => true, '--queue' => 'default'])->assertSuccessful();
         $user = User::query()->where('email', 'calon.berjatah@gmail.com')->firstOrFail();
         Notification::assertSentTo($user, VerifyEmailNotification::class);
         $this->assertSame($before + 1, $this->used(), 'Register dengan jatah ada harus memakai tepat satu jatah.');

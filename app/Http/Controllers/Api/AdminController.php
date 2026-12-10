@@ -94,6 +94,15 @@ class AdminController extends Controller
             ]);
         }
 
+        // OPFOR101-04: konsisten web — baris allowlist yatim
+        // `super-admin-bootstrap` tidak bisa dicabut via API juga.
+        // Sebelumnya DELETE /api/admins/super-admin-bootstrap -> 204.
+        if ($uid === 'super-admin-bootstrap') {
+            throw ValidationException::withMessages([
+                'uid' => 'Anda tidak dapat mencabut akses administrator utama.',
+            ]);
+        }
+
         $admin = Admin::query()->where('uid', $uid)->firstOrFail();
 
         DB::transaction(function () use ($admin, $current): void {

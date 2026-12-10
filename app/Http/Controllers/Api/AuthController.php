@@ -140,8 +140,38 @@ class AuthController extends Controller
             $budget = app(\App\Support\MailBudget::class);
 
             if ($budget->reserve()) {
+                // Kirim verifikasi lewat job antrian database (OPFOR100-03).
+                // Dulu sendEmailVerificationNotification() sinkron di dalam
+                // request: hanya cabang BARU yang membayar SMTP, sehingga
+                // dengan mailer aktif + SMTP lambat (sink delay 600 ms)
+                // respons baru ~+956 ms median vs duplikat (overlap=false)
+                // — oracle enumerasi yang hidup juga di FPM karena notify
+                // jalan mid-request sebelum fastcgi_finish_request.
+                //
+                // defer()/afterResponse TIDAK cukup di SAPI non-FPM: keduanya
+                // jalan di fase terminate (Kernel::terminate), dan di
+                // php -S socket belum ditutup sampai terminate selesai —
+                // klien baru membaca body saat close, jadi delta ~+1000 ms
+                // tetap terlihat (terukur HTTP scratch pasca-defer). Push job
+                // ke tabel `jobs` (koneksi database, tanpa worker di STB —
+                // DEPLOY.md) selesai di dalam request dalam hitungan ms dan
+                // respons tidak menunggu SMTP sama sekali; pengiriman SMTP
+                // terjadi saat worker mengambil job, atau — bila worker belum
+                // aktif — job tetap INSERTED dan terlihat di antrean, bukan
+                // hilang diam-diam. Kegagalan push (tabel jobs hilang)
+                // di-refund dan dilaporkan, respons 201 tetap generik.
+                // Job antrian database: push di dalam request (ms), SMTP
+                // disentuh worker, bukan request (OPFOR100-03). Queue sync
+                // (test lokal) menjalankan job inline.
                 try {
-                    $user->sendEmailVerificationNotification();
+                    dispatch(function () use ($user, $budget): void {
+                        try {
+                            $user->sendEmailVerificationNotification();
+                        } catch (\Throwable $e) {
+                            report($e);
+                            $budget->refund();
+                        }
+                    })->onConnection('database');
                 } catch (\Throwable $e) {
                     report($e);
                     $budget->refund();

@@ -61,6 +61,27 @@ class SeatQuotaService
     }
 
     /**
+     * Kunci baris batch untuk menserialisasi cek+insert intake (OPFOR102-01).
+     *
+     * WAJIB dipanggil di dalam DB::transaction() milik pemanggil, SEBELUM cek
+     * aplikasi (duplikat email/phone, batas hold per IP) dan sebelum klaim
+     * kursi. lockForUpdate di dalam transaksi pemanggil membuat transaksi
+     * pendaftaran bersamaan mengantre pada baris batch yang sama, sehingga
+     * cek count-then-act mereka membaca baris yang sudah ter-commit — bukan
+     * snapshot REPEATABLE READ pra-commit yang sama. Re-lock di claimSeat()
+     * dalam transaksi yang sama adalah no-op (lock sudah dipegang). Batch
+     * null tidak punya baris untuk dikunci.
+     */
+    public function lockBatchRow(?ProgramBatch $batch): void
+    {
+        if ($batch === null) {
+            return;
+        }
+
+        ProgramBatch::query()->whereKey($batch->getKey())->lockForUpdate()->first();
+    }
+
+    /**
      * Klaim satu kursi. WAJIB dipanggil di dalam DB::transaction() milik pemanggil.
      */
     public function claimSeat(?ProgramBatch $batch): void

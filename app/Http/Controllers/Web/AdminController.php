@@ -140,14 +140,24 @@ class AdminController extends Controller
             return $this->schedule->classifyBatchPhase($range, $todayIso) === 'past';
         })->count();
 
-        $enrolledGroups = $this->schedule->groupEnrolledByBatch(
-            Registration::query()->where('status', Registration::STATUS_PAID)->get(),
-            $todayIso
-        );
+        // OPFOR101-03: banner dihitung dari agregat count per grup (tanpa
+        // memuat model peserta). Fase per grup ditentukan dari tanggal ISO
+        // bila ada, selain itu label batch — klasifikasi per grup, bukan
+        // per baris peserta.
         $activeEnrolledCount = 0;
-        foreach ($enrolledGroups as $group) {
-            if ($group['phase'] === 'ongoing' || $group['phase'] === 'upcoming') {
-                $activeEnrolledCount += count($group['participants']);
+        $enrolledGroupRows = Registration::query()
+            ->where('status', Registration::STATUS_PAID)
+            ->selectRaw('program_id, batch_label, batch_start_date, batch_end_date, COUNT(*) AS c')
+            ->groupBy('program_id', 'batch_label', 'batch_start_date', 'batch_end_date')
+            ->get();
+        foreach ($enrolledGroupRows as $grow) {
+            $hasIso = $this->schedule->isIsoDate($grow->batch_start_date) && $this->schedule->isIsoDate($grow->batch_end_date);
+            $range = $hasIso
+                ? ['startDate' => trim((string) $grow->batch_start_date), 'endDate' => trim((string) $grow->batch_end_date)]
+                : $this->schedule->parseBatchLabelDates((string) $grow->batch_label);
+            $phase = $this->schedule->classifyBatchPhase($range, $todayIso);
+            if ($phase === 'ongoing' || $phase === 'upcoming') {
+                $activeEnrolledCount += (int) $grow->c;
             }
         }
 
@@ -179,29 +189,41 @@ class AdminController extends Controller
 
         if ($filter === 'overdue') {
             // Overdue bergantung tanggal batch per baris (kolom ISO bila ada,
-            // selain itu label): saring dalam potongan 200 sampai halaman
-            // terpenuhi agar halaman tidak lagi memuat seluruh tabel.
+            // selain itu label): saring per potongan 200 sampai halaman
+            // terpenuhi. OPFOR101-02: PK tabel ini `reg_code` (string), bukan
+            // `id` — chunkByIdDesc('reg_code') wajib; 'id' selalu 500.
+            // Urutan halaman dipertahankan DESC reg_code (deterministik).
             $filteredPage = collect();
             $offset = ($page - 1) * $perPage;
             $seen = 0;
+            $overdueTotal = 0;
 
-            $query->where('status', '!=', Registration::STATUS_PAID)
-                ->chunkById(200, function ($rows) use (&$filteredPage, &$seen, $offset, $perPage, $todayIso): void {
-                    foreach ($rows as $r) {
-                        if (! $this->schedule->isOverdueIntake($r, $todayIso)) {
-                            continue;
-                        }
-                        if ($seen >= $offset && $filteredPage->count() < $perPage) {
-                            $filteredPage->push($r);
-                        }
-                        $seen++;
+            $clone = (clone $query)->where('status', '!=', Registration::STATUS_PAID);
+            $clone->chunkByIdDesc(200, function ($rows) use (&$filteredPage, &$seen, &$overdueTotal, $offset, $perPage, $todayIso): void {
+                foreach ($rows as $r) {
+                    if (! $this->schedule->isOverdueIntake($r, $todayIso)) {
+                        continue;
                     }
-                }, 'id', 'DESC');
+                    $overdueTotal++;
+                    if ($seen >= $offset && $filteredPage->count() < $perPage) {
+                        $filteredPage->push($r);
+                    }
+                    $seen++;
+                }
+            }, 'reg_code');
 
-            $filtered = $filteredPage->values();
+            // Kembalikan paginator agar blade links() bekerja sama seperti
+            // filter lain (sebelumnya Collection -> links tidak ter-render).
+            $filtered = new \Illuminate\Pagination\LengthAwarePaginator(
+                $filteredPage->values(),
+                $overdueTotal,
+                $perPage,
+                $page,
+                ['path' => $request->url(), 'query' => $request->query()]
+            );
         } else {
             $filtered = $query->where('status', '!=', Registration::STATUS_PAID)
-                ->orderByDesc('created_at')->orderByDesc('id')
+                ->orderByDesc('created_at')->orderByDesc('reg_code')
                 ->paginate($perPage, ['*'], 'page', $page);
         }
 
@@ -247,27 +269,21 @@ class AdminController extends Controller
         $programs = Program::query()->orderBy('title')->get();
         $programUnits = $programs->pluck('unit_group', 'id')->all();
 
-        $enrolledRegistrations = Registration::query()
+        // OPFOR101-03: metadata grup dari agregat SQL per (program, batch,
+        // fase-tanggal) — TIDAK memuat model peserta. Fase per grup dari
+        // tanggal ISO bila valid, selain itu label batch (klasifikasi per
+        // grup, identik groupEnrolledByBatch). Grouping kunci kanonik lama:
+        // program_id + strtolower(trim(batch_label)).
+        $groupRows = Registration::query()
             ->where('status', Registration::STATUS_PAID)
-            ->orderByDesc('created_at')
+            ->selectRaw('program_id, program_title, scheme, batch_label, batch_place, batch_start_date, batch_end_date, COUNT(*) AS c')
+            ->groupBy('program_id', 'program_title', 'scheme', 'batch_label', 'batch_place', 'batch_start_date', 'batch_end_date')
             ->get();
 
-        $allGroups = $this->schedule->groupEnrolledByBatch($enrolledRegistrations, $todayIso);
-
+        $totalEnrolled = 0;
         $ongoingCount = 0;
         $upcomingCount = 0;
         $pastCount = 0;
-        foreach ($allGroups as $group) {
-            $count = count($group['participants']);
-            if ($group['phase'] === 'ongoing') {
-                $ongoingCount += $count;
-            } elseif ($group['phase'] === 'upcoming') {
-                $upcomingCount += $count;
-            } else {
-                $pastCount += $count;
-            }
-        }
-
         $programOptions = [];
         foreach ($programs as $p) {
             $programOptions[$p->id] = [
@@ -277,23 +293,84 @@ class AdminController extends Controller
                 'count' => 0,
             ];
         }
-        foreach ($enrolledRegistrations as $r) {
-            if (isset($programOptions[$r->program_id])) {
-                $programOptions[$r->program_id]['count']++;
+
+        // Tahap 1: daftar grup kanonik (satu baris per kunci lama).
+        $canonical = [];
+        foreach ($groupRows as $row) {
+            $countRow = (int) $row->c;
+            $totalEnrolled += $countRow;
+            if (isset($programOptions[$row->program_id])) {
+                $programOptions[$row->program_id]['count'] += $countRow;
             } else {
-                $programOptions[$r->program_id] = [
-                    'id' => $r->program_id,
-                    'code' => strtoupper(substr(preg_replace('/[^A-Za-z]/', '', (string) $r->program_title) ?: 'PRG', 0, 2)),
-                    'title' => $r->program_title,
-                    'count' => 1,
+                $programOptions[$row->program_id] = [
+                    'id' => $row->program_id,
+                    'code' => strtoupper(substr(preg_replace('/[^A-Za-z]/', '', (string) $row->program_title) ?: 'PRG', 0, 2)),
+                    'title' => $row->program_title,
+                    'count' => $countRow,
                 ];
             }
+            $hasIso = $this->schedule->isIsoDate($row->batch_start_date) && $this->schedule->isIsoDate($row->batch_end_date);
+            $range = $hasIso
+                ? ['startDate' => trim((string) $row->batch_start_date), 'endDate' => trim((string) $row->batch_end_date)]
+                : $this->schedule->parseBatchLabelDates((string) $row->batch_label);
+            $rowPhase = $this->schedule->classifyBatchPhase($range, $todayIso);
+
+            if ($rowPhase === 'ongoing') {
+                $ongoingCount += $countRow;
+            } elseif ($rowPhase === 'upcoming') {
+                $upcomingCount += $countRow;
+            } else {
+                $pastCount += $countRow;
+            }
+
+            $key = (string) $row->program_id.'__'.strtolower(trim((string) $row->batch_label));
+            if (! isset($canonical[$key])) {
+                $canonical[$key] = [
+                    'key' => $key,
+                    'programId' => (string) $row->program_id,
+                    'programTitle' => (string) $row->program_title,
+                    'scheme' => (string) $row->scheme,
+                    'batchLabel' => (string) $row->batch_label,
+                    'batchPlace' => (string) $row->batch_place,
+                    'startDate' => $range['startDate'] ?? '',
+                    'endDate' => $range['endDate'] ?? '',
+                    'phase' => $rowPhase,
+                    'count' => 0,
+                    // Variasi tanggal dalam satu label: peserta tetap harus
+                    // dimuat per varian saat grup tampil (lihat tahap 3).
+                    'variants' => [],
+                ];
+            }
+            $canonical[$key]['count'] += $countRow;
+            $canonical[$key]['variants'][] = [
+                'batch_start_date' => $row->batch_start_date,
+                'batch_end_date' => $row->batch_end_date,
+            ];
         }
 
-        $needle = strtolower($q);
-        $filteredGroups = [];
-        $visibleCount = 0;
+        $allGroups = array_values($canonical);
+        $phaseRank = ['ongoing' => 0, 'upcoming' => 1, 'past' => 2];
+        usort($allGroups, static function (array $a, array $b) use ($phaseRank): int {
+            $rankDiff = ($phaseRank[$a['phase']] ?? 9) <=> ($phaseRank[$b['phase']] ?? 9);
+            if ($rankDiff !== 0) {
+                return $rankDiff;
+            }
+            if ($a['phase'] === 'past') {
+                return strcmp($b['endDate'], $a['endDate']);
+            }
+            $aStart = $a['startDate'] !== '' ? $a['startDate'] : '9999-12-31';
+            $bStart = $b['startDate'] !== '' ? $b['startDate'] : '9999-12-31';
 
+            return strcmp($aStart, $bStart);
+        });
+
+        $needle = strtolower($q);
+
+        // Tahap 2: filter fase/program/q atas metadata GRUP (ringan).
+        // q terhadap grup (judul/label/tempat) cocok -> semua peserta grup;
+        // selain itu peserta hanya yang cocok q (dihitung query tahap 3).
+        $filteredMeta = [];
+        $visibleCount = 0;
         foreach ($allGroups as $group) {
             if ($programId !== 'all' && $group['programId'] !== $programId) {
                 continue;
@@ -305,28 +382,97 @@ class AdminController extends Controller
                 continue;
             }
 
-            $participants = $group['participants'];
+            $groupMatches = true;
             if ($needle !== '') {
                 $groupHaystack = strtolower($group['programTitle'].' '.$group['batchLabel'].' '.$group['batchPlace']);
-                if (! str_contains($groupHaystack, $needle)) {
-                    $participants = array_values(array_filter(
-                        $participants,
-                        static fn (Registration $r): bool => str_contains(
-                            strtolower(implode(' ', [$r->reg_code, $r->full_name, $r->email, $r->phone, $r->affiliation])),
-                            $needle
-                        )
-                    ));
+                $groupMatches = str_contains($groupHaystack, $needle);
+            }
+            $group['qGroupMatch'] = $groupMatches;
+            if ($groupMatches) {
+                $visibleCount += $group['count'];
+            }
+            $filteredMeta[] = $group;
+        }
+
+        // Tahap 3a: bila q hanya cocok peserta (bukan grup), hitung peserta
+        // cocok per grup untuk visibleCount & untuk membuang grup kosong.
+        // Query agregat per grup — tetap tanpa memuat model.
+        $qCounts = [];
+        if ($needle !== '' && $filteredMeta !== []) {
+            $onlyParticipantMatch = array_filter($filteredMeta, static fn (array $g): bool => ! $g['qGroupMatch']);
+            if ($onlyParticipantMatch !== []) {
+                $qRows = Registration::query()
+                    ->where('status', Registration::STATUS_PAID)
+                    ->where(function ($sub) use ($q): void {
+                        $like = '%'.$q.'%';
+                        $sub->where('reg_code', 'like', $like)
+                            ->orWhere('full_name', 'like', $like)
+                            ->orWhere('email', 'like', $like)
+                            ->orWhere('phone', 'like', $like)
+                            ->orWhere('affiliation', 'like', $like);
+                    })
+                    ->selectRaw('program_id, batch_label, COUNT(*) AS c')
+                    ->groupBy('program_id', 'batch_label')
+                    ->get();
+                foreach ($qRows as $r) {
+                    $qCounts[(string) $r->program_id.'__'.strtolower(trim((string) $r->batch_label))] = (int) $r->c;
                 }
             }
+        }
 
-            if ($participants === []) {
-                continue;
+        $filteredMeta = array_values(array_filter($filteredMeta, function (array $g) use ($needle, $qCounts, &$visibleCount): bool {
+            if ($needle === '' || $g['qGroupMatch']) {
+                return true;
+            }
+            $c = $qCounts[$g['key']] ?? 0;
+            if ($c === 0) {
+                return false;
+            }
+            $visibleCount += $c;
+
+            return true;
+        }));
+
+        // Paginasi grup SEBENARNYA: potong daftar grup dulu, peserta hanya
+        // dimuat untuk irisan halaman ini. Cap peserta per halaman menjaga
+        // HTML <5MB pada 20k (grup raksasa dipotong antar-halaman; urutan
+        // peserta created_at DESC, reg_code DESC seperti sebelumnya).
+        $perPage = 20;
+        $participantsPerPageCap = 500;
+        $totalGroups = count($filteredMeta);
+        $groupPage = max(1, (int) $request->query('page', 1));
+        $pageMeta = array_values(array_slice($filteredMeta, ($groupPage - 1) * $perPage, $perPage));
+
+        $pageGroups = [];
+        $loadedParticipants = 0;
+        foreach ($pageMeta as $group) {
+            $query = Registration::query()
+                ->where('status', Registration::STATUS_PAID)
+                ->where('program_id', $group['programId'])
+                ->whereRaw('LOWER(TRIM(batch_label)) = ?', [strtolower(trim($group['batchLabel']))])
+                ->orderByDesc('created_at')->orderByDesc('reg_code');
+
+            if ($needle !== '' && ! $group['qGroupMatch']) {
+                $query->where(function ($sub) use ($q): void {
+                    $like = '%'.$q.'%';
+                    $sub->where('reg_code', 'like', $like)
+                        ->orWhere('full_name', 'like', $like)
+                        ->orWhere('email', 'like', $like)
+                        ->orWhere('phone', 'like', $like)
+                        ->orWhere('affiliation', 'like', $like);
+                });
             }
 
-            $group['participants'] = $participants;
+            $remainingCap = max(0, $participantsPerPageCap - $loadedParticipants);
+            if ($group['qGroupMatch'] || $needle === '') {
+                $group['participants'] = $query->limit($remainingCap)->get()->all();
+            } else {
+                $group['participants'] = $query->get()->all();
+            }
+            $loadedParticipants += count($group['participants']);
             $group['split'] = $this->schedule->splitBatchLabel($group['batchLabel']);
-            $filteredGroups[] = $group;
-            $visibleCount += count($participants);
+            unset($group['qGroupMatch'], $group['variants'], $group['count']);
+            $pageGroups[] = $group;
         }
 
         $issuedCertKeys = [];
@@ -339,13 +485,6 @@ class AdminController extends Controller
             }
         }
 
-        // OPFOR81-06: paginasi per grup batch (20 grup/halaman) di atas hasil
-        // filter yang sama — grup tetap utuh, peserta tidak terpotong.
-        // Counts & kartu filter di atas tetap agregat penuh (tanpa halaman).
-        $perPage = 20;
-        $totalGroups = count($filteredGroups);
-        $groupPage = max(1, (int) $request->query('page', 1));
-        $pageGroups = array_values(array_slice($filteredGroups, ($groupPage - 1) * $perPage, $perPage));
         $groupsPaginator = new \Illuminate\Pagination\LengthAwarePaginator(
             $pageGroups,
             $totalGroups,
@@ -360,7 +499,7 @@ class AdminController extends Controller
             'phase' => $phase,
             'programId' => $programId,
             'q' => $q,
-            'totalEnrolled' => $enrolledRegistrations->count(),
+            'totalEnrolled' => $totalEnrolled,
             'activeEnrolledCount' => $ongoingCount + $upcomingCount,
             'ongoingCount' => $ongoingCount,
             'upcomingCount' => $upcomingCount,

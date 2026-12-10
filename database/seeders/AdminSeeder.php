@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Admin;
+use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -50,6 +51,10 @@ class AdminSeeder extends Seeder
             return;
         }
 
+        $isNewUser = $user === null;
+        $previousRole = $user?->role;
+        $previousVerifiedAt = $user?->email_verified_at;
+
         if ($user === null) {
             if (strlen($password) < 8) {
                 $this->command?->error('ADMIN_PASSWORD minimal 8 karakter. Admin default tidak dibuat.');
@@ -94,5 +99,27 @@ class AdminSeeder extends Seeder
         }
 
         Admin::query()->updateOrInsert(['uid' => $user->uid], $payload);
+
+        // OPFOR101-05: promosi/buat admin default wajib tercatat audit_logs
+        // (actor system — seeder jalan tanpa sesi login). Hanya bila
+        // user baru dibuat ATAU role berubah ATAU verifikasi berubah;
+        // re-run idempoten tidak menulis baris audit ganda.
+        $promoted = $isNewUser
+            || $previousRole !== User::ROLE_ADMIN
+            || ($previousVerifiedAt === null && $user->email_verified_at !== null);
+        if ($promoted) {
+            AuditLog::create([
+                'actor_uid' => 'system',
+                'actor_email' => 'system',
+                'ip' => null,
+                'user_agent' => 'AdminSeeder',
+                'action' => 'admin.seeder_promoted',
+                'target_type' => 'admin',
+                'target_id' => (string) $user->uid,
+                'before' => $isNewUser ? null : ['role' => $previousRole, 'email_verified_at' => $previousVerifiedAt?->toDateTimeString(), 'email' => $email],
+                'after' => ['role' => User::ROLE_ADMIN, 'email' => $email, 'allowlist' => true],
+                'meta' => ['source' => 'AdminSeeder', 'created_user' => $isNewUser],
+            ]);
+        }
     }
 }

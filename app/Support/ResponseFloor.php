@@ -27,11 +27,17 @@ final class ResponseFloor
      * callbacks jalan, dengan target = lantai + anggaran SMTP terlihat,
      * agar klien di SAPI mana pun melihat total yang sama untuk kedua cabang.
      *
-     * 1200 ms di atas lantai menanggung delay SMTP terukur 600 ms (probe
-     * OPFOR80-05) ditambah margin hash+broker; bukan pengganti queue worker
-     * untuk SMTP yang jauh lebih lambat.
+     * 1200 ms lama menanggung delay SMTP terukur 600 ms (probe OPFOR80-05)
+     * ditambah margin hash+broker, tetapi pengukuran HTTP interleaved
+     * OPFOR100-04 (SMTP sink delay 600) membuktikan known tetap ~+713-884 ms
+     * di atas unknown: biaya settle SMTP sink di harness itu ~2300-2500 ms
+     * total, melebihi lantai+1200=1600 ms. Anggaran dinaikkan ke 2300 ms
+     * (target total 2700 ms) agar known terburuk terukur masih tertutup
+     * pad kedua cabang; unknown tetap berhenti tepat di target. Bukan
+     * pengganti queue worker untuk SMTP yang jauh lebih lambat — di FPM
+     * kerja terminate tidak terlihat klien sama sekali.
      */
-    public const TERMINATE_PAD_BUDGET_MS = 1200;
+    public const TERMINATE_PAD_BUDGET_MS = 2300;
 
     /** Pad kedua di fase terminate: capai lantai + anggaran SMTP terlihat. */
     public static function padTerminate(float $startedAt, int $floorMs = self::DEFAULT_FLOOR_MS): void

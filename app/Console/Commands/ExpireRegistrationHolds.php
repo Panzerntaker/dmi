@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\AuditLog;
 use App\Models\Registration;
 use App\Services\SeatQuotaService;
 use Illuminate\Console\Command;
@@ -79,6 +80,25 @@ class ExpireRegistrationHolds extends Command
                     'batch_label' => $row->batch_label,
                 ]);
             }
+        }
+
+        // OPFOR101-06: 1 ringkasan audit per run (bukan per baris) — command
+        // jalan tiap 5 menit via scheduler, jadi audit per baris akan
+        // membanjiri audit_logs. Hanya bila ada yang benar-benar kedaluwarsa.
+        if ($released > 0) {
+            AuditLog::create([
+                'actor_uid' => 'system',
+                'actor_email' => 'system',
+                'ip' => null,
+                'user_agent' => 'registrations:expire-holds',
+                'action' => 'registration.holds_expired',
+                'target_type' => 'registration',
+                'target_id' => null,
+                'before' => null,
+                'after' => ['status' => Registration::STATUS_EXPIRED, 'count' => $released],
+                'meta' => ['source' => 'registrations:expire-holds', 'released' => $released],
+            ]);
+            Log::info('registration.holds_expired', ['released' => $released]);
         }
 
         $this->info("{$released} hold kedaluwarsa; kursi dikembalikan ke kuota.");

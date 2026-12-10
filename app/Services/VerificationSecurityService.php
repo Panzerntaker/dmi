@@ -330,7 +330,22 @@ class VerificationSecurityService
         $current = (int) Cache::get($key, 0);
 
         if ($current <= $this->missThreshold()) {
-            Cache::forget($key);
+            // OPFOR102-03: turunkan sebesar 1, bukan forget penuh. Cabang ini
+            // adalah jalur dominan (miss tepat di ambang yang me-arm gerbang,
+            // lalu solve pertama): forget penuh membuat miss=0/req=false
+            // sehingga sibling konkuren yang mencapai cek gerbang sesudah
+            // pemenang lolos tanpa token sama sekali (fan-out 10/10x200 yang
+            // terukur di HTTP). Turun 1 dari ambang menghentikan gerbang
+            // untuk lookup yang ditantang ini saja; lookup berikutnya tetap
+            // digerbang sampai miss baru terkumpul. Hanya miss==0 yang
+            // boleh di-forget (tidak ada yang perlu dipertahankan).
+            if ($current <= 0) {
+                Cache::forget($key);
+
+                return;
+            }
+
+            Cache::put($key, $current - 1, now()->addMinutes($this->missTtlMinutes()));
 
             return;
         }

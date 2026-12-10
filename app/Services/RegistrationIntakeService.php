@@ -106,6 +106,19 @@ final class RegistrationIntakeService
         $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
         $phoneNorm = Registration::normalizePhone((string) $input['phone']);
 
+        // OPFOR102-01/-02: serialisasi per batch SEBELUM ketiga cek aplikasi.
+        // Dulu lockForUpdate baris batch baru diambil claimSeat() SETELAH cek
+        // duplikat-email/phone/IP-hold selesai; di MySQL (REPEATABLE READ)
+        // snapshot pra-commit membuat 10 transaksi bersamaan sama-sama membaca
+        // count=0 lalu insert berurutan — 7x201 dari satu IP (limit 1) dan
+        // 4 baris untuk satu nomor telepon lintas kohort. Mengunci baris batch
+        // di awal persist menempatkan cek+insert dalam satu zona kritis yang
+        // sama dengan klaim kursi: transaksi berikut menunggu lock, lalu
+        // membandingkan terhadap baris yang sudah ter-commit. Tanpa migrasi
+        // indeks baru. Batch null (program tanpa batch) tidak punya baris
+        // untuk dikunci dan tidak punya kursi yang diperebutkan — lewati.
+        $this->seats->lockBatchRow($batch);
+
         $this->assertNoActiveDuplicate($program, $batchLabel, $email);
         $this->assertNoActivePhoneDuplicate($program, $phoneNorm);
         $this->assertIpHoldAllowance($program, $batchLabel, $ipHash);
