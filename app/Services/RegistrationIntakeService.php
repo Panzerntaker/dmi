@@ -122,6 +122,12 @@ final class RegistrationIntakeService
         $this->assertNoActiveDuplicate($program, $batchLabel, $email);
         $this->assertNoActivePhoneDuplicate($program, $phoneNorm);
         $this->assertIpHoldAllowance($program, $batchLabel, $ipHash);
+        $this->assertIpHoldAllowanceAllCohorts($ipHash);
+        // TODO100 #31 (EMAIL-SQUAT-BLOCK) — dicoba ditolak di intake, DIBATALKAN:
+        // alur sah "daftar sebagai guest lalu tautkan ke akun via kode"
+        // (AccountLinkTest/RegistrationLinkageTest) memakai pola yang sama
+        // persis. Trade-off tercatat di audit/TODO100.md #31: squat guest
+        // menahan kursi maks satu masa hold; menutupnya mematahkan klaim sah.
 
         // Kunci baris batch lalu klaim kursi sebelum menulis pendaftaran.
         // Kursi hanya DIPESAN: `hold_expires_at` mengembalikannya otomatis
@@ -197,6 +203,30 @@ final class RegistrationIntakeService
         if ($held >= max(1, (int) config('dmi.max_holds_per_ip_batch', 1))) {
             throw ValidationException::withMessages([
                 'email' => 'Sudah ada pendaftaran aktif untuk jadwal ini dari koneksi Anda. Selesaikan atau batalkan dulu sebelum mendaftar lagi.',
+            ]);
+        }
+    }
+
+    /**
+     * Plafon holds aktif per IP lintas semua kohort (TODO100 #29).
+     * Per-(program,batch) saja membiarkan satu IP menahan satu kursi di
+     * SETIAP kohort terbuka sekaligus (SEAT-HOARD-DENIAL terukur).
+     */
+    private function assertIpHoldAllowanceAllCohorts(string $ipHash): void
+    {
+        $cap = (int) config('dmi.max_holds_per_ip_all', 3);
+        if ($cap <= 0) {
+            return;
+        }
+
+        $held = Registration::query()
+            ->where('consent_ip_hash', $ipHash)
+            ->whereIn('status', Registration::HOLDING_STATUSES)
+            ->count();
+
+        if ($held >= $cap) {
+            throw ValidationException::withMessages([
+                'email' => 'Sudah ada pendaftaran aktif dari koneksi Anda. Selesaikan atau batalkan dulu sebelum mendaftar lagi.',
             ]);
         }
     }

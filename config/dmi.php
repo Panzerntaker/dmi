@@ -230,6 +230,9 @@ return [
     // serangan itu butuh satu IP per kursi — jauh lebih mahal, dan rotasi IP
     // tetap dibatasi limiter per IP 10/jam.
     'max_holds_per_ip_batch' => (int) env('MAX_HOLDS_PER_IP_BATCH', 1),
+    // Plafon holds aktif per IP di SEMUA kohort terbuka (TODO100 #29).
+    // 0 = nonaktif. Satu IP tak bisa menahan kursi tiap kohort sekaligus.
+    'max_holds_per_ip_all' => (int) env('MAX_HOLDS_PER_IP_ALL', 3),
 
     // IP institusi (lab sekolah, kantor) yang berbagi satu alamat publik dan
     // wajar mengirim banyak pendaftaran. Untuk IP ini kuota per-IP dilonggarkan;

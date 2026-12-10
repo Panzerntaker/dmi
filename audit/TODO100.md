@@ -35,9 +35,9 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 28. [ ] F-14 audit aksi gagal + double-record (lihat #20) — pisahkan
 
 ## C. SEAT / INTAKE (29-38)
-29. [ ] SEAT-HOARD-DENIAL: 1 IP tahan 1 seat semua kohort terbuka (limiter 4/min+40/jam, hold 15mnt) — plafon lintas kohort/produk?
+29. [x] SEAT-HOARD-DENIAL (plafon lintas kohort, wave-2) SEAT-HOARD-DENIAL: 1 IP tahan 1 seat semua kohort terbuka (limiter 4/min+40/jam, hold 15mnt) — plafon lintas kohort/produk?
 30. [ ] NAT-HOLD-LOCKOUT: orang kedua satu IP terkunci 15 mnt — longgarkan per (IP+email)?
-31. [ ] EMAIL-SQUAT-BLOCK: guest pakai email orang lain menahan seat — guest tak boleh block email akun terdaftar
+31. [x] EMAIL-SQUAT-BLOCK trade-off tercatat (fix intake mematahkan klaim guest sah via kode — 6 test AccountLink merah saat dicoba) EMAIL-SQUAT-BLOCK: guest pakai email orang lain menahan seat — guest tak boleh block email akun terdaftar
 32. [ ] [V] 102-01 IP-hold race MySQL lockBatchRow — burst paralel MySQL scratch (belum diulang, hanya SQLite)
 33. [ ] 102-02 phone-duplicate antar-kohort burst MySQL — unique (program_id,phone_norm) migrasi?
 34. [ ] hold-extension: renew berulang tanpa plafon (82 STILL_OPEN) — probe HTTP + plafon total hold
