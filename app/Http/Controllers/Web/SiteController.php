@@ -128,7 +128,7 @@ class SiteController extends Controller
                     || $request->filled('_challenge_token')
                     || $request->filled('_challenge_answer');
 
-                if ($this->security->verifyChallenge($request)) {
+                if ($this->security->verifyChallenge($request, $raw)) {
                     $this->security->clearMisses($ip);
                 } else {
                     $blockedByChallenge = true;
@@ -166,7 +166,7 @@ class SiteController extends Controller
         $challengeRequired = ! $isAdmin && $this->security->requiresChallengeForId($ip, $raw);
         $turnstileConfigured = $this->security->isTurnstileConfigured();
         $fallbackChallenge = ($challengeRequired && ! $turnstileConfigured)
-            ? $this->security->makeFallbackChallenge($ip)
+            ? $this->security->makeFallbackChallenge($ip, $raw !== '' ? $raw : null)
             : null;
 
         $isMasked = $certificate !== null && $this->security->shouldMaskHolder($request);

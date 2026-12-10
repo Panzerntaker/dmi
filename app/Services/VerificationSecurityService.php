@@ -353,7 +353,7 @@ class VerificationSecurityService
         Cache::put($key, $current - $this->missThreshold(), now()->addMinutes($this->missTtlMinutes()));
     }
 
-    public function verifyChallenge(Request $request): bool
+    public function verifyChallenge(Request $request, ?string $certId = null): bool
     {
         $ip = (string) ($request->ip() ?: '127.0.0.1');
 
@@ -378,7 +378,7 @@ class VerificationSecurityService
             return false;
         }
 
-        return $this->verifyFallbackChallenge($challengeToken, $challengeAnswer, $ip);
+        return $this->verifyFallbackChallenge($challengeToken, $challengeAnswer, $ip, $certId);
     }
 
     /**
@@ -425,18 +425,28 @@ class VerificationSecurityService
      * Sekarang klien harus mencari nonce yang membuat SHA-256(challenge.nonce)
      * berawalan nol sebanyak `difficulty` bit.
      *
+     * TODO100 #43 (OPFOR123): token DIKAT pada certId yang ditantang
+     * (`cert` = sha1(strtoupper(trim(certId)))) — tantangan yang dipanen untuk
+     * sertifikat A tidak lagi bisa dibelanjakan untuk sertifikat B. CertId
+     * kosong = tantangan generik (tetap sah untuk jalur lama yang belum
+     * meneruskan certId; verifier menolak mismatch bila kedua sisi terikat).
+     *
      * @return array{mode: string, challenge: string, difficulty: int, token: string, prompt: string}
      */
-    public function makeFallbackChallenge(string $ip): array
+    public function makeFallbackChallenge(string $ip, ?string $certId = null): array
     {
         $challenge = bin2hex(random_bytes(16));
         $bits = $this->powBits($ip);
-        $payload = $this->base64UrlEncode((string) json_encode([
+        $cert = $certId !== null && trim($certId) !== ''
+            ? sha1(strtoupper(trim($certId)))
+            : null;
+        $payload = $this->base64UrlEncode((string) json_encode(array_filter([
             'c' => $challenge,
             'd' => $bits,
             'exp' => time() + 600,
             'ip' => sha1($ip),
-        ]));
+            'cert' => $cert,
+        ], static fn (mixed $v): bool => $v !== null)));
         $sig = hash_hmac('sha256', $payload, (string) config('app.key'));
 
         return [
@@ -469,7 +479,7 @@ class VerificationSecurityService
         }
     }
 
-    private function verifyFallbackChallenge(string $token, string $answer, string $ip): bool
+    private function verifyFallbackChallenge(string $token, string $answer, string $ip, ?string $certId = null): bool
     {
         if (! str_contains($token, '.')) {
             return false;
@@ -491,6 +501,16 @@ class VerificationSecurityService
         }
 
         if (! hash_equals((string) ($decoded['ip'] ?? ''), sha1($ip))) {
+            return false;
+        }
+
+        // TODO100 #43 (OPFOR123): bila token terikat certId DAN pemanggil
+        // meneruskan certId yang ditantang, keduanya wajib cocok. Token
+        // generik lama (tanpa `cert`) tetap diterima agar tantangan yang
+        // sudah terbit sebelum deploy tidak hangus.
+        $tokenCert = (string) ($decoded['cert'] ?? '');
+        if ($tokenCert !== '' && $certId !== null && trim($certId) !== ''
+            && ! hash_equals($tokenCert, sha1(strtoupper(trim($certId))))) {
             return false;
         }
 

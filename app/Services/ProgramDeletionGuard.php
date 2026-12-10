@@ -21,9 +21,14 @@ use Illuminate\Support\Facades\DB;
  *   - menghapus batch yang masih dipegang pendaftaran aktif.
  *
  * Karena itu penghapusan hanya diizinkan bila program benar-benar kosong:
- * tidak ada pendaftaran berstatus memegang kursi (pending/confirmed/paid) dan
- * tidak ada sertifikat yang menunjuk batch program itu. Sertifikat tanpa
- * batch_id (NULL) tidak dihitung — ia tidak lagi merujuk apa pun.
+ * tidak ada pendaftaran (status APA PUN — pending/confirmed/paid/expired/
+ * cancelled) dan tidak ada sertifikat yang menunjuk batch program itu.
+ * Sertifikat tanpa batch_id (NULL) tidak dihitung — ia tidak lagi merujuk
+ * apa pun.
+ *
+ * TODO100 #37 (OPFOR121): penjaga lama hanya menghitung HOLDING, sehingga
+ * program dengan registrasi expired/cancelled saja terhapus dan baris-baris
+ * itu menjadi yatim (program_id tanpa FK). Semua status kini memblokir.
  *
  * Dipakai bersama oleh jalur API (DELETE /api/programs/{id}) dan jalur web
  * (/admin/program/{id}) supaya keduanya menolak pada kondisi yang sama.
@@ -35,9 +40,8 @@ class ProgramDeletionGuard
      */
     public function blockers(Program $program): array
     {
-        $holdingRegistrations = Registration::query()
+        $registrations = Registration::query()
             ->where('program_id', $program->id)
-            ->whereIn('status', Registration::HOLDING_STATUSES)
             ->count();
 
         $batchIds = ProgramBatch::query()
@@ -50,7 +54,7 @@ class ProgramDeletionGuard
             : Certificate::query()->whereIn('batch_id', $batchIds)->count();
 
         return [
-            'registrations' => $holdingRegistrations,
+            'registrations' => $registrations,
             'certificates' => $certificates,
         ];
     }

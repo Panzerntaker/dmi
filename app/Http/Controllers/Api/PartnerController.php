@@ -36,9 +36,20 @@ class PartnerController extends Controller
             'logoFile' => ['nullable', 'file', 'max:2048'],
         ]);
 
+        $submittedLogoUrl = $data['logoUrl'] ?? null;
         $data['logoUrl'] = $this->logoStorage->resolveLogoUrl($request->file('logoFile'), $data);
 
-        $partner = Partner::createFromInput($data);
+        try {
+            $partner = Partner::createFromInput($data);
+        } catch (\Throwable $e) {
+            // TODO100 #59 (OPFOR124-03): create gagal setelah file logo
+            // ditulis — hapus file baru sesi ini saja (bukan logoUrl yang
+            // diteruskan pengguna), lalu lempar ulang apa adanya.
+            if (($data['logoUrl'] ?? null) !== $submittedLogoUrl) {
+                $this->logoStorage->deleteManagedLogo($data['logoUrl'] ?? null);
+            }
+            throw $e;
+        }
 
         return response()->json(new PartnerResource($partner), 201);
     }

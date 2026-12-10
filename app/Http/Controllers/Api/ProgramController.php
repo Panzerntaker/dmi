@@ -278,6 +278,16 @@ class ProgramController extends Controller
                 ? (int) $batch['capacity']
                 : (int) ($target->capacity ?? 0);
 
+            // TODO100 #23/#80 (OPFOR121): capacity EKSPLISIT di bawah kursi
+            // yang masih dipegang pendaftaran aktif harus DITOLAK 422, bukan
+            // dibulatkan diam-diam. Floor max() berikut hanya berlaku untuk
+            // capacity implisit (tidak dikirim / diwarisi) dan untuk `seats`.
+            if (array_key_exists('capacity', $batch) && $batch['capacity'] !== null && $capacity < $held) {
+                throw ValidationException::withMessages([
+                    'batches.'.$index.'.capacity' => 'Kapasitas batch tidak boleh di bawah jumlah pendaftaran aktif ('.$held.').',
+                ]);
+            }
+
             // `seats` dari klien adalah SISA kursi. Kapasitas total minimal
             // sisa + terpakai, supaya penjaga `seats < capacity` tidak langsung
             // memblokir pelepasan kursi yang sah.

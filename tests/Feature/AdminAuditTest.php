@@ -63,23 +63,55 @@ class AdminAuditTest extends TestCase
 
     public function test_middleware_records_admin_write_request(): void
     {
+        // TODO100 #20/#28 (OPFOR121): aksi dengan audit eksplisit
+        // (registration.status_changed) tidak lagi menghasilkan baris
+        // generik kedua — middleware menekan catatan generik bila audit
+        // eksplisit sudah tertulis. Baris generik tetap dicatat untuk aksi
+        // tanpa audit eksplisit (di sini: POST /admin/mitra).
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->post('/admin/mitra', [
+                'name' => 'Mitra Audit Generik',
+                'shortCode' => 'MAG',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'admin.partners.store',
+            'target_id' => null,
+        ]);
+
+        $log = AuditLog::query()->where('action', 'admin.partners.store')->first();
+        $this->assertSame('POST', $log->meta['method']);
+        $this->assertArrayNotHasKey('_token', $log->meta['input']);
+    }
+
+    public function test_explicit_audit_not_duplicated_by_middleware(): void
+    {
         $admin = User::factory()->admin()->create();
         $registration = $this->makeRegistration();
 
         $this->actingAs($admin)
             ->patch('/admin/pendaftaran/'.$registration->reg_code, [
-                'status' => Registration::STATUS_PAID,
+                'status' => Registration::STATUS_CONFIRMED,
+                'admin_note' => 'dikonfirmasi',
             ])
             ->assertRedirect();
 
         $this->assertDatabaseHas('audit_logs', [
+            'action' => 'registration.status_changed',
+            'target_id' => $registration->reg_code,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', [
             'action' => 'admin.registrations.update',
             'target_id' => $registration->reg_code,
         ]);
-
-        $log = AuditLog::query()->where('action', 'admin.registrations.update')->first();
-        $this->assertSame('PATCH', $log->meta['method']);
-        $this->assertArrayNotHasKey('_token', $log->meta['input']);
+        $this->assertSame(
+            1,
+            AuditLog::query()->where('target_id', $registration->reg_code)->count(),
+            'Satu aksi admin = tepat satu baris audit (eksplisit), tanpa duplikat generik.'
+        );
     }
 
     public function test_member_cannot_create_audit_entries(): void

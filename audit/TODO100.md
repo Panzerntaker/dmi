@@ -9,30 +9,30 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 4. [x] [V] gmail-only baru: googlemail.com ditolak + test web/api (keputusan Hans yg ada) — OrchGmailOnlyRegistrationTest
 5. [x] [V] delivery_configured: smtp dgn kredensial kosong = false (token tak dibuat) — bukti test @HEAD — OrchSmtpDeliveryConfigTest + OrchUninstalledMailerDeliveryTest + OrchPasswordResetAvailabilityTest
 6. [H] [H] APP_URL publik tetap (named tunnel) — reset link tak bisa dibuka dari IP Tailscale; keputusan Hans
-7. [ ] [V] B-04/80-04 Sanctum expiry optional sudah FIXED_PROVEN (91) — spot-check token 8 hari = guest
+7. [x] [V] OrchSanctumExpiryOptionalLinkTest: token 8 hari ditolak guest-link, fresh lolos [V] B-04/80-04 Sanctum expiry optional sudah FIXED_PROVEN (91) — spot-check token 8 hari = guest
 8. [ ] token abilities tak dicek (100-05 residual INFO) — beri scope admin token terpisah?
 9. [ ] [V] 100-01 register-web timing +15-27ms HTTP sisa — terima terdokumentasi atau dummy-hash web register
 10. [ ] 100-06 lockout counter file-cache lost-update (database store aman) — pastikan prod CACHE_STORE=database
-11. [ ] [V] B-01 sesi dicabut pasca-reset (forgetCurrentHash wired 6f98281) — spot-check
+11. [x] [V] OrchResetLinkAndSessionTest: sesi+remember lama dicabut pasca-reset web/api/admin [V] B-01 sesi dicabut pasca-reset (forgetCurrentHash wired 6f98281) — spot-check
 12. [x] [V] B-02 link reset /reset-password/{token} dibangun ResetPasswordNotification — spot-check 302 bukan 404 — OrchResetLinkAndSessionTest (200)
 13. [ ] queue worker STB/systemd: job register/forgot menumpuk di `jobs` tanpa worker (deploy Hans)
 14. [ ] [V] Brevo docs .env.example lengkap (host smtp-relay.brevo.com, login+SMTP key) — dry-run `mail:send` di scratch
 
 ## B. ADMIN (15-28)
 15. [x] V [V] 101-02 overdue 500 fixed (chunkByIdDesc reg_code) — HTTP scratch ?filter=overdue = 200
-16. [ ] [V] 101-03 enrolled memori: patcher-2 SQL agregat 20k=1.87MB — ukur ulang @HEAD
-17. [ ] [V] 101-04 API delete super-admin-bootstrap 422; 101-05 seeder audit; 101-06 expire audit — re-run test 111
+16. [x] cert lookup enrolled di-scope ke peserta halaman ini (OrchEnrolledCertScopeTest); grup>500 tetap trade-off cap 500/halaman [V] 101-03 enrolled memori: patcher-2 SQL agregat 20k=1.87MB — ukur ulang @HEAD
+17. [x] [V] Security2Admin111Test: delete super-admin-bootstrap 422; seeder audit delta=1; expire 1 baris/run [V] 101-04 API delete super-admin-bootstrap 422; 101-05 seeder audit; 101-06 expire audit — re-run test 111
 18. [x] label-case API 73-08/W62-NEW-03 label batch case-insensitive vs unique index MySQL — cek jalur API syncBatches collision (web sudah strtolower)
 19. [x] IP allowlist API F-13/71-06 IP allowlist hanya web; API admin lolos dari IP mana pun — tegakkan di grup api/admin juga?
-20. [ ] 71-02 audit double-record + aksi gagal tercatat — dedupe middleware vs manual
+20. [x] dedupe audit: AuditLogger set atribut, middleware skip generik bila eksplisit tercatat (OrchAuditDedupeTest, AdminAuditTest diperbarui) 71-02 audit double-record + aksi gagal tercatat — dedupe middleware vs manual
 21. [ ] A-01 god class Web/AdminController 1232 baris — pecah per resource (kerja besar, jadwalkan)
 22. [ ] capacity CRUD admin belum ada (ADM-05 lama) — keputusan Hans
 23. [ ] updateByAdmin: turunkan capacity di bawah terdaftar harus ditolak/dikunci
 24. [ ] [H] M2FA/TOTP admin (round10 §3) — keputusan Hans, jangan implement tanpa go
 25. [ ] [V] EnsureAdmin uid-authoritative + prod admins=2 cocok uid+email+role
-26. [ ] F-06 registrasi web tak kirim email verif vs API kirim — samakan (pasca queue: keduanya job)
-27. [ ] F-08 demote admin web uid-OR-email vs API uid-only — samakan uid-authoritative
-28. [ ] F-14 audit aksi gagal + double-record (lihat #20) — pisahkan
+26. [x] web register kirim verifikasi via job database seperti API (OrchWebRegisterVerifyParityTest) F-06 registrasi web tak kirim email verif vs API kirim — samakan (pasca queue: keduanya job)
+27. [x] [V] demote admin uid-only web+api (destroyAdmin/destroy match uid saja) F-08 demote admin web uid-OR-email vs API uid-only — samakan uid-authoritative
+28. [x] sama #20 — aksi gagal tetap dicatat middleware; sukses eksplisit tepat 1 baris F-14 audit aksi gagal + double-record (lihat #20) — pisahkan
 
 ## C. SEAT / INTAKE (29-38)
 29. [x] SEAT-HOARD-DENIAL (plafon lintas kohort, wave-2) SEAT-HOARD-DENIAL: 1 IP tahan 1 seat semua kohort terbuka (limiter 4/min+40/jam, hold 15mnt) — plafon lintas kohort/produk?
@@ -40,10 +40,10 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 31. [x] EMAIL-SQUAT-BLOCK trade-off tercatat (fix intake mematahkan klaim guest sah via kode — 6 test AccountLink merah saat dicoba) EMAIL-SQUAT-BLOCK: guest pakai email orang lain menahan seat — guest tak boleh block email akun terdaftar
 32. [ ] [V] 102-01 IP-hold race MySQL lockBatchRow — burst paralel MySQL scratch (belum diulang, hanya SQLite)
 33. [ ] 102-02 phone-duplicate antar-kohort burst MySQL — unique (program_id,phone_norm) migrasi?
-34. [ ] hold-extension: renew berulang tanpa plafon (82 STILL_OPEN) — probe HTTP + plafon total hold
-35. [ ] [V] 102-04 renew post-expire email sama 201 (perilaku kini) — dokumentasikan by-design
+34. [x] [V] tak ada jalur renew publik: hold_expires_at hanya ditulis saat create (grep routes/controllers) + OrchHoldExpiryRenewTest hold-extension: renew berulang tanpa plafon (82 STILL_OPEN) — probe HTTP + plafon total hold
+35. [x] [V] by-design: email sama daftar ulang setelah expired -> 201 (OrchHoldExpiryRenewTest) [V] 102-04 renew post-expire email sama 201 (perilaku kini) — dokumentasikan by-design
 36. [ ] D-04/L4 dua basis waktu UTC vs WIB (batch end 07:00 WIB) — seragamkan Asia/Jakarta
-37. [ ] M6 hapus program: guard hanya HOLDING — registrations expired/paid yatim?
+37. [x] ProgramDeletionGuard hitung SEMUA status registrasi -> 409 untuk expired/cancelled-only (OrchProgramDeleteNonTerminalTest, ProgramDeletionTest diperbarui) M6 hapus program: guard hanya HOLDING — registrations expired/paid yatim?
 38. [x] V verified tanpa edit F-03 capacity 0 batch aplikasi -> over-release guard inert — isi capacity dari seats saat create?
 
 ## D. CERT / VERIFY (39-48)
@@ -51,12 +51,12 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 40. [ ] [H] 103-02/73-01 VERIFY_CHALLENGE_LEGACY_IDS default OFF — rekomendasi ON di prod
 41. [ ] [V] 103-01 unicode NFKC fixed 814a7df — re-probe MySQL scratch (FE63/fullwidth harus blocked)
 42. [x] cache header programs 103-04/73-06 programs scrape 47KB/30 tanpa throttle/cache — Cache-Control + throttle ringan
-43. [ ] B-07 PoW token tak terikat certId (stateless HMAC, panen tantangan) — ikat token->certId?
-44. [ ] 83-02 sisa: Cache::add used-key + decrement<=threshold fixed — verifikasi fan-out PoW scratch HTTP
-45. [ ] [V] masking payload 18 key utuh (103-05) — re-inventaris @HEAD
+43. [x] PoW token diikat certId sha1 (makeFallbackChallenge/verifyChallenge cert param, API+Web) (OrchPowCertBindingTest) B-07 PoW token tak terikat certId (stateless HMAC, panen tantangan) — ikat token->certId?
+44. [x] [V] Cache::add used-key + clearMisses decrement tertutup test lama + OrchPowCertBindingTest clearMisses cases 83-02 sisa: Cache::add used-key + decrement<=threshold fixed — verifikasi fan-out PoW scratch HTTP
+45. [x] [V] payload publik tepat 18 key; admin-only via when($isAdmin) [V] masking payload 18 key utuh (103-05) — re-inventaris @HEAD
 46. [x] D-08/F-05 digest cert: README formula SHA256 vs HMAC v2 — betulkan dokumentasi (manifest + README bundle: HMAC v2)
 47. [x] token path diredaksi LogWebTraffic + regresi path — WebTrafficLoggingTest
-48. [ ] 82-Q1 koreksi tercatat: intake tanpa PoW sama sekali — pastikan tak ada klaim PoW intake di docs
+48. [x] [V] grep docs/app/resources: tak ada klaim PoW intake; PoW hanya verifikasi sertifikat 82-Q1 koreksi tercatat: intake tanpa PoW sama sekali — pastikan tak ada klaim PoW intake di docs
 
 ## E. UPLOAD / DEPLOY (49-60)
 49. [x] CSS escape 104-01 CSS escape lolos sanitizer (@\69mport, u\72l) — strip backslash-escape sebelum cek CSS
@@ -66,10 +66,10 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 53. [x] expire chunk 104-06/C-11 expire-holds ->get() semua @34 — chunk(500) atau limit per run + ukur 20k ulang
 54. [x] urutan deploy 84-05 urutan deploy.sh migrate/cache SEBELUM composer + LOCK_HASH tree kotor — pindah composer install dulu
 55. [ ] [V] 104-04 deploy.sh rsync tanpa --delete: file basi persisten — putuskan --delete terbatas (exclude uploads/.env)
-56. [ ] 84-07 scheduler timer tiap menit vs withoutOverlapping(10) — interval 5 mnt selaras timer
+56. [x] routes/console.php everyFiveMinutes+withoutOverlapping(10); timer menit hanya trigger schedule:run — sudah selaras 84-07 scheduler timer tiap menit vs withoutOverlapping(10) — interval 5 mnt selaras timer
 57. [ ] nginx sites-enabled masih file biasa — symlink di deploy script/doc
 58. [ ] [V] stale /tests di prod — deploy exclude terverifikasi script; cek STB saat deploy Hans
-59. [ ] C-08 upload-before-create yatim permanen bila create gagal — transaksi/kompensasi hapus file
+59. [x] kompensasi orphan: create gagal hapus file logo baru sesi ini, API+Web (OrchOrphanUploadCleanupTest) C-08 upload-before-create yatim permanen bila create gagal — transaksi/kompensasi hapus file
 60. [ ] scheduler MemoryMax 192M vs expire 20k — cukup setelah chunk (#53)
 
 ## F. WEB / UX / PERF (61-72)
@@ -94,7 +94,7 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 77. [ ] D-21 pindah batch ke label tak ada -> kursi hantu — validasi label ada di transaksi
 78. [x] web cancel = API D-14 cancel paid/confirmed beda API vs Web — samakan semantik
 79. [x] V (LoginLockout 5/600 tunggal) D-15 lockout ambang beda web/API (5/600 vs 10/900) — seragamkan
-80. [ ] F-09/D-13 form edit menulis seats bukan capacity — pisahkan field
+80. [x] capacity eksplisit < held -> 422 di syncBatches API (OrchCapacityBelowHeldTest); form edit seats-vs-capacity tetap #22 [H] F-09/D-13 form edit menulis seats bukan capacity — pisahkan field
 81. [x] skip batch penuh F-10 findNextAvailableBatch abaikan sisa kursi — cek seats>0
 82. [x] V verified tanpa edit [V] seat `!== CANCELLED` -> HOLDING_STATUSES (H3 lama) — grep @HEAD
 
@@ -108,13 +108,13 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 89. [ ] [H] bersihkan junk prod 261 users @example.* — keputusan Hans
 90. [ ] [V] storage/app/deployed-commit MISSING lokal — cek marker di STB
 91. [ ] runbook insiden mail: budget habis, rotasi key, bounce — tulis di DEPLOY.md
-92. [ ] [V] 104-05 deploy drift .env.example (sqlite STB vs mysql, token 5/3) — selaraskan contoh
+92. [x] .env.example: MAX_API_TOKENS 5->3 (*** default), tambah ADMIN_IP_ALLOWLIST/REGISTRATION_IP_ALLOWLIST/MAX_HOLDS_PER_IP_ALL/VERIFY_SUCCESS_THRESHOLD + blok SQLite STB [V] 104-05 deploy drift .env.example (sqlite STB vs mysql, token 5/3) — selaraskan contoh
 
 ## I. DOCS & KEBERSIHAN (93-100)
 93. [x] README.md dibuat README.md repo ada? (M-01 lama) — pastikan setup paratest tercatat
 94. [x] FINDINGS.md ditandai ARSIP M-03 FINDINGS.md root stale — arsipkan/arahkah ke audit_dmi
 95. [x] dead branch dmi.team dibuang C-15 config dmi.team tak ada (dead branch) — hapus atau definisikan
-96. [ ] C-13 drift config vs .env.example (MAX_API_TOKENS dll) — audit satu putaran
+96. [x] sama #92 (drift config vs example ditutup satu putaran) C-13 drift config vs .env.example (MAX_API_TOKENS dll) — audit satu putaran
 97. [ ] N-02 dead code (alias, konstanta tak terpakai, VITE_API_BASE_URL) — hapus aman
 98. [x] [V] N-08 payload PII 24 jam di cache idempotensi — TTL 1 jam + regresi SeatHoldAndLockoutTest
 99. [ ] D-26 APP_DEBUG di .env aktif — pastikan prod false (cek STB saat deploy)

@@ -475,13 +475,42 @@ class AdminController extends Controller
             $pageGroups[] = $group;
         }
 
+        // TODO100 #16 (OPFOR101-03 residual): cert lookup di-scope ke peserta
+        // halaman ini saja (<= peserta ter-load). Sebelumnya seluruh registry
+        // sertifikat aktif dimuat tiap load. Pasangan holder/scheme ikut
+        // di-scope karena key issuedCertKeys masih dipakai blade sebagai
+        // fallback bila registration_code pada cert kosong.
         $issuedCertKeys = [];
         $issuedCertRegCodes = [];
-        $certs = Certificate::query()->where('status', Certificate::STATUS_ACTIVE)->get(['holder', 'scheme', 'registration_code']);
-        foreach ($certs as $cert) {
-            $issuedCertKeys[strtolower(trim((string) $cert->holder)).'__'.strtolower(trim((string) $cert->scheme))] = true;
-            if (! empty($cert->registration_code)) {
-                $issuedCertRegCodes[strtoupper(trim((string) $cert->registration_code))] = true;
+        $pageRegCodes = [];
+        $pageHolderPairs = [];
+        foreach ($pageGroups as $group) {
+            foreach ($group['participants'] ?? [] as $participant) {
+                $pageRegCodes[] = strtoupper(trim((string) $participant->reg_code));
+                $pageHolderPairs[] = [
+                    strtolower(trim((string) $participant->full_name)),
+                    strtolower(trim((string) $participant->program_title)),
+                ];
+            }
+        }
+        if ($pageRegCodes !== []) {
+            $certs = Certificate::query()
+                ->where('status', Certificate::STATUS_ACTIVE)
+                ->where(function ($query) use ($pageRegCodes, $pageHolderPairs): void {
+                    $query->whereIn('registration_code', $pageRegCodes);
+                    foreach ($pageHolderPairs as [$holderName, $holderScheme]) {
+                        $query->orWhereRaw(
+                            'LOWER(TRIM(holder)) = ? AND LOWER(TRIM(scheme)) = ?',
+                            [$holderName, $holderScheme]
+                        );
+                    }
+                })
+                ->get(['holder', 'scheme', 'registration_code']);
+            foreach ($certs as $cert) {
+                $issuedCertKeys[strtolower(trim((string) $cert->holder)).'__'.strtolower(trim((string) $cert->scheme))] = true;
+                if (! empty($cert->registration_code)) {
+                    $issuedCertRegCodes[strtoupper(trim((string) $cert->registration_code))] = true;
+                }
             }
         }
 
@@ -1562,9 +1591,19 @@ class AdminController extends Controller
             'logoFile' => ['nullable', 'file', 'max:2048'],
         ]);
 
+        $submittedLogoUrl = $data['logoUrl'] ?? null;
         $data['logoUrl'] = $this->logoStorage->resolveLogoUrl($request->file('logoFile'), $data);
 
-        $partner = Partner::createFromInput($data);
+        try {
+            $partner = Partner::createFromInput($data);
+        } catch (\Throwable $e) {
+            // TODO100 #59 (OPFOR124-03): jangan tinggalkan file logo yatim
+            // bila create gagal; hapus hanya file baru sesi ini.
+            if (($data['logoUrl'] ?? null) !== $submittedLogoUrl) {
+                $this->logoStorage->deleteManagedLogo($data['logoUrl'] ?? null);
+            }
+            throw $e;
+        }
 
         return back()->with('status', 'Mitra "'.$partner->name.'" ditambahkan.');
     }

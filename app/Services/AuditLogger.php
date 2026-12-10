@@ -46,6 +46,10 @@ class AuditLogger
                 'after' => $after === [] ? null : $this->clean($after),
                 'meta' => $meta === [] ? null : $this->clean($meta),
             ]);
+
+            // TODO100 #20/#28 (OPFOR121): tandai request ini sudah tercatat
+            // eksplisit agar AuditAdminAction melewatkan baris generik kedua.
+            $request?->attributes->set(\App\Http\Middleware\AuditAdminAction::EXPLICIT_AUDIT_ATTRIBUTE, true);
         } catch (\Throwable $e) {
             report($e);
         }

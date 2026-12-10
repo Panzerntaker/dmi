@@ -107,16 +107,21 @@ class ProgramDeletionTest extends TestCase
 
     public function test_api_deletes_program_when_only_non_holding_rows_remain(): void
     {
+        // TODO100 #37 (OPFOR121): kontrak lama mengizinkan hapus walau ada
+        // registrasi expired/cancelled, meninggalkan baris yatim
+        // (registrations.program_id tanpa FK). Kontrak baru: SEMUA status
+        // memblokir; hanya program tanpa registrasi & sertifikat yang boleh
+        // terhapus. Diuji lengkap di OrchProgramDeleteNonTerminalTest.
         $admin = User::factory()->admin()->create();
         $this->makeRegistration(Registration::STATUS_CANCELLED);
         $this->makeRegistration(Registration::STATUS_EXPIRED);
 
         $this->actingAs($admin, 'sanctum')
             ->deleteJson('/api/programs/bi-analyst')
-            ->assertNoContent();
+            ->assertStatus(409);
 
-        $this->assertNull(Program::query()->find('bi-analyst'));
-        $this->assertSame(0, ProgramBatch::query()->where('program_id', 'bi-analyst')->count());
+        $this->assertNotNull(Program::query()->find('bi-analyst'));
+        $this->assertSame(2, Registration::query()->where('program_id', 'bi-analyst')->count());
     }
 
     public function test_web_rejects_delete_under_same_conditions(): void

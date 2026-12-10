@@ -205,9 +205,11 @@ class AuthController extends Controller
 
         $email = Str::lower(trim((string) $data['email']));
 
+        $newUser = null;
+
         // Respons identik untuk email baru maupun yang sudah terdaftar (anti-enumerasi).
         if (! User::query()->where('email', $email)->exists()) {
-            DB::transaction(function () use ($data, $email): void {
+            $newUser = DB::transaction(function () use ($data, $email): User {
                 $user = User::create([
                     'display_name' => trim((string) $data['name']),
                     'email' => $email,
@@ -221,6 +223,8 @@ class AuthController extends Controller
                 // emailnya cocok belum tentu milik akun ini (uid dibuat server,
                 // jadi tidak mungkin sudah cocok sekarang). Promosi hanya lewat
                 // panel admin (uid) atau AdminSeeder.
+
+                return $user;
             });
 
             Log::info('auth.register_created', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
@@ -231,6 +235,33 @@ class AuthController extends Controller
             // pola Api/AuthController::register (OPFOR80-01). Tanpa ini
             // duplikat ~2,4 ms vs baru ~30,8 ms = oracle enumerasi.
             Hash::make((string) $data['password']);
+        }
+
+        // Paritas API (TODO100 #26/F-06, OPFOR100-03): register web dulu tidak
+        // pernah mengirim tautan verifikasi — hanya jalur API yang mengirim.
+        // Kirim sebagai job `database` dengan MailBudget yang sama: push di
+        // dalam request hanya INSERT (ms), SMTP disentuh worker, sehingga
+        // cabang baru tidak membayar SMTP di request (tanpa ini respons baru
+        // vs duplikat menjadi oracle enumerasi/timing). Kegagalan push
+        // di-refund dan dilaporkan; respons generik tidak berubah.
+        if ($newUser !== null && (bool) config('mail.delivery_configured', false)) {
+            $budget = app(\App\Support\MailBudget::class);
+
+            if ($budget->reserve()) {
+                try {
+                    dispatch(function () use ($newUser, $budget): void {
+                        try {
+                            $newUser->sendEmailVerificationNotification();
+                        } catch (\Throwable $e) {
+                            report($e);
+                            $budget->refund();
+                        }
+                    })->onConnection('database');
+                } catch (\Throwable $e) {
+                    report($e);
+                    $budget->refund();
+                }
+            }
         }
 
         return redirect()

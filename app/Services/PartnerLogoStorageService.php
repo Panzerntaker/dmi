@@ -320,6 +320,24 @@ class PartnerLogoStorageService
                 }
             }
 
+            // OPFOR124-02: isi <style> HARUS dicek sebagai satu teks utuh.
+            // Pengecekan per-DOMText membiarkan split lewat komentar/CDATA/
+            // sub-elemen bergabung kembali di textContent browser menjadi
+            // @import/url(...) yang lolos. Gabung semua teks keturunan.
+            if ($local === 'style') {
+                $css = '';
+                foreach ($node->childNodes as $child) {
+                    if ($child instanceof \DOMText || $child instanceof \DOMCdataSection) {
+                        $css .= $child->nodeValue ?? '';
+                    } elseif (! $child instanceof \DOMComment) {
+                        return false;
+                    }
+                }
+                if (! $this->svgStyleIsSafe($css)) {
+                    return false;
+                }
+            }
+
             foreach ($node->childNodes as $child) {
                 if (! $this->svgNodeIsSafe($child, $nodeCount, $depth + 1)) {
                     return false;
@@ -335,7 +353,9 @@ class PartnerLogoStorageService
                 : '';
 
             if ($parentLocal === 'style') {
-                return $this->svgStyleIsSafe($node->nodeValue ?? '');
+                // Sudah dicek utuh di tingkat elemen <style> (OPFOR124-02);
+                // node teks individual di sini hanya perlu sah secara bentuk.
+                return true;
             }
 
             // Teks hanya di wadah teks yang diizinkan; di tempat lain hanya
@@ -397,11 +417,34 @@ class PartnerLogoStorageService
             return false;
         }
 
-        if (! $this->svgUrlsAreInternal($value)) {
+        // OPFOR124-01: presentation-attribute (fill/stroke/clip-path/...) juga
+        // nilai CSS — escape `u\72l(...)` harus didekode sebelum cek url(),
+        // sama seperti atribut style=. Tanpa ini fill="u\72l(http://...) lolos
+        // regex mentah tetapi browser menerimanya sebagai url() eksternal.
+        $decodedValue = $this->decodeCssEscapes($value);
+
+        if (! $this->svgUrlsAreInternal($decodedValue)) {
             return false;
         }
 
         return $local !== 'style' || $this->svgStyleIsSafe($value);
+    }
+
+    /**
+     * Decode CSS escape sequences (OPFOR104-01): `\72` -> `r`, `\(` -> `(`.
+     * Browser menerjemahkan escape ini; regex mentah tidak. Semua pemeriksaan
+     * nilai CSS/URL wajib lewat decode ini dulu.
+     */
+    private function decodeCssEscapes(string $css): string
+    {
+        $bs = chr(92);
+        $decoded = preg_replace_callback('/' . preg_quote($bs, '/') . '([0-9a-fA-F]{1,6})[ \t\r\n\f]?/', static function (array $m): string {
+            $cp = hexdec($m[1]);
+
+            return $cp > 0 && $cp <= 0x10FFFF ? (mb_chr($cp, 'UTF-8') ?: '') : $m[0];
+        }, $css) ?? $css;
+
+        return preg_replace('/' . preg_quote($bs, '/') . '(.)/s', '$1', $decoded) ?? $decoded;
     }
 
     /**
@@ -413,13 +456,7 @@ class PartnerLogoStorageService
     {
         // OPFOR104-01: escape CSS (@\69mport, u\72l) lolos dari regex polos
         // tetapi didekode browser sebagai @import/url. Dekode dulu.
-        $bs = chr(92);
-        $decoded = preg_replace_callback('/' . preg_quote($bs, '/') . '([0-9a-fA-F]{1,6})[ \t\r\n\f]?/', static function (array $m): string {
-            $cp = hexdec($m[1]);
-
-            return $cp > 0 && $cp <= 0x10FFFF ? (mb_chr($cp, 'UTF-8') ?: '') : $m[0];
-        }, $css) ?? $css;
-        $decoded = preg_replace('/' . preg_quote($bs, '/') . '(.)/s', '$1', $decoded) ?? $decoded;
+        $decoded = $this->decodeCssEscapes($css);
 
         if (preg_match('/@import|expression\s*\(|(?:javascript|vbscript)\s*:|behavior\s*:|-moz-binding|binding\s*:/i', $decoded) === 1) {
             return false;

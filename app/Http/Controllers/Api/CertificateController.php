@@ -38,7 +38,7 @@ class CertificateController extends Controller
         $ip = (string) ($request->ip() ?: '127.0.0.1');
 
         if (! $isAdmin && $this->security->requiresChallengeForId($ip, $certId)) {
-            if (! $this->security->verifyChallenge($request)) {
+            if (! $this->security->verifyChallenge($request, $certId)) {
                 $turnstileConfigured = $this->security->isTurnstileConfigured();
                 // Jangan bocorkan konfigurasi deployment atau penghitung
                 // internal ke publik; cukup flag yang dibutuhkan klien.
@@ -53,7 +53,7 @@ class CertificateController extends Controller
                     return response()->json($payload, 422);
                 }
 
-                $payload['challenge'] = $this->security->makeFallbackChallenge($ip);
+                $payload['challenge'] = $this->security->makeFallbackChallenge($ip, $certId);
 
                 return response()->json($payload, 429);
             }
@@ -76,7 +76,7 @@ class CertificateController extends Controller
                 if ($turnstileConfigured) {
                     $payload['siteKey'] = $this->security->turnstileSiteKey();
                 } else {
-                    $payload['challenge'] = $this->security->makeFallbackChallenge($ip);
+                    $payload['challenge'] = $this->security->makeFallbackChallenge($ip, $certId);
                 }
             }
 

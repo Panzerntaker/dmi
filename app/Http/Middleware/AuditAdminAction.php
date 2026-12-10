@@ -14,9 +14,18 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Dipasang SETELAH middleware otorisasi, jadi permintaan yang ditolak (404/403)
  * tidak pernah sampai ke sini dan tidak mengotori log.
+ *
+ * Dedupe (TODO100 #20/#28, OPFOR121): controller tertentu mencatat audit
+ * eksplisit kaya-before/after (registration.status_changed,
+ * admin.granted/revoked/password_reset). {@see AuditLogger::record()} menandai
+ * request yang sudah tercatat itu; middleware kemudian melewatkan pencatatan
+ * generiknya untuk request yang sama, sehingga satu aksi sukses = satu baris.
+ * Aksi gagal (tidak sempat record eksplisit) dan aksi tanpa record eksplisit
+ * tetap tercatat di sini.
  */
 class AuditAdminAction
 {
+    public const EXPLICIT_AUDIT_ATTRIBUTE = 'audit.explicit_recorded';
     public function __construct(private readonly AuditLogger $audit) {}
 
     public function handle(Request $request, Closure $next): Response
@@ -24,6 +33,10 @@ class AuditAdminAction
         $response = $next($request);
 
         if (! in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+            return $response;
+        }
+
+        if ($request->attributes->get(self::EXPLICIT_AUDIT_ATTRIBUTE)) {
             return $response;
         }
 
