@@ -62,13 +62,13 @@
                                 {{ $r->reg_code }}
                             </td>
                             <td>
-                                <div style="font-weight: 500; color: var(--ink);">{{ $r->full_name }}</div>
-                                <div class="muted" style="font-size: 11px;">{{ $r->affiliation }}</div>
+                                <div class="u-fw-500-c-vink">{{ $r->full_name }}</div>
+                                <div class="muted u-fs-11px" >{{ $r->affiliation }}</div>
                             </td>
-                            <td style="color: var(--ink-soft);">
+                            <td class="u-c-vink-soft">
                                 {{ $r->program_title }}
                             </td>
-                            <td style="font-weight: 600; color: var(--ink);">
+                            <td class="u-fw-600-c-vink">
                                 {{ $statusLabels[$r->status] ?? $r->status }}
                             </td>
                         </tr>

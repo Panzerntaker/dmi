@@ -27,7 +27,7 @@
         <form method="POST" action="{{ route('admin.certificates.store') }}" class="admin-panel" id="certIssueForm" style="padding: 20px;" data-next-seq="{{ (int) ($certificates->total() + 1) }}" data-digest-url="{{ route('admin.certificates.preview-digest') }}">
             @csrf
 
-            <div style="margin-bottom: 16px;">
+            <div class="u-mb-16px">
                 <h2 style="font-size: 14px; font-weight: 700; color: var(--ink); margin: 0;">
                     Terbitkan Sertifikat BNSP Baru
                 </h2>
@@ -184,7 +184,7 @@
                 <h2>Registri Sertifikat ({{ $certificates->total() }})</h2>
 
                 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto;">
-                    <form method="GET" action="{{ route('admin.certificates') }}" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                    <form method="GET" action="{{ route('admin.certificates') }}" class="u-d-flex-fw2-wrap-ai-center-g-8px">
                         <select name="batch" aria-label="Filter batch sertifikat" data-testid="cert-batch-filter" data-auto-submit style="height: 34px; font-size: 12px; min-width: 190px;">
                             <option value="all" @selected(($batchFilter ?? 'all') === 'all')>Semua Batch</option>
                             @foreach($batchFilterOptions ?? [] as $opt)
@@ -232,9 +232,9 @@
                             </span>
                         </div>
 
-                        <div style="font-size: 14px; font-weight: 600; color: var(--ink);">{{ $c->holder }}</div>
+                        <div class="u-fs-14px-fw-600-c-vink">{{ $c->holder }}</div>
 
-                        <div style="font-size: 12px; color: var(--ink-soft);">
+                        <div class="u-fs-12px-c-vink-soft">
                             {{ $c->scheme }}
                             @if($c->unit_group) ({{ $c->unit_group }})@endif
                             &middot; {{ $c->issued_label }} s/d {{ $c->valid_label }}

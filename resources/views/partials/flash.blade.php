@@ -17,7 +17,7 @@
             <strong>Tersimpan</strong>
             {{ session('status') }}
             @if (session('wa_ping_url') && str_starts_with((string) session('wa_ping_url'), 'https://wa.me/'))
-                <div style="margin-top: 10px;">
+                <div class="u-mt-10px">
                     <a href="{{ session('wa_ping_url') }}"
                        target="_blank"
                        rel="noopener noreferrer"

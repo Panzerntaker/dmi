@@ -28,14 +28,14 @@
                 <p style="font-size:14px;color:var(--ink-soft);margin-top:8px">{{ $program->audience }}</p>
 
                 <h3 style="font-size:18px;margin-top:24px">Persyaratan</h3>
-                <ul class="detail-list" style="margin-top:10px">
+                <ul class="detail-list u-mt-10px" >
                     @foreach (($program->requirements_json ?? []) as $requirement)
                         <li><span>{{ $requirement }}</span></li>
                     @endforeach
                 </ul>
 
                 <h3 style="font-size:18px;margin-top:24px">Unit kompetensi ({{ count($program->units_json ?? []) }})</h3>
-                <div class="table-wrap" style="margin-top:10px">
+                <div class="table-wrap u-mt-10px" >
                     <table class="data">
                         <thead>
                             <tr><th>Kode unit</th><th>Judul unit</th><th>Jenis</th></tr>
@@ -57,7 +57,7 @@
                     @foreach (($program->curriculum_json ?? []) as $session)
                         <div class="panel">
                             <span class="mono">{{ $session['day'] ?? 'Sesi' }}</span>
-                            <ul class="detail-list" style="margin-top:10px">
+                            <ul class="detail-list u-mt-10px" >
                                 @foreach (($session['items'] ?? []) as $item)
                                     <li><span>{{ $item }}</span></li>
                                 @endforeach

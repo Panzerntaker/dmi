@@ -120,19 +120,19 @@
                 <input id="pfBatchSeats" name="batch_seats" type="number" min="0" value="{{ old('batch_seats', 15) }}">
             </div>
 
-            <div style="grid-column: span 3;">
+            <div class="u-gc-span3">
                 <label for="pfAudience">Target Peserta</label>
                 <input id="pfAudience" name="audience" type="text" required value="{{ old('audience', 'Profesional TI, analis data, dan lulusan Vokasi/S1.') }}">
             </div>
 
-            <div style="grid-column: span 3;">
+            <div class="u-gc-span3">
                 <label for="pfOutcome">Ringkasan Capaian Peserta</label>
                 <textarea id="pfOutcome" name="outcome" rows="2" required>{{ old('outcome', 'Mampu merancang solusi kerja terstandar SKKNI BNSP.') }}</textarea>
             </div>
         </div>
 
         <div class="program-editor__actions" style="justify-content: space-between; margin-top: 16px;">
-            <div style="font-size: 12px; color: var(--ink-soft);">
+            <div class="u-fs-12px-c-vink-soft">
                 Total Biaya Publik: <strong id="pfTotalPreview" style="font-size: 14px; color: var(--ink);">Rp 550.000</strong>
             </div>
             <button type="submit" id="pfSubmitBtn" class="admin-btn-accent" style="height: 40px; padding: 0 20px;">
@@ -168,7 +168,7 @@
 
             <article class="admin-program-card">
                 <div class="admin-program-card__head">
-                    <div style="min-width: 0;">
+                    <div class="u-minw-0">
                         <div class="admin-program-card__kicker">
                             {{ $p->reg_code }} &middot; {{ strtoupper($p->scheme) }} &middot; {{ strtoupper($p->cat_label) }}
                         </div>

@@ -77,7 +77,7 @@
         <div class="dialog__foot">
             <div>
                 <div data-drawer-price class="tabular" style="font-size:18px;font-weight:700;color:var(--ink)"></div>
-                <div data-drawer-price-note style="font-size:11.5px;color:var(--ink-muted)"></div>
+                <div data-drawer-price-note class="u-fs-11d5px-c-vink-muted"></div>
             </div>
             <button type="button" class="btn btn--accent btn--lg" data-drawer-register>
                 Daftar Batch Ini

@@ -27,7 +27,7 @@
         <div class="admin-side__brand">
             <a href="{{ route('admin.dashboard') }}" class="admin-side__brand-left">
                 <img src="{{ asset('images/dmi-brand-mark.png') }}" alt="Dharma Masagi" class="admin-side__brand-logo">
-                <div style="min-width: 0;">
+                <div class="u-minw-0">
                     <b>Admin TUK</b>
                     <small>{{ config('dmi.tuk') }}</small>
                 </div>

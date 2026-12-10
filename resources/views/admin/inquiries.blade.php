@@ -78,7 +78,7 @@
                         $isProtected = $a->uid === 'super-admin-bootstrap' || $a->uid === auth()->user()?->uid;
                     @endphp
                     <div class="admin-allowlist-row">
-                        <div style="min-width: 0;">
+                        <div class="u-minw-0">
                             <div style="font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                                 {{ $a->email }}
                             </div>
@@ -107,9 +107,9 @@
                 @endforeach
             </div>
 
-            <form method="POST" action="{{ route('admin.admins.store') }}" style="padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 10px;">
+            <form method="POST" action="{{ route('admin.admins.store') }}" class="u-pt-12px-border-top-1pxsolidvline-d-grid-g-10px">
                 @csrf
-                <div style="font-size: 12px; font-weight: 600; color: var(--ink);">Tambah Admin Baru</div>
+                <div class="u-fs-12px-fw-600-c-vink">Tambah Admin Baru</div>
 
                 <input id="newAdminEmail" name="email" type="email" required value="{{ old('email') }}"
                        placeholder="Email akun terdaftar" style="height: 36px;">
@@ -129,9 +129,9 @@
                  pengguna menggantinya sendiri. Token reset tidak pernah dibuat
                  dan tidak pernah ditampilkan di respons. --}}
             <form method="POST" action="{{ route('admin.admins.password') }}"
-                  style="padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 10px;">
+                  class="u-pt-12px-border-top-1pxsolidvline-d-grid-g-10px">
                 @csrf
-                <div style="font-size: 12px; font-weight: 600; color: var(--ink);">Setel Kata Sandi Sementara</div>
+                <div class="u-fs-12px-fw-600-c-vink">Setel Kata Sandi Sementara</div>
                 <p style="font-size: 11.5px; color: var(--ink-soft); margin: 0; line-height: 1.5;">
                     Untuk akun yang tidak bisa memakai reset lewat email. Kata sandi tidak dicatat di log audit.
                 </p>

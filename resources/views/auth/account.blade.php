@@ -18,7 +18,7 @@
         @include('partials.flash')
 
         <div class="panel" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin-bottom:18px">
-            <div style="min-width:0">
+            <div class="u-minw-0">
                 <div style="font-family:var(--font-display);font-size:17px;font-weight:700;color:var(--ink)">
                     {{ $user->display_name ?: $user->email }}
                 </div>
@@ -74,7 +74,7 @@
         @else
             <div style="display:grid;gap:12px">
                 @foreach ($registrations as $reg)
-                    <article class="panel panel--sm" style="display:grid;gap:8px">
+                    <article class="panel panel--sm u-d-grid-g-8px" >
                         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
                             <code style="font-family:var(--font-mono);font-size:12.5px;font-weight:700;color:var(--accent-strong)">{{ $reg->reg_code }}</code>
                             <span class="badge badge--{{ $reg->status }}">{{ $reg->status }}</span>
