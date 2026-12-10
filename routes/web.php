@@ -1,7 +1,13 @@
 <?php
 
 use App\Http\Controllers\Web\AccountLinkController;
-use App\Http\Controllers\Web\AdminController;
+use App\Http\Controllers\Web\AdminAccessController;
+use App\Http\Controllers\Web\CertificateAdminController;
+use App\Http\Controllers\Web\DashboardController;
+use App\Http\Controllers\Web\InquiryAdminController;
+use App\Http\Controllers\Web\PartnerAdminController;
+use App\Http\Controllers\Web\ProgramAdminController;
+use App\Http\Controllers\Web\RegistrationAdminController;
 use App\Http\Controllers\Web\AuthController;
 use App\Http\Controllers\Web\EmailVerificationController;
 use App\Http\Controllers\Web\InquiryController;
@@ -128,63 +134,65 @@ Route::middleware(['auth', 'verified.if_enforced'])->group(function (): void {
 });
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.admin'])->group(function (): void {
-    Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
-    Route::get('/audit', [AdminController::class, 'auditLog'])->name('audit');
+    Route::get('/', [DashboardController::class, 'dashboard'])->name('dashboard');
+    Route::get('/audit', [DashboardController::class, 'auditLog'])->name('audit');
 
-    Route::get('/pendaftaran', [AdminController::class, 'registrations'])->name('registrations');
-    Route::get('/pendaftaran/ekspor', [AdminController::class, 'exportRegistrations'])
+    Route::get('/pendaftaran', [RegistrationAdminController::class, 'registrations'])->name('registrations');
+    Route::get('/pendaftaran/ekspor', [RegistrationAdminController::class, 'exportRegistrations'])
         ->name('registrations.export');
-    Route::patch('/pendaftaran/{regCode}', [AdminController::class, 'updateRegistration'])
+    Route::patch('/pendaftaran/{regCode}', [RegistrationAdminController::class, 'updateRegistration'])
         ->where('regCode', '[A-Za-z0-9\-]+')
         ->name('registrations.update');
-    Route::patch('/pendaftaran/{regCode}/reschedule', [AdminController::class, 'rescheduleRegistration'])
+    Route::patch('/pendaftaran/{regCode}/reschedule', [RegistrationAdminController::class, 'rescheduleRegistration'])
         ->where('regCode', '[A-Za-z0-9\-]+')
         ->name('registrations.reschedule');
-    Route::get('/enrolled', [AdminController::class, 'enrolled'])->name('enrolled');
+    Route::get('/enrolled', [RegistrationAdminController::class, 'enrolled'])->name('enrolled');
 
-    Route::get('/sertifikat', [AdminController::class, 'certificates'])->name('certificates');
-    Route::get('/sertifikat/ekspor-bundle', [AdminController::class, 'exportCertificateBundle'])->name('certificates.export');
-    Route::post('/sertifikat/pratinjau-digest', [AdminController::class, 'previewCertificateDigest'])
+    Route::get('/sertifikat', [CertificateAdminController::class, 'certificates'])->name('certificates');
+    Route::get('/sertifikat/ekspor-bundle', [CertificateAdminController::class, 'exportCertificateBundle'])->name('certificates.export');
+    Route::post('/sertifikat/pratinjau-digest', [CertificateAdminController::class, 'previewCertificateDigest'])
         ->middleware('throttle:api')
         ->name('certificates.preview-digest');
-    Route::post('/sertifikat', [AdminController::class, 'storeCertificate'])->name('certificates.store');
-    Route::patch('/sertifikat/{certId}', [AdminController::class, 'updateCertificate'])
+    Route::post('/sertifikat', [CertificateAdminController::class, 'storeCertificate'])->name('certificates.store');
+    Route::patch('/sertifikat/{certId}', [CertificateAdminController::class, 'updateCertificate'])
         ->where('certId', '[A-Za-z0-9\-]+')
         ->name('certificates.update');
 
-    Route::get('/mitra', [AdminController::class, 'partners'])->name('partners');
-    Route::post('/mitra', [AdminController::class, 'storePartner'])->name('partners.store');
-    Route::delete('/mitra/{id}', [AdminController::class, 'destroyPartner'])
+    Route::get('/mitra', [PartnerAdminController::class, 'partners'])->name('partners');
+    Route::post('/mitra', [PartnerAdminController::class, 'storePartner'])->name('partners.store');
+    Route::delete('/mitra/{id}', [PartnerAdminController::class, 'destroyPartner'])
         ->where('id', '[a-z0-9\-]+')
         ->name('partners.destroy');
 
-    Route::get('/pesan', [AdminController::class, 'inquiries'])->name('inquiries');
-    Route::patch('/pesan/{id}', [AdminController::class, 'updateInquiry'])->name('inquiries.update');
-    Route::post('/akses', [AdminController::class, 'storeAdmin'])->name('admins.store');
-    Route::delete('/akses/{uid}', [AdminController::class, 'destroyAdmin'])
+    Route::get('/pesan', [InquiryAdminController::class, 'inquiries'])->name('inquiries');
+    Route::patch('/pesan/{id}', [InquiryAdminController::class, 'updateInquiry'])->name('inquiries.update');
+    Route::post('/akses', [AdminAccessController::class, 'storeAdmin'])->name('admins.store');
+    Route::delete('/akses/{uid}', [AdminAccessController::class, 'destroyAdmin'])
         ->where('uid', '[A-Za-z0-9_\-]+')
         ->name('admins.destroy');
     // Setel kata sandi sementara: jalur pemulihan saat reset lewat email mati.
-    Route::post('/akses/sandi', [AdminController::class, 'setTemporaryPassword'])
+    Route::post('/akses/sandi', [AdminAccessController::class, 'setTemporaryPassword'])
         ->middleware('throttle:admin-write')
         ->name('admins.password');
 
-    Route::get('/program', [AdminController::class, 'programs'])->name('programs');
-    Route::post('/program', [AdminController::class, 'storeProgram'])->name('programs.store');
-    Route::patch('/program/{id}', [AdminController::class, 'updateProgram'])
+    Route::get('/program', [ProgramAdminController::class, 'programs'])->name('programs');
+    Route::post('/program', [ProgramAdminController::class, 'storeProgram'])->name('programs.store');
+    Route::patch('/program/{id}', [ProgramAdminController::class, 'updateProgram'])
         ->where('id', '[a-z0-9\-]+')
         ->name('programs.update');
-    Route::patch('/program/{id}/toggle', [AdminController::class, 'toggleProgram'])
+    Route::patch('/program/{id}/toggle', [ProgramAdminController::class, 'toggleProgram'])
         ->where('id', '[a-z0-9\-]+')
         ->name('programs.toggle');
-    Route::delete('/program/{id}', [AdminController::class, 'destroyProgram'])
+    Route::delete('/program/{id}', [ProgramAdminController::class, 'destroyProgram'])
         ->where('id', '[a-z0-9\-]+')
         ->name('programs.destroy');
 
     // Catch-all PALING AKHIR di grup: path admin yang tidak ada harus memberi
     // respons sama dengan path yang ada (302 untuk tamu, 404 untuk non-admin),
     // supaya namespace admin tidak bisa dipetakan tanpa kredensial.
-    Route::any('/{any?}', [AdminController::class, 'notFound'])
+    Route::any('/{any?}', function (): mixed {
+        abort(404);
+    })
         ->where('any', '.*')
         ->name('not-found');
 });

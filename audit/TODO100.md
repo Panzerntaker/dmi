@@ -25,7 +25,7 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 18. [x] label-case API 73-08/W62-NEW-03 label batch case-insensitive vs unique index MySQL — cek jalur API syncBatches collision (web sudah strtolower)
 19. [x] IP allowlist API F-13/71-06 IP allowlist hanya web; API admin lolos dari IP mana pun — tegakkan di grup api/admin juga?
 20. [x] dedupe audit: AuditLogger set atribut, middleware skip generik bila eksplisit tercatat (OrchAuditDedupeTest, AdminAuditTest diperbarui) 71-02 audit double-record + aksi gagal tercatat — dedupe middleware vs manual
-21. [ ] A-01 god class Web/AdminController 1232 baris — pecah per resource (kerja besar, jadwalkan)
+21. [x] Web/AdminController 1620 baris dipecah per domain (TODO100 wave-9B): Dashboard, RegistrationAdmin, CertificateAdmin, InquiryAdmin, AdminAccess, ProgramAdmin, PartnerAdmin — blok metode verbatim, route table identik (26 routes JSON diff kosong), catch-all notFound jadi closure abort(404). Suite 528/2640/2sk sebelum&sesudah A-01 god class Web/AdminController 1232 baris — pecah per resource (kerja besar, jadwalkan)
 22. [ ] capacity CRUD admin belum ada (ADM-05 lama) — keputusan Hans
 23. [x] [V] capacity tak pernah turun di bawah held: API syncBatches 422 eksplisit (wave-6 OrchCapacityBelowHeldTest), web updateProgram full capacity=max(seats+held, capacityLama) — terbaca @HEAD updateByAdmin: turunkan capacity di bawah terdaftar harus ditolak/dikunci
 24. [ ] [H] M2FA/TOTP admin (round10 §3) — keputusan Hans, jangan implement tanpa go

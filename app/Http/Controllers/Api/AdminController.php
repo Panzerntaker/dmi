@@ -56,7 +56,7 @@ class AdminController extends Controller
         // menaikkan role akun Y menjadi admin TANPA baris allowlist yang
         // menunjuk uid-nya. Itu membuka jalur promosi lewat email yang sudah
         // ditutup di jalur register dan login. Jalur web
-        // (Web\AdminController::storeAdmin) memang sudah mewajibkan akun ada.
+        // (Web\AdminAccessController::storeAdmin) memang sudah mewajibkan akun ada.
         $user = User::query()->where('uid', $uid)->first();
 
         if ($user === null) {
