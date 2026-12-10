@@ -33,7 +33,9 @@ class OrchOrphanUploadCleanupTest extends TestCase
             'email' => $admin->email,
             'role' => 'admin',
         ]);
-        Sanctum::actingAs($admin);
+        // Abilities `['*']` eksplisit: rute admin kini menegakkan tokenCan
+        // (OPFOR120-01) dan actingAs() polos memasang mock can()=false.
+        Sanctum::actingAs($admin, ['*']);
 
         return $admin->uid;
     }

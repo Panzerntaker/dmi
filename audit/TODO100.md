@@ -10,13 +10,13 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 5. [x] [V] delivery_configured: smtp dgn kredensial kosong = false (token tak dibuat) — bukti test @HEAD — OrchSmtpDeliveryConfigTest + OrchUninstalledMailerDeliveryTest + OrchPasswordResetAvailabilityTest
 6. [H] [H] APP_URL publik tetap (named tunnel) — reset link tak bisa dibuka dari IP Tailscale; keputusan Hans
 7. [x] [V] OrchSanctumExpiryOptionalLinkTest: token 8 hari ditolak guest-link, fresh lolos [V] B-04/80-04 Sanctum expiry optional sudah FIXED_PROVEN (91) — spot-check token 8 hari = guest
-8. [ ] token abilities tak dicek (100-05 residual INFO) — beri scope admin token terpisah?
-9. [ ] [V] 100-01 register-web timing +15-27ms HTTP sisa — terima terdokumentasi atau dummy-hash web register
+8. [x] OPFOR120-01 wave-7: EnsureTokenAbility di grup admin API — token []/programs:read -> 403, token login [*] tetap lolos; OrchTokenAbilitiesTest. Test lama Sanctum::actingAs() diperbarui abilities [*] (PartnerApiTest, OrchOrphanUploadCleanupTest) token abilities tak dicek (100-05 residual INFO) — beri scope admin token terpisah?
+9. [x] OPFOR120-02 wave-7: register API+web membayar ResponseFloor::pad lantai yang sama kedua cabang — OrchRegisterTimingFloorTest (elapsed >= floor deterministik) [V] 100-01 register-web timing +15-27ms HTTP sisa — terima terdokumentasi atau dummy-hash web register
 10. [ ] 100-06 lockout counter file-cache lost-update (database store aman) — pastikan prod CACHE_STORE=database
 11. [x] [V] OrchResetLinkAndSessionTest: sesi+remember lama dicabut pasca-reset web/api/admin [V] B-01 sesi dicabut pasca-reset (forgetCurrentHash wired 6f98281) — spot-check
 12. [x] [V] B-02 link reset /reset-password/{token} dibangun ResetPasswordNotification — spot-check 302 bukan 404 — OrchResetLinkAndSessionTest (200)
 13. [ ] queue worker STB/systemd: job register/forgot menumpuk di `jobs` tanpa worker (deploy Hans)
-14. [ ] [V] Brevo docs .env.example lengkap (host smtp-relay.brevo.com, login+SMTP key) — dry-run `mail:send` di scratch
+14. [ ] [V] Brevo docs `.env.example:108-157` lengkap (terverifikasi wave-7) — dry-run `mail:send` di scratch BELUM dijalankan
 
 ## B. ADMIN (15-28)
 15. [x] V [V] 101-02 overdue 500 fixed (chunkByIdDesc reg_code) — HTTP scratch ?filter=overdue = 200
@@ -121,3 +121,6 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 100. [ ] update watch-log + round11 ringkasan sesi 100-item ini di penutup
 
 Total: 100. Dikerjakan per lane; item [H] tidak dieksekusi tanpa keputusan Hans.
+
+## Wave-7 @d2edb15+ (swarm 120-OPFOR auth4)
+- 120-01 abilities (item 8 di atas), 120-02 timing register (item 9), 120-05 remember rotation: BindSessionToPassword memutar remember_token pada hop recaller + cookie baru (OrchRememberRotationTest). 120-03/04/06/07 GAGAL sebagai serangan (login/forgot timing setara, lockout varian habis, BindSession utuh, reset edges aman) — laporan `120-opfor-auth4.md`.

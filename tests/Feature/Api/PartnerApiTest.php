@@ -29,17 +29,20 @@ class PartnerApiTest extends TestCase
         ]);
     }
 
+    // Abilities eksplisit `['*']`: sejak OPFOR120-01 rute admin API menegakkan
+    // tokenCan('admin'), dan `Sanctum::actingAs()` tanpa abilities memasang
+    // mock yang `can()`-nya selalu false (403). `['*']` = token login produksi.
     public function test_admin_can_add_and_delete_partner_and_member_is_forbidden(): void
     {
         $member = User::factory()->create();
-        Sanctum::actingAs($member);
+        Sanctum::actingAs($member, ['*']);
 
         $this->postJson('/api/partners', [
             'name' => 'SMK Telkom Bekasi',
         ])->assertNotFound();
 
         $admin = User::factory()->admin()->create();
-        Sanctum::actingAs($admin);
+        Sanctum::actingAs($admin, ['*']);
 
         $created = $this->postJson('/api/partners', [
             'name' => 'SMK Telkom Bekasi',
@@ -58,7 +61,7 @@ class PartnerApiTest extends TestCase
     public function test_partner_logo_url_rejects_javascript_scheme(): void
     {
         $admin = User::factory()->admin()->create();
-        Sanctum::actingAs($admin);
+        Sanctum::actingAs($admin, ['*']);
 
         $this->postJson('/api/partners', [
             'name' => 'XSS Partner',

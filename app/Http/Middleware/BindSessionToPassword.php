@@ -72,6 +72,16 @@ class BindSessionToPassword
             // "sesi tersimpan tanpa cap" dan ditolak cabang hasStoredLogin —
             // itulah sebab remember-me SELALU 302 walau HMAC-nya sudah cocok.
             $this->store($request, (string) $request->user()->getKey());
+
+            // Putar token remember-me (OPFOR120-05): vendor hanya memvalidasi
+            // token DB + HMAC saat recaller dipakai, tidak pernah memutarnya
+            // (rotasi bawaan hanya di logout). Nilai cookie yang sama karena
+            // itu bisa direplay dari jar segar sampai kata sandi berganti.
+            // Di sini — satu-satunya titik yang membedakan jalur recaller —
+            // token DB diganti dan cookie recaller respons membawa token baru,
+            // persis format `SessionGuard::queueRecallerCookie()`; cookie
+            // lama tidak lagi cocok dengan DB pada replay berikutnya.
+            $this->rotateRememberToken($request, $guard);
         }
 
         $uid = (string) $request->user()->getKey();
@@ -128,6 +138,54 @@ class BindSessionToPassword
         $this->store($request, $uid);
 
         return tap($next($request), fn () => $this->storeIfAuthenticated($request, $uid));
+    }
+
+    /**
+     * Putar `remember_token` pada hop recaller dan antrekan cookie baru.
+     *
+     * Hanya dijalankan dari blok `viaRemember()` yang sudah lolos verifikasi
+     * token DB + HMAC kata sandi, jadi cookie lama yang direplay setelah
+     * rotasi tidak akan pernah sampai ke sini: `retrieveByToken()` gagal
+     * mencocokkan token basi dan `viaRemember()` tetap false.
+     *
+     * Nilai cookie meniru persis `SessionGuard::queueRecallerCookie()`:
+     * `id|token|hashPasswordForCookie(passwordHash)` — metodenya publik di
+     * vendor — dan durasi memakai `session.lifetime`, sumber kalibrasi yang
+     * sama dengan konstruktor guard. Enkripsi cookie tetap urusan middleware
+     * `EncryptCookies` grup web saat respons keluar.
+     */
+    private function rotateRememberToken(Request $request, mixed $guard): void
+    {
+        $user = $request->user();
+
+        if ($user === null || ! method_exists($guard, 'hashPasswordForCookie')) {
+            return;
+        }
+
+        $token = \Illuminate\Support\Str::random(60);
+        $user->setRememberToken($token);
+        $user->save();
+
+        $value = implode('|', [
+            (string) $user->getAuthIdentifier(),
+            $token,
+            (string) $guard->hashPasswordForCookie($this->currentHash($request)),
+        ]);
+
+        // Durasi meniru default vendor (`SessionGuard::$rememberDuration` =
+        // 576000 menit ≈ 400 hari) — BUKAN session.lifetime, yang hanya
+        // mengatur cookie sesi. Tidak ada `setRememberDuration()` di aplikasi.
+        \Illuminate\Support\Facades\Cookie::queue(
+            $guard->getRecallerName(),
+            $value,
+            576000,
+            null,
+            null,
+            (bool) config('session.secure'),
+            true,
+            false,
+            null
+        );
     }
 
     /**

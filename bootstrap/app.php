@@ -48,6 +48,9 @@ return Application::configure(basePath: dirname(__DIR__))
             // ditegakkan bila mailer benar-benar mengirim email; lihat
             // EnsureEmailVerifiedWhenEnforced.
             'verified.if_enforced' => App\Http\Middleware\EnsureEmailVerifiedWhenEnforced::class,
+            // Kemampuan token Sanctum (OPFOR120-01): rute admin API wajib
+            // abilities `admin`/`*`; token sempit milik admin ditolak 403.
+            'token.ability' => App\Http\Middleware\EnsureTokenAbility::class,
         ]);
 
         // API murni stateless: autentikasi HANYA lewat Bearer token Sanctum.

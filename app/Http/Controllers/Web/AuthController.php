@@ -186,6 +186,11 @@ class AuthController extends Controller
 
     public function register(Request $request): RedirectResponse
     {
+        // Lantai respons register web (OPFOR120-02): sama seperti API —
+        // cabang baru membayar transaksi + INSERT + job verifikasi, cabang
+        // duplikat hanya exists + dummy hash; selisih terukur ~+33 ms.
+        $registerStartedAt = microtime(true);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'min:3', 'max:120'],
             // Tanpa aturan `unique`: keberadaan email tidak boleh terungkap lewat
@@ -263,6 +268,8 @@ class AuthController extends Controller
                 }
             }
         }
+
+        ResponseFloor::pad($registerStartedAt, (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS));
 
         return redirect()
             ->route('login')

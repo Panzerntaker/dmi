@@ -32,7 +32,7 @@ Route::prefix('auth')->group(function (): void {
 // Program & mitra institusi: baca publik, tulis khusus admin.
 Route::get('programs', [ProgramController::class, 'index']);
 Route::get('partners', [PartnerController::class, 'index']);
-Route::middleware(['auth:sanctum', EnsureAdmin::class, 'audit.admin'])->group(function (): void {
+Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'audit.admin'])->group(function (): void {
     Route::post('programs', [ProgramController::class, 'store'])->middleware('throttle:api');
     Route::put('programs/{id}', [ProgramController::class, 'update'])->middleware('throttle:api');
     Route::delete('programs/{id}', [ProgramController::class, 'destroy'])->middleware('throttle:api');
@@ -73,7 +73,7 @@ Route::post('inquiries', [InquiryController::class, 'store'])->middleware('throt
 | API admin (auth:sanctum + allowlist admins)
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth:sanctum', EnsureAdmin::class, 'audit.admin'])->group(function (): void {
+Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'audit.admin'])->group(function (): void {
     Route::get('registrations', [RegistrationController::class, 'index'])->middleware('throttle:api');
     Route::patch('registrations/{regCode}', [RegistrationController::class, 'updateByAdmin'])->middleware('throttle:api');
 

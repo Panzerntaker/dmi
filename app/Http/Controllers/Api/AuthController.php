@@ -55,6 +55,13 @@ class AuthController extends Controller
      */
     public function register(Request $request): JsonResponse
     {
+        // Lantai respons register (OPFOR120-02): cabang baru membayar transaksi
+        // + INSERT + blok verifikasi, cabang duplikat hanya exists + satu argon
+        // dummy — selisih ~+34-35 ms median terukur bersih (overlap=false).
+        // Kedua cabang membayar pad yang sama sebelum respons, memakai config
+        // lantai yang sama dengan forgot.
+        $registerStartedAt = microtime(true);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'display_name' => ['sometimes', 'nullable', 'string', 'min:2', 'max:120'],
@@ -101,6 +108,8 @@ class AuthController extends Controller
             // Samakan biaya komputasi dengan jalur "email baru" (satu argon2id),
             // supaya keberadaan akun tidak bisa disimpulkan dari waktu respons.
             Hash::make($data['password']);
+
+            ResponseFloor::pad($registerStartedAt, (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS));
 
             return response()->json([
                 'message' => self::REGISTER_GENERIC_MESSAGE,
@@ -180,6 +189,8 @@ class AuthController extends Controller
         }
 
         Log::info('auth.register_created', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
+
+        ResponseFloor::pad($registerStartedAt, (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS));
 
         return response()->json([
             'message' => self::REGISTER_GENERIC_MESSAGE,
