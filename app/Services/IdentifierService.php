@@ -93,7 +93,14 @@ class IdentifierService
      */
     public static function isLegacyCertificateId(string $certId): bool
     {
-        return preg_match('/^DMI-BNSP-\d{4}-[A-Z]{2}-\d{4}$/', strtoupper(trim($certId))) === 1;
+        // NFKC dulu (OPFOR103-01): bentuk unicode fullwidth / small hyphen
+        // ter-fold MySQL saat lookup sehingga lolos sebagai ID lama, tapi
+        // regex ASCII polos tak mengenalinya — gerbang legacy terlewati.
+        $normalized = class_exists(\Normalizer::class)
+            ? \Normalizer::normalize($certId, \Normalizer::FORM_KC)
+            : $certId;
+
+        return preg_match('/^DMI-BNSP-[0-9]{4}-[A-Z]{2}-[0-9]{4}$/', strtoupper(trim((string) $normalized))) === 1;
     }
 
     public function makeCertificateId(
