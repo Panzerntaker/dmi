@@ -68,7 +68,9 @@ class RegistrationController extends Controller
         $payload = (new RegistrationResource($registration))->resolve();
 
         if ($idempotencyKey !== null) {
-            Cache::put($idempotencyKey, $payload, now()->addDay());
+            // TODO100 #98 (N-08): payload memuat PII — TTL 1 jam cukup untuk
+            // retry jaringan/tombol ganda; 24 jam memperpanjang paparan cache.
+            Cache::put($idempotencyKey, $payload, now()->addHour());
         }
 
         return response()->json($payload, 201);

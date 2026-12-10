@@ -6,15 +6,15 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 1. [x] AUTH-01 (sesi TODO100: job database) AUTH-01 forgot API sinkron (Api/AuthController:354 sendResetLink inline) -> job `database` seperti register; tutup sisa 80-05/100-04
 2. [x] AUTH-02 AUTH-02 forgot WEB sinkron (:340) -> job database, samakan
 3. [x] AUTH-03 (sub-suite 72->16 dtk; pad 2300->200) AUTH-03 ukur ulang floor paratest setelah 1-2 (forgot test tak lagi bayar SMTP+pad penuh?) — catat angka
-4. [ ] [V] gmail-only baru: googlemail.com ditolak + test web/api (keputusan Hans yg ada)
-5. [ ] [V] delivery_configured: smtp dgn kredensial kosong = false (token tak dibuat) — bukti test @HEAD
+4. [x] [V] gmail-only baru: googlemail.com ditolak + test web/api (keputusan Hans yg ada) — OrchGmailOnlyRegistrationTest
+5. [x] [V] delivery_configured: smtp dgn kredensial kosong = false (token tak dibuat) — bukti test @HEAD — OrchSmtpDeliveryConfigTest + OrchUninstalledMailerDeliveryTest + OrchPasswordResetAvailabilityTest
 6. [H] [H] APP_URL publik tetap (named tunnel) — reset link tak bisa dibuka dari IP Tailscale; keputusan Hans
 7. [ ] [V] B-04/80-04 Sanctum expiry optional sudah FIXED_PROVEN (91) — spot-check token 8 hari = guest
 8. [ ] token abilities tak dicek (100-05 residual INFO) — beri scope admin token terpisah?
 9. [ ] [V] 100-01 register-web timing +15-27ms HTTP sisa — terima terdokumentasi atau dummy-hash web register
 10. [ ] 100-06 lockout counter file-cache lost-update (database store aman) — pastikan prod CACHE_STORE=database
 11. [ ] [V] B-01 sesi dicabut pasca-reset (forgetCurrentHash wired 6f98281) — spot-check
-12. [ ] [V] B-02 link reset /reset-password/{token} dibangun ResetPasswordNotification — spot-check 302 bukan 404
+12. [x] [V] B-02 link reset /reset-password/{token} dibangun ResetPasswordNotification — spot-check 302 bukan 404 — OrchResetLinkAndSessionTest (200)
 13. [ ] queue worker STB/systemd: job register/forgot menumpuk di `jobs` tanpa worker (deploy Hans)
 14. [ ] [V] Brevo docs .env.example lengkap (host smtp-relay.brevo.com, login+SMTP key) — dry-run `mail:send` di scratch
 
@@ -54,13 +54,13 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 43. [ ] B-07 PoW token tak terikat certId (stateless HMAC, panen tantangan) — ikat token->certId?
 44. [ ] 83-02 sisa: Cache::add used-key + decrement<=threshold fixed — verifikasi fan-out PoW scratch HTTP
 45. [ ] [V] masking payload 18 key utuh (103-05) — re-inventaris @HEAD
-46. [ ] D-08/F-05 digest cert: README formula SHA256 vs HMAC v2 — betulkan dokumentasi
-47. [ ] [V] 70-06 token reset plaintext di log path (path tak diredaksi) — cek logger @HEAD
+46. [x] D-08/F-05 digest cert: README formula SHA256 vs HMAC v2 — betulkan dokumentasi (manifest + README bundle: HMAC v2)
+47. [x] token path diredaksi LogWebTraffic + regresi path — WebTrafficLoggingTest
 48. [ ] 82-Q1 koreksi tercatat: intake tanpa PoW sama sekali — pastikan tak ada klaim PoW intake di docs
 
 ## E. UPLOAD / DEPLOY (49-60)
 49. [x] CSS escape 104-01 CSS escape lolos sanitizer (@\69mport, u\72l) — strip backslash-escape sebelum cek CSS
-50. [ ] 104-02 xml:base eksternal — grep tak ketemu di allowlist kini; verifikasi atribut dibuang + test
+50. [x] 104-02 xml:base eksternal — atribut dibuang dari allowlist + test
 51. [ ] [V] 104-03 CSP /storage/partners/ di deploy/nginx.conf:68 ada — verifikasi deploy.sh memasang & runtime STB (deploy Hans)
 52. [x] dimensi 104-07 gerbang dimensi gambar (PNG 12000² diterima) — max px di storage service
 53. [x] expire chunk 104-06/C-11 expire-holds ->get() semua @34 — chunk(500) atau limit per run + ukur 20k ulang
@@ -116,7 +116,7 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 95. [x] dead branch dmi.team dibuang C-15 config dmi.team tak ada (dead branch) — hapus atau definisikan
 96. [ ] C-13 drift config vs .env.example (MAX_API_TOKENS dll) — audit satu putaran
 97. [ ] N-02 dead code (alias, konstanta tak terpakai, VITE_API_BASE_URL) — hapus aman
-98. [ ] [V] N-08 payload PII 24 jam di cache idempotensi — TTL periksa
+98. [x] [V] N-08 payload PII 24 jam di cache idempotensi — TTL 1 jam + regresi SeatHoldAndLockoutTest
 99. [ ] D-26 APP_DEBUG di .env aktif — pastikan prod false (cek STB saat deploy)
 100. [ ] update watch-log + round11 ringkasan sesi 100-item ini di penutup
 

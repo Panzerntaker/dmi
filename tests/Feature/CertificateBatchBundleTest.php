@@ -202,11 +202,15 @@ class CertificateBatchBundleTest extends TestCase
             Certificate::query()->findOrFail('DMI-BNSP-2026-DS-8801')
         );
         $this->assertSame($expectedDigest, $manifest['certificates'][0]['digest']);
+        $this->assertStringContainsString('HMAC-SHA256', (string) ($manifest['canonicalDigestFormula'] ?? ''));
+        $this->assertStringContainsString('v2|CERT_ID_UPPER|HOLDER|SCHEME|UNIT_GROUP|ISSUED_YYYY_MM_DD|VALID_LABEL|REG_BNSP|STATUS', (string) ($manifest['canonicalDigestFormula'] ?? ''));
 
         // CSV memiliki BOM UTF-8 dan sanitasi formula injection.
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csvBody);
         $this->assertStringContainsString("'=FORMULA_TEST", $csvBody);
-        $this->assertStringContainsString('SHA-256', $readme);
+        $this->assertStringContainsString('HMAC-SHA256', $readme);
+        $this->assertStringContainsString('v2|CERT_ID(HURUF BESAR)|HOLDER|SCHEME|UNIT_GROUP|ISSUED_YYYY_MM_DD|VALID_LABEL|REG_BNSP|STATUS', $readme);
+        $this->assertStringNotContainsString('CERT_ID|HOLDER|SCHEME|UNIT_GROUP|ISSUED_YYYY_MM_DD|REG_BNSP', $readme);
 
         Log::shouldHaveReceived('info')
             ->once()

@@ -204,9 +204,9 @@ class PartnerLogoStorageService
     ];
 
     /**
-     * Atribut SVG yang diizinkan (nama lokal huruf-kecil; `viewBox` cocok
+     * Allowlist SVG yang diizinkan (nama lokal huruf-kecil; `viewBox` cocok
      * sebagai `viewbox`). Atribut event `on*`, `src`, `formaction`, dan
-     * atribut berprefix selain `xlink:href/title` & `xml:space/lang/base`
+     * atribut berprefix selain `xlink:href/title` & `xml:space/lang`
      * otomatis tertolak karena tidak ada di daftar ini. `data-*` dan
      * `aria-*` diizinkan sebagai atribut inert.
      */
@@ -370,7 +370,10 @@ class PartnerLogoStorageService
                 return false;
             }
         } elseif ($prefix === 'xml') {
-            if (! in_array($local, ['space', 'lang', 'base'], true)) {
+            // TODO100 #50 (OPFOR104-02): xml:base sengaja TIDAK diizinkan.
+            // Atribut ini mengubah basis resolusi semua URL relatif di
+            // dokumen, termasuk fragmen yang lolos cek internal.
+            if (! in_array($local, ['space', 'lang'], true)) {
                 return false;
             }
         } elseif ($prefix !== '') {

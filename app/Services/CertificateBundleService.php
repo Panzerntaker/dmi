@@ -138,7 +138,8 @@ class CertificateBundleService
                 'q' => $searchQuery,
             ],
             'count' => count($records),
-            'canonicalDigestFormula' => 'SHA256(certId|holder|scheme|unitGroup|issued_yyyy_mm_dd|regBnsp)',
+            'canonicalDigestFormula' => 'HMAC-SHA256(key=SHA256("dmi-cert-digest|APP_KEY"), data=v2|CERT_ID_UPPER|HOLDER|SCHEME|UNIT_GROUP|ISSUED_YYYY_MM_DD|VALID_LABEL|REG_BNSP|STATUS)',
+            'digestVerification' => 'Digest bersifat keyed dan hanya boleh dibandingkan dengan nilai yang diberikan server; jangan hitung ulang dari payload SHA-256 terbuka.',
             'certificates' => $records,
         ];
 
@@ -184,7 +185,7 @@ class CertificateBundleService
             'Kode Pendaftaran',
             'Versi Template',
             'Status',
-            'SHA-256 Digest',
+            'HMAC-SHA256 Digest',
             'Tautan Verifikasi',
         ]);
 
@@ -228,13 +229,14 @@ class CertificateBundleService
             'Filter Batch     : '.$manifest['filter']['batch'],
             '',
             'ISI ARSIP:',
-            '1. manifest.json : Metadata lengkap seluruh sertifikat + templateVersion + digest SHA-256.',
+            '1. manifest.json : Metadata lengkap seluruh sertifikat + templateVersion + digest HMAC-SHA256 v2.',
             '2. data.csv      : Tabel ringkasan sertifikat (UTF-8 BOM, aman untuk Excel/LibreOffice).',
             '3. README.txt    : Panduan verifikasi integritas dokumen.',
             '',
-            'CARA VERIFIKASI INTEGRITAS (SHA-256 KANONIK):',
-            '- Setiap sertifikat dihitung hash SHA-256 huruf kapital dari gabungan string berikut:',
-            '  CERT_ID|HOLDER|SCHEME|UNIT_GROUP|ISSUED_YYYY_MM_DD|REG_BNSP',
+            'CARA VERIFIKASI INTEGRITAS (HMAC-SHA256 v2):',
+            '- Digest adalah HMAC-SHA256 atas payload v2 yang memakai kunci turunan APP_KEY server.',
+            '  Payload: v2|CERT_ID(HURUF BESAR)|HOLDER|SCHEME|UNIT_GROUP|ISSUED_YYYY_MM_DD|VALID_LABEL|REG_BNSP|STATUS',
+            '- Bandingkan digest pada manifest/data.csv dengan nilai dari server atau tautan `verifyUrl`; jangan menghitung ulang SHA-256 terbuka karena hasilnya tidak akan sama dan payload terbuka tidak dipakai.',
             '- Pemeriksaan publik tanpa login juga tersedia melalui tautan `verifyUrl` per sertifikat.',
             '- Perubahan versi template tampilan (templateVersion) tidak mengubah hash kanonik isi sertifikat.',
             '',

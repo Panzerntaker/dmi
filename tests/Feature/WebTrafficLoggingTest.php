@@ -76,6 +76,21 @@ class WebTrafficLoggingTest extends TestCase
         $this->assertStringNotContainsString("\r\nInjected", $contents);
     }
 
+    public function test_web_traffic_logging_redacts_reset_token_from_path(): void
+    {
+        config(['logging.web_traffic.enabled' => true]);
+
+        // Token reset sah berada di PATH (/reset-password/{token}); log
+        // tidak boleh merekam token tersebut secara plaintext.
+        $this->get('/reset-password/PLAINTOKEN123')
+            ->assertOk()
+            ->assertViewHas('token', 'PLAINTOKEN123');
+
+        $contents = File::get($this->tempLogFile);
+        $this->assertStringContainsString('/reset-password/[redacted]', $contents);
+        $this->assertStringNotContainsString('PLAINTOKEN123', $contents);
+    }
+
     public function test_web_traffic_logging_captures_rate_limit_429_hits(): void
     {
         config(['logging.web_traffic.enabled' => true]);

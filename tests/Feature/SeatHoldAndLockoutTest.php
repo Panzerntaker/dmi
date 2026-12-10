@@ -122,6 +122,35 @@ class SeatHoldAndLockoutTest extends TestCase
         $this->assertSame(1, Registration::query()->count(), 'Idempotency tidak mencegah duplikat.');
     }
 
+    public function test_idempotency_cache_expires_after_one_hour(): void
+    {
+        // Payload cache memuat PII; TTL-nya harus tetap pendek (1 jam),
+        // bukan 24 jam. Gunakan waktu aplikasinya, bukan tebakan isi cache.
+        $payload = $this->payload(['email' => 'idem.ttl@example.com', 'phone' => '081200009992']);
+
+        $first = $this->withHeader('Idempotency-Key', 'kunci-ttl-uji')
+            ->postJson('/api/registrations', $payload)
+            ->assertCreated();
+
+        Carbon::setTestNow(now()->addMinutes(59));
+        $second = $this->withHeader('Idempotency-Key', 'kunci-ttl-uji')
+            ->postJson('/api/registrations', $payload)
+            ->assertCreated();
+        $this->assertSame($first->json('regCode'), $second->json('regCode'));
+
+        Carbon::setTestNow(now()->addMinutes(2));
+
+        // Setelah 61 menit cache tidak ada lagi; retry yang sama kini
+        // ditolak duplicate-email, membuktikan payload lama telah kedaluwarsa.
+        $this->withHeader('Idempotency-Key', 'kunci-ttl-uji')
+            ->postJson('/api/registrations', $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('email');
+
+        $this->assertSame(1, Registration::query()->count());
+        Carbon::setTestNow();
+    }
+
     /**
      * Kunci yang sama dengan payload BERBEDA tidak boleh memutar ulang payload
      * klien pertama: dua pengguna di balik satu NAT bisa memakai nilai kunci

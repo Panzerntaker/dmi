@@ -140,4 +140,14 @@ class OrchSvgSanitizerBypassRegressionTest extends TestCase
             .'<rect width="10" height="10" fill="#ffffff"/></svg>';
         $this->assertSvgAccepted($payload, 'rect bersih');
     }
+
+    public function test_external_xml_base_is_rejected(): void
+    {
+        // TODO100 #50 / OPFOR104-02: xml:base tidak boleh mengubah basis
+        // resolusi fragmen internal.
+        $payload = '<svg xmlns="http://www.w3.org/2000/svg" xml:base="https://127.0.0.1:8799/">'
+            .'<defs><path id="shape" d="M0 0h10v10z"/></defs>'
+            .'<use href="#shape"/></svg>';
+        $this->assertSvgRejected($payload, 'xml:base eksternal');
+    }
 }
