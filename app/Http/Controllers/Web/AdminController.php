@@ -1065,6 +1065,14 @@ class AdminController extends Controller
         // Admin biasanya dipanggil justru karena pengguna tidak bisa masuk.
         \App\Support\LoginLockout::clear((string) $user->email);
 
+        // Kata sandi BERUBAH di tengah request admin: buang memo hash
+        // middleware supaya cap sesi admin ditulis dari hash BARU bila
+        // admin menyetel kata sandinya sendiri, dan untuk akun target
+        // bila sesi itu kebetulan miliknya. Tanpa ini, `storeIfAuthenticated()`
+        // sesudah respons menulis memo lama sebagai cap — sesi yang
+        // seharusnya mati justru dicap sebagai sah dengan hash basi.
+        \App\Http\Middleware\BindSessionToPassword::forgetCurrentHash($request, $user->getKey());
+
         $this->audit->record('admin.password_reset', 'user', (string) $user->uid, [
             'email' => $email,
         ], [], ['by' => $request->user()?->email, 'mode' => 'temporary-password']);
@@ -1176,62 +1184,33 @@ class AdminController extends Controller
                 'batch_seats' => ['nullable', 'integer', 'min:0', 'max:1000'],
             ]);
 
-            $program->fill([
-                'title' => $data['title'],
-                'reg_code' => strtoupper($data['reg_code']),
-                'scheme' => $data['scheme'],
-                'scheme_label' => $data['scheme'] === 'bnsp' ? 'Sertifikasi BNSP (SKKNI)' : 'Pelatihan Mandiri',
-                'cat' => $data['cat'],
-                'cat_label' => ['data' => 'Data & BI', 'rpl' => 'Rekayasa Perangkat Lunak', 'bisnis' => 'Bisnis & Manajemen'][$data['cat']],
-                'price' => (int) $data['price'],
-                'fee_uji' => (int) ($data['fee_uji'] ?? 0),
-                'fee_latih' => (int) ($data['fee_latih'] ?? 0),
-                'jp' => (int) $data['jp'],
-                'unit_group' => (string) ($data['unit_group'] ?? ''),
-                'audience' => $data['audience'],
-                'outcome' => $data['outcome'],
-                'delivery' => $data['delivery'],
-                'active' => (bool) ($data['active'] ?? false),
-            ])->save();
+            // W54-02/W54-03: update program + migrasi label dalam SATU
+            // transaksi dengan lockForUpdate. Dulu $program->save() jalan
+            // SEBELUM cek tabrakan label, sehingga 422 tetap memutasi title
+            // di DB; dan tanpa lock, rename paralel bisa sama-sama lolos
+            // cek tabrakan. Di sini cek tabrakan terjadi SEBELUM save di
+            // dalam transaksi: ValidationException me-rollback semuanya.
+            DB::transaction(function () use ($program, $data): void {
+                $lockedProgram = Program::query()
+                    ->whereKey($program->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            if (! empty($data['batch_label']) && ! empty($data['batch_place'])) {
-                $firstBatch = $program->batches()->first();
-                $seats = (int) ($data['batch_seats'] ?? 15);
+                $hasBatch = ! empty($data['batch_label']) && ! empty($data['batch_place']);
 
-                // `seats` adalah SISA kursi; tanpa menulis `capacity`, invariant
-                // `seats <= capacity` rusak dan penjaga over-release di
-                // SeatQuotaService (`seats < capacity`) memblokir pelepasan
-                // kursi yang sah. Hitung ulang dari kursi yang benar-benar
-                // dipegang pendaftaran aktif pada batch ini.
-                $held = Registration::query()
-                    ->where('program_id', $program->id)
-                    ->where('batch_label', $firstBatch?->label ?? trim((string) $data['batch_label']))
-                    ->whereIn('status', Registration::HOLDING_STATUSES)
-                    ->count();
+                $firstBatch = $hasBatch
+                    ? $lockedProgram->batches()->orderBy('id')->lockForUpdate()->first()
+                    : null;
 
-                $newLabel = trim((string) $data['batch_label']);
+                $newLabel = $hasBatch ? trim((string) $data['batch_label']) : '';
                 $oldLabel = (string) ($firstBatch?->label ?? '');
 
-                $batchPayload = [
-                    'label' => $newLabel,
-                    'place' => trim((string) $data['batch_place']),
-                    'seats' => $seats,
-                    'capacity' => max($seats + $held, (int) ($firstBatch->capacity ?? 0)),
-                ];
-
-                // Rename label WAJIB memigrasikan `registrations.batch_label`.
-                //
-                // Akuntansi kursi mencari batch lewat (program_id,label). Bila
-                // label batch diganti tanpa memindahkan baris pendaftaran, baris
-                // lama menunjuk label yang tidak ada: `SeatQuotaService::
-                // releaseSeats()` tidak menemukan batch lalu RETURN SENYAP, jadi
-                // pembatalan tidak pernah mengembalikan kursi (NEW-01 /
-                // W3A9-WEBPANEL-RENAME-ORPHAN).
+                // Tolak tabrakan label SEBELUM menyentuh DB. Dua batch
+                // berlabel sama membuat pencarian `first()` memilih baris
+                // arbitrer.
                 if ($firstBatch !== null && $oldLabel !== '' && $newLabel !== $oldLabel) {
-                    // Tolak tabrakan label: dua batch berlabel sama membuat
-                    // pencarian `first()` memilih baris arbitrer.
                     $collision = ProgramBatch::query()
-                        ->where('program_id', $program->id)
+                        ->where('program_id', $lockedProgram->id)
                         ->where('label', $newLabel)
                         ->whereKeyNot($firstBatch->getKey())
                         ->exists();
@@ -1241,19 +1220,71 @@ class AdminController extends Controller
                             'batch_label' => 'Batch dengan label "'.$newLabel.'" sudah ada pada program ini.',
                         ]);
                     }
-
-                    Registration::query()
-                        ->where('program_id', $program->id)
-                        ->where('batch_label', $oldLabel)
-                        ->update(['batch_label' => $newLabel]);
                 }
 
-                if ($firstBatch !== null) {
-                    $firstBatch->fill($batchPayload)->save();
-                } else {
-                    $program->batches()->create($batchPayload + ['mode' => 'offline', 'sort_order' => 0]);
+                $lockedProgram->fill([
+                    'title' => $data['title'],
+                    'reg_code' => strtoupper($data['reg_code']),
+                    'scheme' => $data['scheme'],
+                    'scheme_label' => $data['scheme'] === 'bnsp' ? 'Sertifikasi BNSP (SKKNI)' : 'Pelatihan Mandiri',
+                    'cat' => $data['cat'],
+                    'cat_label' => ['data' => 'Data & BI', 'rpl' => 'Rekayasa Perangkat Lunak', 'bisnis' => 'Bisnis & Manajemen'][$data['cat']],
+                    'price' => (int) $data['price'],
+                    'fee_uji' => (int) ($data['fee_uji'] ?? 0),
+                    'fee_latih' => (int) ($data['fee_latih'] ?? 0),
+                    'jp' => (int) $data['jp'],
+                    'unit_group' => (string) ($data['unit_group'] ?? ''),
+                    'audience' => $data['audience'],
+                    'outcome' => $data['outcome'],
+                    'delivery' => $data['delivery'],
+                    'active' => (bool) ($data['active'] ?? false),
+                ])->save();
+
+                if ($hasBatch) {
+                    $seats = (int) ($data['batch_seats'] ?? 15);
+
+                    // `seats` adalah SISA kursi; tanpa menulis `capacity`, invariant
+                    // `seats <= capacity` rusak dan penjaga over-release di
+                    // SeatQuotaService (`seats < capacity`) memblokir pelepasan
+                    // kursi yang sah. Hitung ulang dari kursi yang benar-benar
+                    // dipegang pendaftaran aktif pada batch ini.
+                    $held = Registration::query()
+                        ->where('program_id', $lockedProgram->id)
+                        ->where('batch_label', $firstBatch?->label ?? $newLabel)
+                        ->whereIn('status', Registration::HOLDING_STATUSES)
+                        ->count();
+
+                    $batchPayload = [
+                        'label' => $newLabel,
+                        'place' => trim((string) $data['batch_place']),
+                        'seats' => $seats,
+                        'capacity' => max($seats + $held, (int) ($firstBatch->capacity ?? 0)),
+                    ];
+
+                    // Rename label WAJIB memigrasikan `registrations.batch_label`.
+                    //
+                    // Akuntansi kursi mencari batch lewat (program_id,label). Bila
+                    // label batch diganti tanpa memindahkan baris pendaftaran, baris
+                    // lama menunjuk label yang tidak ada: `SeatQuotaService::
+                    // releaseSeats()` tidak menemukan batch lalu RETURN SENYAP, jadi
+                    // pembatalan tidak pernah mengembalikan kursi (NEW-01 /
+                    // W3A9-WEBPANEL-RENAME-ORPHAN).
+                    if ($firstBatch !== null && $oldLabel !== '' && $newLabel !== $oldLabel) {
+                        Registration::query()
+                            ->where('program_id', $lockedProgram->id)
+                            ->where('batch_label', $oldLabel)
+                            ->update(['batch_label' => $newLabel]);
+                    }
+
+                    if ($firstBatch !== null) {
+                        $firstBatch->fill($batchPayload)->save();
+                    } else {
+                        $lockedProgram->batches()->create($batchPayload + ['mode' => 'offline', 'sort_order' => 0]);
+                    }
                 }
-            }
+
+                $program->setRawAttributes($lockedProgram->getAttributes(), true);
+            });
 
             return back()->with('status', 'Program '.$program->title.' diperbarui.');
         }

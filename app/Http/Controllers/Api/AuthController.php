@@ -310,11 +310,13 @@ class AuthController extends Controller
             } catch (\Throwable $e) {
                 // Kegagalan infra tidak boleh menjadi 500 + SQLSTATE.
                 report($e);
-                $budget->refund();
                 $status = null;
             }
 
-            // Jatah dikembalikan bila broker tidak mengirim (asing / throttle).
+            // SATU titik refund saja. `$status = null` di cabang catch sudah
+            // memenuhi kondisi ini, jadi jangan refund di catch juga: dua kali
+            // refund membuat `used` turun melewati nol (terukur 2 -> 0 saat
+            // seharusnya 1), sehingga jatah harian bisa overshoot batas keras.
             if ($status !== Password::RESET_LINK_SENT) {
                 $budget->refund();
             }
@@ -352,6 +354,9 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
         ]);
 
+        /** @var string|null $resettingUserId uid pemilik kata sandi yang direset */
+        $resettingUserId = null;
+
         $status = Password::reset(
             [
                 'token' => (string) $data['token'],
@@ -359,7 +364,7 @@ class AuthController extends Controller
                 'password' => (string) $data['password'],
                 'password_confirmation' => (string) $request->input('password_confirmation'),
             ],
-            function (User $user, string $password): void {
+            function (User $user, string $password) use (&$resettingUserId): void {
                 $user->forceFill([
                     'password' => Hash::make($password),
                     'remember_token' => Str::random(60),
@@ -367,6 +372,8 @@ class AuthController extends Controller
 
                 // Semua sesi lama dicabut: token yang bocor tidak lagi berlaku.
                 $user->tokens()->delete();
+
+                $resettingUserId = (string) $user->getKey();
             }
         );
 
@@ -382,6 +389,13 @@ class AuthController extends Controller
         // Buka kunci login SETELAH broker melaporkan sukses. Di dalam callback,
         // rollback apa pun akan membuka kunci tanpa kata sandi berganti.
         LoginLockout::clear((string) $data['email']);
+
+        // Kata sandi berubah di tengah request: buang memo hash middleware
+        // bila request ini juga berbagi sesi web. API stateless tidak punya
+        // cap sesi (middleware hanya di grup `web`), ini no-op aman untuk
+        // request tanpa sesi — memanggilnya membuat semua jalur reset
+        // konsisten dan tahan bila endpoint dipindah ke grup stateful.
+        \App\Http\Middleware\BindSessionToPassword::forgetCurrentHash($request, $resettingUserId);
 
         return response()->json([
             'message' => 'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru.',

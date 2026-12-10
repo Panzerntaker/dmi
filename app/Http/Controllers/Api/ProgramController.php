@@ -69,9 +69,21 @@ class ProgramController extends Controller
         $data = $this->validateProgram($request, $id);
 
         DB::transaction(function () use ($program, $data): void {
-            $program->fill($this->mapToColumns($data));
-            $program->save();
-            $this->syncBatches($program, $data);
+            // Kunci baris program selama rename batch berjalan (W54-03):
+            // tanpa lock, dua PUT paralel bisa sama-sama lolos cek tabrakan
+            // label lalu menimpa migrasi `registrations.batch_label` satu
+            // sama lain. Baris batch ikut dikunci di syncBatches().
+            $locked = Program::query()
+                ->whereKey($program->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $locked->fill($this->mapToColumns($data));
+            $locked->save();
+            $this->syncBatches($locked, $data);
+
+            // Pertahankan instance pemanggil tetap segar untuk respons.
+            $program->setRawAttributes($locked->getAttributes(), true);
         });
 
         return response()->json(new ProgramResource($program->load('batches')->refresh()));
@@ -217,7 +229,11 @@ class ProgramController extends Controller
         }
 
         $batches = is_array($data['batches']) ? array_values($data['batches']) : [];
-        $existing = $program->batches()->get();
+        // Kunci baris batch program ini di dalam transaksi pemanggil
+        // (W54-03): rename tidak boleh balapan dengan rename/intake paralel
+        // yang membaca label lama yang sama. Di SQLite lockForUpdate() no-op
+        // (db terkunci upaya tulis), di MySQL baris terkunci sampai commit.
+        $existing = $program->batches()->orderBy('id')->lockForUpdate()->get();
         $byId = $existing->keyBy('id');
         $byLabel = $existing->keyBy('label');
 
@@ -280,6 +296,37 @@ class ProgramController extends Controller
                 $oldLabel = (string) $target->label;
 
                 if ($oldLabel !== $label) {
+                    // Tolak tabrakan label (W54-01): dua batch berlabel sama
+                    // membuat pencarian `first()` memilih baris arbitrer.
+                    // Cek terhadap SEMUA batch program ini — bukan hanya
+                    // target rename — dan harus penuh, karena mapping byLabel
+                    // saja tidak menangkap tabrakan dengan batch yang sudah
+                    // di-resolve lebih dulu oleh iterasi ini.
+                    $collision = $existing->contains(
+                        fn ($b) => (string) $b->getKey() !== (string) $target->getKey()
+                            && (string) $b->label === $label
+                    );
+
+                    // Batch baru yang dibuat dalam iterasi ini belum masuk
+                    // $existing; label duplikat antar-baris payload juga
+                    // ditolak (Laravel `distinct` di validate hanya menangkap
+                    // bila klien mengirimnya — cek di sini sumber kebenaran).
+                    if (! $collision) {
+                        foreach ($keepIds as $keepId) {
+                            $keptLabel = (string) ($program->batches()->whereKey($keepId)->value('label') ?? '');
+                            if ($keptLabel === $label) {
+                                $collision = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if ($collision) {
+                        throw ValidationException::withMessages([
+                            'batches.'.$index.'.label' => 'Batch dengan label "'.$label.'" sudah ada pada program ini.',
+                        ]);
+                    }
+
                     Registration::query()
                         ->where('program_id', $program->id)
                         ->where('batch_label', $oldLabel)
@@ -289,6 +336,30 @@ class ProgramController extends Controller
                 $target->fill($payload)->save();
                 $keepIds[] = $target->getKey();
             } else {
+                // Batch baru dengan label yang sudah ada pada batch lain
+                // (termasuk yang baru dibuat dalam iterasi ini) ditolak —
+                // sama seperti rename (W54-01). Tanpa cek ini, unique index
+                // (program_id,label) akan melempar SQLSTATE, bukan 422.
+                $duplicate = $existing->contains(
+                    fn ($b) => (string) $b->label === $label
+                );
+
+                if (! $duplicate) {
+                    foreach ($keepIds as $keepId) {
+                        $keptLabel = (string) ($program->batches()->whereKey($keepId)->value('label') ?? '');
+                        if ($keptLabel === $label) {
+                            $duplicate = true;
+                            break;
+                        }
+                    }
+                }
+
+                if ($duplicate) {
+                    throw ValidationException::withMessages([
+                        'batches.'.$index.'.label' => 'Batch dengan label "'.$label.'" sudah ada pada program ini.',
+                    ]);
+                }
+
                 $created = $program->batches()->create($payload);
                 $keepIds[] = $created->getKey();
             }

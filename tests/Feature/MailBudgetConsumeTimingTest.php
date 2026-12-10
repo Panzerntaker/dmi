@@ -61,6 +61,35 @@ class MailBudgetConsumeTimingTest extends TestCase
         $this->assertSame($before + 1, $this->used());
     }
 
+    /**
+     * Regresi double-refund: broker MELEMPAR exception tidak boleh
+     * mengembalikan jatah dua kali.
+     *
+     * Sebelumnya `refund()` dipanggil di cabang catch DAN di cabang
+     * `$status !== RESET_LINK_SENT` (karena catch menyetel $status=null).
+     * Terukur: used 2 -> 0 padahal seharusnya 2 -> 1. Setiap exception
+     * menghilangkan satu jatah, sehingga pemakaian bisa melampaui batas keras
+     * harian provider.
+     */
+    public function test_broker_exception_refunds_exactly_once(): void
+    {
+        User::factory()->create(['email' => 'gagal.infra@gmail.com']);
+
+        // Reservasi lain supaya kelihatan kalau ada refund berlebih.
+        app(MailBudget::class)->reserve();
+        $before = $this->used();
+        $this->assertSame(1, $before);
+
+        \Illuminate\Support\Facades\Password::shouldReceive('sendResetLink')
+            ->once()
+            ->andThrow(new \RuntimeException('tabel token hilang'));
+
+        $this->postJson('/api/auth/forgot-password', ['email' => 'gagal.infra@gmail.com'])
+            ->assertOk();
+
+        $this->assertSame($before, $this->used(), 'Refund terjadi lebih dari sekali: jatah hilang.');
+    }
+
     public function test_register_sends_verification_through_the_budget(): void
     {
         config(['dmi.mail_daily_budget' => 1]);

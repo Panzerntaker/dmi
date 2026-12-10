@@ -213,9 +213,60 @@ class BindSessionToPassword
             return '';
         }
 
-        $fresh = $user->newQuery()->whereKey($user->getKey())->value('password');
+        // Memo per REQUEST, disimpan pada objek Request.
+        //
+        // Tanpa memo, satu request web terautentikasi memanggil fungsi ini tiga
+        // kali (cocokkan cap, store, tap sesudah respons) — terukur pwQ 1 -> 3,
+        // yaitu +2 query di SETIAP request terautentikasi, dan 5 query pada hop
+        // recaller. Disimpan di Request (bukan properti middleware) supaya
+        // otomatis hilang saat request selesai: middleware bisa dipakai ulang
+        // antar-request dalam satu proses (mis. pada test).
+        $cacheKey = 'dmi.password_hash.'.$user->getKey();
 
-        return (string) ($fresh ?? $user->getAuthPassword());
+        if ($request->attributes->has($cacheKey)) {
+            return (string) $request->attributes->get($cacheKey);
+        }
+
+        $fresh = $user->newQuery()->whereKey($user->getKey())->value('password');
+        $hash = (string) ($fresh ?? $user->getAuthPassword());
+
+        $request->attributes->set($cacheKey, $hash);
+
+        return $hash;
+    }
+
+    /**
+     * Buang memo hash untuk request ini.
+     *
+     * Dipakai setelah kata sandi benar-benar berubah di tengah request (reset),
+     * supaya cap yang ditulis adalah hash BARU, bukan nilai yang di-memo
+     * sebelum perubahan. Statik seperti `stamp()` supaya bisa dipanggil
+     * controller SEBELUM/AKSES middleware jalan — controller hanya punya
+     * Request, bukan instance middleware.
+     *
+     * `$userKey` = pemilik kata sandi yang baru diganti (bisa beda dari user
+     * yang login, mis. admin menyetel sandi pengguna lain, atau tamu me-reset
+     * sandi sendiri saat sesi tamu milik orang lain). Memo user yang sedang
+     * login ikut dibuang: store() sesudahnya akan membaca ulang segar dari
+     * DB (satu query), bukan memercayai memo.
+     */
+    public static function forgetCurrentHash(Request $request, mixed $userKey = null): void
+    {
+        $keys = [];
+
+        if ($userKey !== null && $userKey !== '') {
+            $keys[] = (string) $userKey;
+        }
+
+        $current = $request->user()?->getKey();
+
+        if ($current !== null && $current !== '') {
+            $keys[] = (string) $current;
+        }
+
+        foreach (array_unique($keys) as $key) {
+            $request->attributes->remove('dmi.password_hash.'.$key);
+        }
     }
 
     private function store(Request $request, string $uid): void

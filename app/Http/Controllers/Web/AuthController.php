@@ -300,12 +300,13 @@ class AuthController extends Controller
                 // Kegagalan infra (mis. tabel token hilang) tidak boleh menjadi
                 // 500 + SQLSTATE: kontrak "pesan seragam" runtuh di jalur gagal.
                 report($e);
-                $budget->refund();
                 $status = null;
             }
 
-            // Jatah dikembalikan bila broker TIDAK mengirim (email asing /
-            // throttle). Status tidak dibedakan ke klien.
+            // SATU titik refund saja. `$status = null` di cabang catch sudah
+            // memenuhi kondisi ini, jadi jangan refund di catch juga: dua kali
+            // refund membuat `used` turun melewati nol (terukur 2 -> 0 saat
+            // seharusnya 1), sehingga jatah harian bisa overshoot batas keras.
             if ($status !== Password::RESET_LINK_SENT) {
                 $budget->refund();
             }
@@ -377,6 +378,12 @@ class AuthController extends Controller
         // membuka kunci tanpa kata sandi berganti — akun terkunci jadi terbuka
         // lewat jalur yang gagal.
         LoginLockout::clear((string) $data['email']);
+
+        // Kata sandi berubah di tengah request: buang memo hash middleware
+        // supaya `storeIfAuthenticated()` sesudah respons membaca hash BARU
+        // dari DB, bukan memo lama. Bila user yang login == pemilik reset,
+        // sesi diakhiri paksa di bawah dan flush menimpa cap lama apa pun.
+        \App\Http\Middleware\BindSessionToPassword::forgetCurrentHash($request, $resettingUserId);
 
         Log::info('auth.password_reset', ['email_hash' => sha1(strtolower((string) $data['email'])), 'ip' => $request->ip()]);
 
