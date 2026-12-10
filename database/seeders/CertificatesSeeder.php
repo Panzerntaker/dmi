@@ -11,8 +11,14 @@ use Illuminate\Support\Facades\DB;
  */
 class CertificatesSeeder extends Seeder
 {
+    use \Database\Seeders\Concerns\GuardsProductionSeed;
+
     public function run(): void
     {
+        if (! $this->seedAllowedHere()) {
+            return;
+        }
+
         foreach (self::certificates() as $cert) {
             // `status`, `issued_by_uid`, dan `created_at` hanya diisi saat
             // INSERT. Dulu ketiganya ikut ditulis pada update, sehingga setiap

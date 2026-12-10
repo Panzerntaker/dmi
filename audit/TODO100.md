@@ -27,7 +27,7 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 20. [x] dedupe audit: AuditLogger set atribut, middleware skip generik bila eksplisit tercatat (OrchAuditDedupeTest, AdminAuditTest diperbarui) 71-02 audit double-record + aksi gagal tercatat — dedupe middleware vs manual
 21. [ ] A-01 god class Web/AdminController 1232 baris — pecah per resource (kerja besar, jadwalkan)
 22. [ ] capacity CRUD admin belum ada (ADM-05 lama) — keputusan Hans
-23. [ ] updateByAdmin: turunkan capacity di bawah terdaftar harus ditolak/dikunci
+23. [x] [V] capacity tak pernah turun di bawah held: API syncBatches 422 eksplisit (wave-6 OrchCapacityBelowHeldTest), web updateProgram full capacity=max(seats+held, capacityLama) — terbaca @HEAD updateByAdmin: turunkan capacity di bawah terdaftar harus ditolak/dikunci
 24. [ ] [H] M2FA/TOTP admin (round10 §3) — keputusan Hans, jangan implement tanpa go
 25. [ ] [V] EnsureAdmin uid-authoritative + prod admins=2 cocok uid+email+role
 26. [x] web register kirim verifikasi via job database seperti API (OrchWebRegisterVerifyParityTest) F-06 registrasi web tak kirim email verif vs API kirim — samakan (pasca queue: keduanya job)
@@ -38,8 +38,8 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 29. [x] SEAT-HOARD-DENIAL (plafon lintas kohort, wave-2) SEAT-HOARD-DENIAL: 1 IP tahan 1 seat semua kohort terbuka (limiter 4/min+40/jam, hold 15mnt) — plafon lintas kohort/produk?
 30. [ ] NAT-HOLD-LOCKOUT: orang kedua satu IP terkunci 15 mnt — longgarkan per (IP+email)?
 31. [x] EMAIL-SQUAT-BLOCK trade-off tercatat (fix intake mematahkan klaim guest sah via kode — 6 test AccountLink merah saat dicoba) EMAIL-SQUAT-BLOCK: guest pakai email orang lain menahan seat — guest tak boleh block email akun terdaftar
-32. [ ] [V] 102-01 IP-hold race MySQL lockBatchRow — burst paralel MySQL scratch (belum diulang, hanya SQLite)
-33. [ ] 102-02 phone-duplicate antar-kohort burst MySQL — unique (program_id,phone_norm) migrasi?
+32. [x] [V] lockBatchRow kini SEBELUM ketiga cek aplikasi di RegistrationIntakeService::persist (OPFOR102-01) — ordering benar @HEAD; bukti burst paralel MySQL tetap residual harness, belum diulang [V] 102-01 IP-hold race MySQL lockBatchRow — burst paralel MySQL scratch (belum diulang, hanya SQLite)
+33. [ ] phone-duplicate lintas kohort (#74): lockBatchRow hanya menserialisasi PER BATCH — dua kohort berbeda satu program mengunci baris berbeda sehingga cek phone lintas kohort tak saling menunggu (bukti konstruksi @HEAD e453b5a). Fix benar = unique parsial (program_id,phone_norm) status aktif pola migrasi 000014 — BUTUH dedupe data prod dulu (keputusan Hans sebelum migrasi)
 34. [x] [V] tak ada jalur renew publik: hold_expires_at hanya ditulis saat create (grep routes/controllers) + OrchHoldExpiryRenewTest hold-extension: renew berulang tanpa plafon (82 STILL_OPEN) — probe HTTP + plafon total hold
 35. [x] [V] by-design: email sama daftar ulang setelah expired -> 201 (OrchHoldExpiryRenewTest) [V] 102-04 renew post-expire email sama 201 (perilaku kini) — dokumentasikan by-design
 36. [ ] D-04/L4 dua basis waktu UTC vs WIB (batch end 07:00 WIB) — seragamkan Asia/Jakarta
@@ -73,16 +73,16 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 60. [ ] scheduler MemoryMax 192M vs expire 20k — cukup setelah chunk (#53)
 
 ## F. WEB / UX / PERF (61-72)
-61. [ ] [V] WEB-DAFTAR-SILENT-ERROR katalog $errors — browser-check scratch
+61. [x] [V] OrchKatalogFlashTest @HEAD hijau (9 tests): error validasi daftar tampil sekali di katalog/program via partials.flash [V] WEB-DAFTAR-SILENT-ERROR katalog $errors — browser-check scratch
 62. [x] katalog array (TERNYATA masih 500 -> fixed) 73-07 katalog ?q[]=x,(string)cast aman @41-42 — verifikasi HTTP array = 200 bukan 500
 63. [ ] TZ-TWO-BASES (lihat #36)
 64. [x] V (topic required+allowlist kedua transport) INQUIRY-TOPIC: API topic sometimes vs web required allowlist — samakan
 65. [ ] N2 duplikat query katalog ?q= + admin composer double paid-load — ukur query count
 66. [ ] N3 assets blocking: pow+cert JS unconditional, admin CSS 85KB — defer/lazy per halaman
 67. [ ] N4 footer logo eager 56KB PNG — lazy + decoding async
-68. [ ] N5 gzip_types saja, tanpa gzip on/vary — tambah gzip on di nginx.conf repo
+68. [x] deploy/nginx.conf: gzip on + gzip_vary on eksplisit di repo (tak lagi bergantung /etc/nginx server), +text/javascript N5 gzip_types saja, tanpa gzip on/vary — tambah gzip on di nginx.conf repo
 69. [x] migrasi indeks perf N7 index hilang: programs(title), certs(issued/assessor), LIKE columns — migrasi index
-70. [ ] C-03 query di Blade katalog isFinished per batch — eager/precompute
+70. [x] BatchScheduleService::parseBatchLabelDates dimemo per instance/request — OrchBatchScheduleMemoTest pengaman semantik 6 kasus C-03 query di Blade katalog isFinished per batch — eager/precompute
 71. [ ] 100-01 timing web register (lihat #9)
 72. [ ] prerender speculation /* ambang sedang — evaluasi
 
@@ -90,7 +90,7 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 73. [ ] migrasi dedupe unique(program_id,label) 6f98281: bila terpicu di prod, seat count manual check
 74. [ ] M2 unique(program_id,phone_norm) — lihat #33
 75. [ ] L3 migrasi lama diedit di tempat (default certs.tuk beda DB lama/baru) — migrasi baru penyeimbang
-76. [ ] H2 seeder destruktif di prod — penjaga environment (hanya local/testing)
+76. [x] penjaga seeder production: trait GuardsProductionSeed di Programs/Certificates/Partners — menolak di app.env=production kecuali dmi.allow_prod_seed (ALLOW_PROD_SEED); AdminSeeder dikecualikan. OrchProdSeedGuardTest + DEPLOY.md/.env.example H2 seeder destruktif di prod — penjaga environment (hanya local/testing)
 77. [ ] D-21 pindah batch ke label tak ada -> kursi hantu — validasi label ada di transaksi
 78. [x] web cancel = API D-14 cancel paid/confirmed beda API vs Web — samakan semantik
 79. [x] V (LoginLockout 5/600 tunggal) D-15 lockout ambang beda web/API (5/600 vs 10/900) — seragamkan

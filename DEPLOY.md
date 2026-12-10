@@ -196,7 +196,7 @@ php artisan migrate --force
 php artisan db:seed --force          # admin (dari env) + program + sertifikat
 ```
 
-`database/seed-data/*.json` adalah sumber tunggal seed program & sertifikat. Seed aman dijalankan ulang: seeder memakai `updateOrInsert`.
+`database/seed-data/*.json` adalah sumber tunggal seed program & sertifikat. Seed aman dijalankan ulang: seeder memakai `updateOrInsert` — **tetapi di production seeder katalog (Programs/Certificates/Partners) menolak jalan kecuali `ALLOW_PROD_SEED=true`** (TODO100 #76): tanpa opt-in itu, seed ulang deploy menimpa perubahan katalog yang dibuat admin di panel (judul/harga/logo/holder). Untuk bootstrap server kosong: set `ALLOW_PROD_SEED=true`, jalankan `db:seed --force`, lalu matikan lagi. AdminSeeder tidak ikut dijaga (idempoten + teraudit).
 
 ## 6. Permission
 

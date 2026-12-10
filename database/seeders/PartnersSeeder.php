@@ -13,8 +13,14 @@ use Illuminate\Support\Str;
  */
 class PartnersSeeder extends Seeder
 {
+    use \Database\Seeders\Concerns\GuardsProductionSeed;
+
     public function run(): void
     {
+        if (! $this->seedAllowedHere()) {
+            return;
+        }
+
         $partners = config('dmi.partners', []);
 
         foreach (array_values($partners) as $index => $partner) {

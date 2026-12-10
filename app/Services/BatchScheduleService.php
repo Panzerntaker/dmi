@@ -23,6 +23,11 @@ class BatchScheduleService
         'nov' => 11, 'november' => 11, 'des' => 12, 'desember' => 12, 'dec' => 12,
     ];
 
+    /**
+     * @var array<string, ?array{startDate: string, endDate: string}>
+     */
+    private array $labelDateCache = [];
+
     public function todayIso(): string
     {
         return now('Asia/Jakarta')->toDateString();
@@ -59,6 +64,22 @@ class BatchScheduleService
      * @return ?array{startDate: string, endDate: string}
      */
     public function parseBatchLabelDates(string $label): ?array
+    {
+        // Memo per instance (TODO100 #65/#70): fungsi murni atas label, dan
+        // instance service hidup seumur satu request — halaman katalog
+        // mem-parse label yang sama berulang kali (isFinished per batch +
+        // klasifikasi fase). Cache tidak pernah keluar request.
+        if (array_key_exists($label, $this->labelDateCache)) {
+            return $this->labelDateCache[$label];
+        }
+
+        return $this->labelDateCache[$label] = $this->parseBatchLabelDatesUncached($label);
+    }
+
+    /**
+     * @return ?array{startDate: string, endDate: string}
+     */
+    private function parseBatchLabelDatesUncached(string $label): ?array
     {
         $split = $this->splitBatchLabel($label);
         $clean = str_replace(['–', '—'], '-', $split['dateRange']);

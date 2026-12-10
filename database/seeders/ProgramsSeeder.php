@@ -15,8 +15,14 @@ use Illuminate\Support\Str;
  */
 class ProgramsSeeder extends Seeder
 {
+    use \Database\Seeders\Concerns\GuardsProductionSeed;
+
     public function run(): void
     {
+        if (! $this->seedAllowedHere()) {
+            return;
+        }
+
         $programs = self::programs();
 
         foreach ($programs as $program) {

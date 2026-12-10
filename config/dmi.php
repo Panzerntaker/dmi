@@ -234,6 +234,13 @@ return [
     // 0 = nonaktif. Satu IP tak bisa menahan kursi tiap kohort sekaligus.
     'max_holds_per_ip_all' => (int) env('MAX_HOLDS_PER_IP_ALL', 3),
 
+    // Izinkan seeder katalog (Programs/Certificates/Partners) menulis di
+    // production (TODO100 #76). Default false: `db:seed` deploy tidak boleh
+    // menimpa perubahan katalog yang dibuat admin di panel. Set true HANYA
+    // untuk bootstrap server kosong, lalu matikan lagi. AdminSeeder tidak
+    // ikut dijaga (idempoten + teraudit, dibutuhkan deploy pertama).
+    'allow_prod_seed' => (bool) env('ALLOW_PROD_SEED', false),
+
     // IP institusi (lab sekolah, kantor) yang berbagi satu alamat publik dan
     // wajar mengirim banyak pendaftaran. Untuk IP ini kuota per-IP dilonggarkan;
     // kuota per email TETAP berlaku sehingga tidak menjadi jalan pintas burn.
