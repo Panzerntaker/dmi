@@ -15,41 +15,7 @@
     {{-- Gaya panel admin dipisah dari bundel publik agar struktur UI admin
          tidak terbaca tanpa login. --}}
     <link rel="stylesheet" href="{{ asset('css/admin.css') }}?v={{ filemtime(public_path('css/admin.css')) }}">
-    <script nonce="@cspNonce">
-    // Aksi generik pengganti atribut inline (CSP tanpa 'unsafe-inline').
-    document.addEventListener('change', function (ev) {
-        var el = ev.target;
-        if (el && el.hasAttribute && el.hasAttribute('data-auto-submit') && el.form) {
-            el.form.submit();
-        }
-    }, true);
-    document.addEventListener('submit', function (ev) {
-        var form = ev.target;
-        var msg = form && form.getAttribute ? form.getAttribute('data-confirm') : null;
-        if (msg && !window.confirm(msg)) {
-            ev.preventDefault();
-        }
-    }, true);
-    document.addEventListener('error', function (ev) {
-        var img = ev.target;
-        if (!img || img.tagName !== 'IMG') return;
-        if (img.hasAttribute('data-monogram-fallback')) {
-            var box = img.parentNode;
-            if (box) box.textContent = box.getAttribute('data-monogram') || '';
-        } else if (img.hasAttribute('data-remove-on-error')) {
-            img.remove();
-        }
-    }, true);
-        (function () {
-            try {
-                var saved = localStorage.getItem('dmi_theme');
-                var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                if (saved === 'dark' || (!saved && prefersDark)) {
-                    document.documentElement.classList.add('dark');
-                }
-            } catch (e) {}
-        })();
-    </script>
+    <script src="{{ asset('js/theme.js') }}?v={{ filemtime(public_path('js/theme.js')) }}"></script>
 </head>
 <body>
 @php
@@ -236,41 +202,7 @@
 
 @stack('modals')
 
-<script nonce="@cspNonce">
-    (function () {
-        var timer = null;
-        document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
-            btn.addEventListener('click', function (e) {
-                var root = document.documentElement;
-                var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                var rect = btn.getBoundingClientRect();
-                var x = (e && e.clientX) ? e.clientX : (rect.left + rect.width / 2);
-                var y = (e && e.clientY) ? e.clientY : (rect.top + rect.height / 2);
-                var maxR = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
-                root.style.setProperty('--theme-x', x + 'px');
-                root.style.setProperty('--theme-y', y + 'px');
-                root.style.setProperty('--theme-r', maxR + 'px');
 
-                var apply = function () {
-                    var isDark = root.classList.toggle('dark');
-                    try { localStorage.setItem('dmi_theme', isDark ? 'dark' : 'light'); } catch (err) {}
-                };
-
-                if (!reduced && typeof document.startViewTransition === 'function') {
-                    document.startViewTransition(apply);
-                    return;
-                }
-
-                root.classList.add('theme-transitioning');
-                clearTimeout(timer);
-                timer = setTimeout(function () {
-                    root.classList.remove('theme-transitioning');
-                }, 360);
-                apply();
-            });
-        });
-    })();
-</script>
 @stack('scripts')
 </body>
 </html>

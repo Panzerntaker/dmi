@@ -474,7 +474,8 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString('contact-form-panel', $home);
         $this->assertStringContainsString('contact-stack__card', $home);
         $this->assertStringContainsString('field--grow', $home);
-        $this->assertStringContainsString('startViewTransition', $home);
+        // Wave-10: transisi tema kini di public/js/theme.js.
+        $this->assertStringContainsString('startViewTransition', (string) file_get_contents(public_path('js/theme.js')));
 
         $css = file_get_contents(public_path('css/dmi.css'));
         $this->assertIsString($css);

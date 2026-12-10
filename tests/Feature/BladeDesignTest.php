@@ -78,12 +78,16 @@ class BladeDesignTest extends TestCase
         $html = $this->get('/')->assertOk()->getContent();
 
         $this->assertStringContainsString('data-theme-toggle', $html);
-        // Inline script harus berada di <head> (anti-FOUC), sebelum stylesheet.
+        // Wave-10 (M-2/M-3): logika tema diekstrak ke public/js/theme.js dan
+        // dimuat sinkron di <head> (anti-FOUC) — string dmi_theme kini hidup
+        // di file itu, bukan lagi inline di HTML.
         $headEnd = strpos($html, '</head>');
-        $scriptPos = strpos($html, "localStorage.getItem('dmi_theme')");
+        $scriptPos = strpos($html, '/js/theme.js');
         $this->assertNotFalse($scriptPos);
-        $this->assertLessThan($headEnd, $scriptPos, 'Script anti-FOUC harus di <head>.');
-        $this->assertStringContainsString("localStorage.setItem('dmi_theme'", $html);
+        $this->assertLessThan($headEnd, $scriptPos, 'Script tema anti-FOUC harus di <head>.');
+        $themeJs = (string) file_get_contents(public_path('js/theme.js'));
+        $this->assertStringContainsString("localStorage.getItem('dmi_theme')", $themeJs);
+        $this->assertStringContainsString("localStorage.setItem('dmi_theme'", $themeJs);
     }
 
     public function test_icons_are_size_locked(): void
@@ -117,7 +121,8 @@ class BladeDesignTest extends TestCase
         // Email staf di-encode base64 agar tidak bisa dipanen dari HTML.
         $this->assertStringContainsString('data-copy-b64=', $html);
         $this->assertStringContainsString('data-copy-label', $html);
-        $this->assertStringContainsString('navigator.clipboard.writeText', $html);
+        // Wave-10: handler clipboard diekstrak ke public/js/site.js.
+        $this->assertStringContainsString('navigator.clipboard.writeText', (string) file_get_contents(public_path('js/site.js')));
         // Instagram & kirim email tetap tersedia.
         $this->assertStringContainsString('mailto:', $html);
         $this->assertStringContainsString('instagram.com', $html);

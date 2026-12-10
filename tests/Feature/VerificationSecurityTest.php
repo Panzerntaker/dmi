@@ -270,7 +270,8 @@ class VerificationSecurityTest extends TestCase
         $html = $this->get('/verifikasi?cert=DMI-BNSP-2026-BI-0042-7QX9K2MA')->assertOk()->getContent();
         $this->assertStringContainsString('Simpan PDF', $html);
         $this->assertStringNotContainsString('Simpan WebP', $html);
-        $this->assertStringContainsString('downloadPdf', $html);
+        // Wave-10: pemicu Simpan PDF kini di public/js/site.js (seksi cert preview).
+        $this->assertStringContainsString('downloadPdf', (string) file_get_contents(public_path('js/site.js')));
         $this->assertStringContainsString('function downloadPdf', (string) file_get_contents(public_path('js/cert-renderer.js')));
     }
 
@@ -529,9 +530,13 @@ class VerificationSecurityTest extends TestCase
         // saat skrip inline berjalan. Driver harus menunggu, bukan menyerah
         // sekali jalan — kalau tidak, status tertinggal di "Menghitung bukti
         // kerja…" selamanya dan tidak ada yang bisa lolos tantangan.
-        $this->assertMatchesRegularExpression('/var boot = function \(\)/', $html);
-        $this->assertMatchesRegularExpression('/if \(!window\.DmiPow\)/', $html);
-        $this->assertStringNotContainsString('if (!box || !window.DmiPow) return;', $html);
+        // Wave-10: driver PoW diekstrak ke public/js/pow-boot.js; halaman
+        // verifikasi hanya memuat file itu (tetap defer menunggu DmiPow).
+        $bootJs = (string) file_get_contents(public_path('js/pow-boot.js'));
+        $this->assertStringContainsString('/js/pow-boot.js', $html);
+        $this->assertMatchesRegularExpression('/var boot = function \(\)/', $bootJs);
+        $this->assertMatchesRegularExpression('/if \(!window\.DmiPow\)/', $bootJs);
+        $this->assertStringNotContainsString('if (!box || !window.DmiPow) return;', $bootJs);
     }
 
     public function test_pow_difficulty_rises_after_many_lookups(): void

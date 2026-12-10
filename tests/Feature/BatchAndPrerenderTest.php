@@ -35,7 +35,8 @@ class BatchAndPrerenderTest extends TestCase
         $this->assertStringContainsString('"eagerness": "moderate"', $html);
         $this->assertStringContainsString('"/admin*"', $html);
         $this->assertStringContainsString('"/keluar*"', $html);
-        $this->assertStringContainsString("HTMLScriptElement.supports('speculationrules')", $html);
+        // Wave-10: fallback prefetch JS diekstrak ke public/js/site.js.
+        $this->assertStringContainsString("HTMLScriptElement.supports('speculationrules')", (string) file_get_contents(public_path('js/site.js')));
 
         $catalogHtml = $this->get('/katalog')->assertOk()->getContent();
         $this->assertMatchesRegularExpression('/<script type="speculationrules" nonce="[^"]+">/', $catalogHtml);
