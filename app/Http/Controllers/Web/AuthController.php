@@ -14,6 +14,8 @@ use App\Services\SeatQuotaService;
 use App\Support\LoginLockout;
 use App\Support\PasswordResetAvailability;
 use App\Support\ResponseFloor;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Validated;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,6 +38,9 @@ use Illuminate\Validation\ValidationException;
  */
 class AuthController extends Controller
 {
+    /** @var float|null Waktu mulai forgot; dipakai pad terminate OPFOR80-05. */
+    private ?float $forgotStartedAt = null;
+
     public function create(Request $request, PasswordResetAvailability $resetAvailability): View
     {
         $tab = $request->query('tab') === 'register' ? 'register' : 'login';
@@ -97,17 +102,37 @@ class AuthController extends Controller
             ]);
         }
 
-        // Samakan biaya komputasi untuk email terdaftar maupun tidak: tanpa ini
-        // email asing lolos tanpa argon2 (~5 ms) sementara email yang ada
-        // memakan ~1,3 detik, sehingga keberadaan akun bisa ditebak dari timing.
-        if (! User::query()->where('email', $email)->exists()) {
-            Hash::check($credentials['password'], self::DUMMY_HASH);
-        }
+        $user = User::query()->where('email', $email)->first();
+        $password = (string) $credentials['password'];
 
-        $ok = Auth::attempt(
-            ['email' => $email, 'password' => $credentials['password']],
-            $request->boolean('remember')
-        );
+        // Verifikasi MANUAL tanpa Timebox SessionGuard (OPFOR80-02).
+        //
+        // Dulu: dummy Hash::check untuk email asing berjalan DI LUAR
+        // Auth::attempt, sementara attempt sendiri di-Timebox 200 ms untuk
+        // kegagalan. Existing: satu hash di dalam timebox -> ~205 ms. Asing:
+        // hash dummy di luar + attempt ghost ditahan 200 ms -> ~247 ms.
+        // Dummy yang dimaksudkan menyamakan justru menambah biaya di luar
+        // jendela penyamar. Jalur API (Api/AuthController login) tidak memakai
+        // attempt/Timebox sehingga sudah setara (OPFOR80-03); pola itu
+        // ditiru persis di sini dan Auth::login() menggantikan attempt untuk
+        // sesi + remember-me + event Login.
+        if ($user === null) {
+            Hash::check($password, self::DUMMY_HASH);
+            event(new Failed('web', null, ['email' => $email, 'password' => $password]));
+            $ok = false;
+        } elseif (! Hash::check($password, (string) $user->password)) {
+            event(new Failed('web', $user, ['email' => $email, 'password' => $password]));
+            $ok = false;
+        } else {
+            event(new Validated('web', $user));
+
+            if (Hash::needsRehash((string) $user->password)) {
+                $user->forceFill(['password' => $password])->save();
+            }
+
+            Auth::login($user, $request->boolean('remember'));
+            $ok = true;
+        }
 
         if (! $ok) {
             RateLimiter::hit($throttleKey, 300);
@@ -201,6 +226,11 @@ class AuthController extends Controller
             Log::info('auth.register_created', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
         } else {
             Log::info('auth.register_duplicate', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
+
+            // Samakan biaya komputasi dengan jalur baru (satu argon2id),
+            // pola Api/AuthController::register (OPFOR80-01). Tanpa ini
+            // duplikat ~2,4 ms vs baru ~30,8 ms = oracle enumerasi.
+            Hash::make((string) $data['password']);
         }
 
         return redirect()
@@ -276,6 +306,18 @@ class AuthController extends Controller
     public function sendResetLink(Request $request, PasswordResetAvailability $resetAvailability): RedirectResponse
     {
         $startedAt = microtime(true);
+        $this->forgotStartedAt = $startedAt;
+        // Pad terminate berjalan SETELAH deferred SMTP (OPFOR80-05): di SAPI
+        // tanpa fastcgi_finish_request terminate masih terlihat klien, jadi
+        // lantai in-controller saja runtuh vs SMTP lambat. Urutan defer():
+        // callback ini didaftarkan sebelum broker mengirim, sehingga ia jalan
+        // setelah pengiriman deferred selesai.
+        defer(function () use ($startedAt): void {
+            ResponseFloor::padTerminate(
+                $startedAt,
+                (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS)
+            );
+        });
 
         $data = $request->validate([
             'email' => ['required', 'string', 'email:rfc', 'max:160'],

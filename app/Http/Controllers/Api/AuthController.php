@@ -39,6 +39,9 @@ class AuthController extends Controller
      */
     private const DUMMY_HASH = '$argon2id$v=19$m=19456,t=2,p=1$MFA0TWNubzIvTk5WamdRRg$KgZGlaxkbleQzrPymXmkRdKj/d5IvaCsZXUziyjL/64';
 
+    /** @var float|null Waktu mulai forgot; dipakai pad terminate OPFOR80-05. */
+    private ?float $forgotStartedAt = null;
+
     /**
      * Balasan pendaftaran yang SERAGAM untuk email baru maupun yang sudah
      * terdaftar, agar endpoint ini tidak bisa dipakai menebak akun mana yang
@@ -278,6 +281,18 @@ class AuthController extends Controller
     public function forgotPassword(Request $request, PasswordResetAvailability $resetAvailability): JsonResponse
     {
         $startedAt = microtime(true);
+        $this->forgotStartedAt = $startedAt;
+        // Pad terminate berjalan SETELAH deferred SMTP (OPFOR80-05): di SAPI
+        // tanpa fastcgi_finish_request terminate masih terlihat klien, jadi
+        // lantai in-controller saja runtuh vs SMTP lambat. Urutan defer():
+        // callback ini didaftarkan sebelum broker mengirim, sehingga ia jalan
+        // setelah pengiriman deferred selesai.
+        defer(function () use ($startedAt): void {
+            ResponseFloor::padTerminate(
+                $startedAt,
+                (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS)
+            );
+        });
 
         $data = $request->validate([
             'email' => ['required', 'string', 'email:rfc', 'max:160'],

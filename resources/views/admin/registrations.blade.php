@@ -220,5 +220,10 @@
                 </tbody>
             </table>
         </div>
+        @if(isset($registrationsPaginator) && $registrationsPaginator)
+            <div style="display:flex;justify-content:center;padding:16px 0 4px;">
+                {{ $registrationsPaginator->links() }}
+            </div>
+        @endif
     </div>
 @endsection

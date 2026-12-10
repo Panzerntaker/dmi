@@ -121,17 +121,29 @@ class AdminController extends Controller
 
         $todayIso = $this->schedule->todayIso();
         $programs = Program::query()->with('batches')->get()->keyBy('id');
-        $allRegistrations = Registration::query()->orderByDesc('created_at')->get();
 
-        $intakeRegistrations = $allRegistrations->filter(
-            fn (Registration $r): bool => $this->schedule->isIntakeRegistration($r)
+        // OPFOR81-06: kartu hitung banner tetap agregat ringan atas kolom
+        // tanggal batch (tanpa memuat model pendaftaran), sedangkan daftar
+        // halaman dimuat per halaman dari SQL — bukan ->get() semua baris.
+        $intakeDates = Registration::query()
+            ->whereIn('status', [Registration::STATUS_PENDING, Registration::STATUS_CONFIRMED])
+            ->selectRaw("COALESCE(NULLIF(TRIM(batch_start_date), ''), '') AS bs, COALESCE(NULLIF(TRIM(batch_end_date), ''), '') AS be, batch_label")
+            ->get();
+        $activeIntakeCount = Registration::query()
+            ->whereIn('status', [Registration::STATUS_PENDING, Registration::STATUS_CONFIRMED])
+            ->count();
+        $overdueIntakeCount = $intakeDates->filter(function ($dates) use ($todayIso): bool {
+            $range = $dates->bs !== '' && $dates->be !== ''
+                ? ['startDate' => $dates->bs, 'endDate' => $dates->be]
+                : $this->schedule->parseBatchLabelDates((string) $dates->batch_label);
+
+            return $this->schedule->classifyBatchPhase($range, $todayIso) === 'past';
+        })->count();
+
+        $enrolledGroups = $this->schedule->groupEnrolledByBatch(
+            Registration::query()->where('status', Registration::STATUS_PAID)->get(),
+            $todayIso
         );
-        $activeIntakeCount = $intakeRegistrations->count();
-        $overdueIntakeCount = $intakeRegistrations->filter(
-            fn (Registration $r): bool => $this->schedule->isOverdueIntake($r, $todayIso)
-        )->count();
-
-        $enrolledGroups = $this->schedule->groupEnrolledByBatch($allRegistrations, $todayIso);
         $activeEnrolledCount = 0;
         foreach ($enrolledGroups as $group) {
             if ($group['phase'] === 'ongoing' || $group['phase'] === 'upcoming') {
@@ -139,36 +151,66 @@ class AdminController extends Controller
             }
         }
 
-        $filtered = $allRegistrations->filter(function (Registration $r) use ($filter, $q, $todayIso): bool {
-            if ($this->schedule->isEnrolledRegistration($r)) {
-                return false;
-            }
-            if ($filter === 'active' && ! $this->schedule->isIntakeRegistration($r)) {
-                return false;
-            }
-            if ($filter === 'overdue' && ! $this->schedule->isOverdueIntake($r, $todayIso)) {
-                return false;
-            }
-            if (in_array($filter, ['pending', 'confirmed', 'cancelled'], true) && $r->status !== $filter) {
-                return false;
-            }
-            if ($q === '') {
-                return true;
-            }
+        $perPage = 50;
 
-            $haystack = strtolower(implode(' ', [
-                $r->reg_code,
-                $r->full_name,
-                $r->email,
-                $r->program_title,
-                $r->batch_label,
-            ]));
+        $query = Registration::query();
 
-            return str_contains($haystack, strtolower($q));
-        })->values();
+        // Filter status & pencarian di SQL; filter fase jadwal (active/
+        // overdue) disaring per potongan setelah klasifikasi batch di PHP,
+        // tetapi pengambilan tetap berhalaman (lihat di bawah).
+        if ($filter === 'active') {
+            $query->whereIn('status', [Registration::STATUS_PENDING, Registration::STATUS_CONFIRMED]);
+        } elseif (in_array($filter, ['pending', 'confirmed', 'cancelled'], true)) {
+            $query->where('status', $filter);
+        }
+
+        if ($q !== '') {
+            $needle = '%'.$q.'%';
+            $query->where(function ($sub) use ($needle): void {
+                $sub->where('reg_code', 'like', $needle)
+                    ->orWhere('full_name', 'like', $needle)
+                    ->orWhere('email', 'like', $needle)
+                    ->orWhere('program_title', 'like', $needle)
+                    ->orWhere('batch_label', 'like', $needle);
+            });
+        }
+
+        $page = max(1, (int) $request->query('page', 1));
+
+        if ($filter === 'overdue') {
+            // Overdue bergantung tanggal batch per baris (kolom ISO bila ada,
+            // selain itu label): saring dalam potongan 200 sampai halaman
+            // terpenuhi agar halaman tidak lagi memuat seluruh tabel.
+            $filteredPage = collect();
+            $offset = ($page - 1) * $perPage;
+            $seen = 0;
+
+            $query->where('status', '!=', Registration::STATUS_PAID)
+                ->chunkById(200, function ($rows) use (&$filteredPage, &$seen, $offset, $perPage, $todayIso): void {
+                    foreach ($rows as $r) {
+                        if (! $this->schedule->isOverdueIntake($r, $todayIso)) {
+                            continue;
+                        }
+                        if ($seen >= $offset && $filteredPage->count() < $perPage) {
+                            $filteredPage->push($r);
+                        }
+                        $seen++;
+                    }
+                }, 'id', 'DESC');
+
+            $filtered = $filteredPage->values();
+        } else {
+            $filtered = $query->where('status', '!=', Registration::STATUS_PAID)
+                ->orderByDesc('created_at')->orderByDesc('id')
+                ->paginate($perPage, ['*'], 'page', $page);
+        }
+
+        $pageRows = $filtered instanceof \Illuminate\Contracts\Pagination\Paginator && method_exists($filtered, 'getCollection')
+            ? $filtered->getCollection()
+            : $filtered;
 
         $rowMeta = [];
-        foreach ($filtered as $r) {
+        foreach ($pageRows as $r) {
             $overdue = $this->schedule->isOverdueIntake($r, $todayIso);
             $phase = $this->schedule->classifyBatchPhase($this->schedule->resolveRegistrationBatchDates($r), $todayIso);
             $nextBatch = $overdue
@@ -182,7 +224,8 @@ class AdminController extends Controller
         }
 
         return view('admin.registrations', [
-            'registrations' => $filtered,
+            'registrations' => $pageRows,
+            'registrationsPaginator' => $filtered instanceof \Illuminate\Contracts\Pagination\Paginator ? $filtered : null,
             'filter' => $filter,
             'q' => $q,
             'statuses' => Registration::STATUSES,
@@ -296,8 +339,24 @@ class AdminController extends Controller
             }
         }
 
+        // OPFOR81-06: paginasi per grup batch (20 grup/halaman) di atas hasil
+        // filter yang sama — grup tetap utuh, peserta tidak terpotong.
+        // Counts & kartu filter di atas tetap agregat penuh (tanpa halaman).
+        $perPage = 20;
+        $totalGroups = count($filteredGroups);
+        $groupPage = max(1, (int) $request->query('page', 1));
+        $pageGroups = array_values(array_slice($filteredGroups, ($groupPage - 1) * $perPage, $perPage));
+        $groupsPaginator = new \Illuminate\Pagination\LengthAwarePaginator(
+            $pageGroups,
+            $totalGroups,
+            $perPage,
+            $groupPage,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
+
         return view('admin.enrolled', [
-            'groups' => $filteredGroups,
+            'groups' => $pageGroups,
+            'groupsPaginator' => $groupsPaginator,
             'phase' => $phase,
             'programId' => $programId,
             'q' => $q,
@@ -1107,7 +1166,7 @@ class AdminController extends Controller
             'outcome' => ['required', 'string', 'max:2000'],
             'delivery' => ['required', 'string', 'max:400'],
             'active' => ['nullable', 'boolean'],
-            'batch_label' => ['nullable', 'string', 'max:120'],
+            'batch_label' => ['nullable', 'string', 'max:100'],
             'batch_place' => ['nullable', 'string', 'max:120'],
             'batch_seats' => ['nullable', 'integer', 'min:0', 'max:1000'],
         ]);
@@ -1115,44 +1174,51 @@ class AdminController extends Controller
         $schemeLabel = $data['scheme'] === 'bnsp' ? 'Sertifikasi BNSP (SKKNI)' : 'Pelatihan Mandiri';
         $catLabel = ['data' => 'Data & BI', 'rpl' => 'Rekayasa Perangkat Lunak', 'bisnis' => 'Bisnis & Manajemen'][$data['cat']];
 
-        $program = Program::create([
-            'id' => $data['id'],
-            'reg_code' => strtoupper($data['reg_code']),
-            'title' => $data['title'],
-            'scheme' => $data['scheme'],
-            'scheme_label' => $schemeLabel,
-            'scheme_code' => 'SKKNI TIK - Skema '.$data['title'],
-            'cat' => $data['cat'],
-            'cat_label' => $catLabel,
-            'price' => (int) $data['price'],
-            'fee_uji' => (int) ($data['fee_uji'] ?? 0),
-            'fee_latih' => (int) ($data['fee_latih'] ?? 0),
-            'jp' => (int) $data['jp'],
-            'unit_group' => (string) ($data['unit_group'] ?? ''),
-            'audience' => $data['audience'],
-            'outcome' => $data['outcome'],
-            'delivery' => $data['delivery'],
-            'requirements_json' => [],
-            'units_json' => [],
-            'curriculum_json' => [],
-            'active' => (bool) ($data['active'] ?? false),
-        ]);
-
-        if (! empty($data['batch_label']) && ! empty($data['batch_place'])) {
-            $seats = (int) ($data['batch_seats'] ?? 15);
-
-            $program->batches()->create([
-                'label' => trim((string) $data['batch_label']),
-                'mode' => 'offline',
-                'place' => trim((string) $data['batch_place']),
-                'seats' => $seats,
-                // `capacity` WAJIB terisi: tanpanya cabang `capacity > 0` di
-                // SeatQuotaService mati dan pelepasan kursi jadi tak terbatas
-                // (kursi hantu bertambah tiap siklus klaim/lepas).
-                'capacity' => $seats,
-                'sort_order' => 0,
+        // OPFOR81-01: create program + batch pertama dalam SATU transaksi.
+        // Tanpa ini kegagalan pada insert batch (mis. label melebihi
+        // varchar(100) di MySQL strict, atau exception event `saved` ->
+        // flushPublicCache) meninggalkan program yatim tanpa batch yang
+        // sudah ter-commit, dan retry id yang sama kemudian 422 unique.
+        DB::transaction(function () use ($data, $schemeLabel, $catLabel): void {
+            $program = Program::create([
+                'id' => $data['id'],
+                'reg_code' => strtoupper($data['reg_code']),
+                'title' => $data['title'],
+                'scheme' => $data['scheme'],
+                'scheme_label' => $schemeLabel,
+                'scheme_code' => 'SKKNI TIK - Skema '.$data['title'],
+                'cat' => $data['cat'],
+                'cat_label' => $catLabel,
+                'price' => (int) $data['price'],
+                'fee_uji' => (int) ($data['fee_uji'] ?? 0),
+                'fee_latih' => (int) ($data['fee_latih'] ?? 0),
+                'jp' => (int) $data['jp'],
+                'unit_group' => (string) ($data['unit_group'] ?? ''),
+                'audience' => $data['audience'],
+                'outcome' => $data['outcome'],
+                'delivery' => $data['delivery'],
+                'requirements_json' => [],
+                'units_json' => [],
+                'curriculum_json' => [],
+                'active' => (bool) ($data['active'] ?? false),
             ]);
-        }
+
+            if (! empty($data['batch_label']) && ! empty($data['batch_place'])) {
+                $seats = (int) ($data['batch_seats'] ?? 15);
+
+                $program->batches()->create([
+                    'label' => trim((string) $data['batch_label']),
+                    'mode' => 'offline',
+                    'place' => trim((string) $data['batch_place']),
+                    'seats' => $seats,
+                    // `capacity` WAJIB terisi: tanpanya cabang `capacity > 0` di
+                    // SeatQuotaService mati dan pelepasan kursi jadi tak terbatas
+                    // (kursi hantu bertambah tiap siklus klaim/lepas).
+                    'capacity' => $seats,
+                    'sort_order' => 0,
+                ]);
+            }
+        });
 
         return redirect()
             ->route('admin.programs')
@@ -1179,7 +1245,7 @@ class AdminController extends Controller
                 'outcome' => ['required', 'string', 'max:2000'],
                 'delivery' => ['required', 'string', 'max:400'],
                 'active' => ['nullable', 'boolean'],
-                'batch_label' => ['nullable', 'string', 'max:120'],
+                'batch_label' => ['nullable', 'string', 'max:100'],
                 'batch_place' => ['nullable', 'string', 'max:120'],
                 'batch_seats' => ['nullable', 'integer', 'min:0', 'max:1000'],
             ]);

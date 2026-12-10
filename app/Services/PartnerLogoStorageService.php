@@ -171,78 +171,252 @@ class PartnerLogoStorageService
         };
     }
 
+    /**
+     * Elemen SVG yang diizinkan untuk logo (allowlist). Di luar daftar ini
+     * DITOLAK, termasuk bentuk berprefix (`svg:script`, `x:foreignObject`)
+     * dan elemen namespace lain (MathML `math`/`mtext`, HTML) — akar bypass
+     * blokir-regex lama di OPFOR84-01/02. `style` diizinkan hanya bila CSS-nya
+     * lolos pemeriksaan {@see svgStyleIsSafe()}; `image`/`use` hanya boleh
+     * mereferensikan fragmen internal (`#id`).
+     */
+    private const SVG_ALLOWED_ELEMENTS = [
+        'svg', 'defs', 'g', 'switch', 'symbol', 'use', 'image',
+        'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
+        'text', 'tspan', 'textpath', 'title', 'desc',
+        'lineargradient', 'radialgradient', 'stop', 'pattern',
+        'clippath', 'mask', 'marker',
+        'filter', 'fegaussianblur', 'fecolormatrix', 'feoffset', 'feblend',
+        'fecomposite', 'feflood', 'feimage', 'femerge', 'femergenode',
+        'fetile', 'feturbulence', 'fedisplacementmap',
+        'style',
+    ];
+
+    /**
+     * Atribut SVG yang diizinkan (nama lokal huruf-kecil; `viewBox` cocok
+     * sebagai `viewbox`). Atribut event `on*`, `src`, `formaction`, dan
+     * atribut berprefix selain `xlink:href/title` & `xml:space/lang/base`
+     * otomatis tertolak karena tidak ada di daftar ini. `data-*` dan
+     * `aria-*` diizinkan sebagai atribut inert.
+     */
+    private const SVG_ALLOWED_ATTRIBUTES = [
+        'id', 'class', 'style', 'transform', 'transform-origin', 'opacity',
+        'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width',
+        'stroke-opacity', 'stroke-linecap', 'stroke-linejoin',
+        'stroke-dasharray', 'stroke-dashoffset', 'stroke-miterlimit',
+        'color', 'visibility', 'display', 'clip-path', 'clip-rule', 'mask',
+        'filter', 'marker', 'marker-start', 'marker-mid', 'marker-end',
+        'overflow', 'shape-rendering', 'text-rendering', 'image-rendering',
+        'color-interpolation', 'color-interpolation-filters',
+        'color-rendering', 'vector-effect', 'paint-order',
+        'x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry',
+        'width', 'height', 'viewbox', 'preserveaspectratio', 'points', 'd',
+        'pathlength',
+        'dx', 'dy', 'rotate', 'textlength', 'lengthadjust', 'font-family',
+        'font-size', 'font-weight', 'font-style', 'font-stretch',
+        'letter-spacing', 'word-spacing', 'text-anchor',
+        'dominant-baseline', 'alignment-baseline', 'baseline-shift',
+        'text-decoration', 'text-transform', 'writing-mode', 'direction',
+        'unicode-bidi',
+        'gradientunits', 'gradienttransform', 'spreadmethod', 'fx', 'fy', 'fr',
+        'patternunits', 'patterntransform', 'patterncontentunits',
+        'offset', 'stop-color', 'stop-opacity', 'flood-color', 'flood-opacity',
+        'stddeviation', 'basefrequency', 'numoctaves', 'seed', 'stitchtiles',
+        'xchannelselector', 'ychannelselector', 'in', 'in2', 'operator',
+        'result', 'mode', 'values', 'type', 'tablevalues', 'slope',
+        'intercept', 'amplitude', 'exponent', 'kernelmatrix', 'divisor',
+        'bias', 'order', 'k1', 'k2', 'k3', 'k4', 'radius', 'edgemode',
+        'surfacescale', 'diffuseconstant', 'limitingcoefficient',
+        'lighting-color', 'kernelunitlength', 'preservealpha',
+        'href', 'refx', 'refy', 'orient', 'markerunits', 'markerwidth',
+        'markerheight', 'side', 'method', 'spacing', 'startoffset',
+        'clippathunits', 'maskunits', 'maskcontentunits', 'filterunits',
+        'primitiveunits',
+        'version', 'name', 'lang', 'tabindex', 'focusable',
+    ];
+
+    /** Namespace yang boleh memuat elemen logo: tak-dinamespacekan atau SVG. */
+    private const SVG_ALLOWED_NAMESPACES = ['', 'http://www.w3.org/2000/svg'];
+
     private function isSafeSvg(string $svg): bool
     {
-        if (stripos($svg, '<svg') === false) {
+        // Gagal tertutup untuk BOM/encoding bukan UTF-8: gerbang lama hanya
+        // "kebetulan menolak" UTF-16/32 lewat pencarian byte `<svg`.
+        if ($svg === '' || preg_match('//u', $svg) !== 1 || str_contains($svg, "\0")
+            || str_starts_with($svg, "\xEF\xBB\xBF")
+            || str_starts_with($svg, "\xFF\xFE")
+            || str_starts_with($svg, "\xFE\xFF")) {
             return false;
         }
 
-        // Normalisasi sebelum diperiksa: buang komentar dan decode entitas
-        // (termasuk double-encode seperti &amp;#115;). Tanpa langkah ini,
-        // "java&#115;cript:" lolos pemeriksaan literal tapi tetap dieksekusi
-        // peramban setelah entitas didekode.
-        $normalized = (string) preg_replace('/<!--.*?-->/s', '', $svg);
-        for ($i = 0; $i < 3; $i++) {
-            $decoded = html_entity_decode($normalized, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            if ($decoded === $normalized) {
-                break;
+        // DOCTYPE membawa ENTITY kustom (rute @import OPFOR84-03) dan DTD
+        // eksternal; logo tidak membutuhkannya. Processing instruction
+        // selain deklarasi `<?xml` di awal juga ditolak.
+        if (preg_match('/<!DOCTYPE/i', $svg) === 1 || preg_match('/<!ENTITY/i', $svg) === 1) {
+            return false;
+        }
+        $probe = preg_replace('/^\s*<\?xml[^?]*\?>/', '', $svg, 1) ?? $svg;
+        if (str_contains($probe, '<?')) {
+            return false;
+        }
+
+        if (! class_exists(\DOMDocument::class)) {
+            return false;
+        }
+
+        $document = new \DOMDocument;
+        $previous = libxml_use_internal_errors(true);
+        $loaded = $document->loadXML($svg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        if (! $loaded) {
+            return false;
+        }
+
+        $root = $document->documentElement;
+        if (! $root instanceof \DOMElement
+            || strtolower($root->localName ?: $root->nodeName) !== 'svg'
+            || ! in_array($root->namespaceURI ?? '', self::SVG_ALLOWED_NAMESPACES, true)) {
+            return false;
+        }
+
+        $nodeCount = 0;
+
+        return $this->svgNodeIsSafe($root, $nodeCount, 0);
+    }
+
+    private function svgNodeIsSafe(\DOMNode $node, int &$nodeCount, int $depth): bool
+    {
+        if (++$nodeCount > 10000 || $depth > 64) {
+            return false;
+        }
+
+        if ($node instanceof \DOMElement) {
+            $local = strtolower($node->localName ?: $node->nodeName);
+
+            // Elemen berprefix hanya sah bila prefix terikat ke namespace SVG
+            // (mis. `svg:rect`); elemen MathML/HTML/linked asing tertolak di
+            // sini walau nama lokalnya kebetulan sama dengan yang diizinkan.
+            if (! in_array($node->namespaceURI ?? '', self::SVG_ALLOWED_NAMESPACES, true)
+                || ! in_array($local, self::SVG_ALLOWED_ELEMENTS, true)) {
+                return false;
             }
-            $normalized = $decoded;
-        }
 
-        // Elemen aktif dan elemen yang bisa menyetel atribut/event handler.
-        if (preg_match('/<\s*(script|foreignObject|iframe|object|embed|a|animate|animateTransform|animateMotion|set|handler|discard)\b/i', $normalized) === 1) {
-            return false;
-        }
-
-        // Atribut event (on*) apa pun.
-        if (preg_match('/\son[a-z]+\s*=/i', $normalized) === 1) {
-            return false;
-        }
-
-        // Referensi URL hanya boleh fragmen internal (#id) — mis. <use xlink:href="#ikon">
-        // untuk gradien/simbol. Nilai diekstrak eksplisit supaya tidak bisa
-        // dilewati dengan trik tanda kutip/backtracking regex.
-        if (preg_match_all('/\b(?:xlink:href|href|src)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', $normalized, $refs, PREG_SET_ORDER) > 0) {
-            foreach ($refs as $ref) {
-                $value = $this->firstGroup($ref);
-                if ($value === '' || $value[0] !== '#') {
+            foreach ($node->attributes as $attribute) {
+                if (! $this->svgAttributeIsSafe($attribute)) {
                     return false;
                 }
             }
+
+            foreach ($node->childNodes as $child) {
+                if (! $this->svgNodeIsSafe($child, $nodeCount, $depth + 1)) {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
-        if (preg_match('/(javascript|vbscript|data)\s*:/i', $normalized) === 1) {
+        if ($node instanceof \DOMText) {
+            $parentLocal = $node->parentNode instanceof \DOMElement
+                ? strtolower($node->parentNode->localName ?: $node->parentNode->nodeName)
+                : '';
+
+            if ($parentLocal === 'style') {
+                return $this->svgStyleIsSafe($node->nodeValue ?? '');
+            }
+
+            // Teks hanya di wadah teks yang diizinkan; di tempat lain hanya
+            // whitespace (indentasi markup) yang sah.
+            if (in_array($parentLocal, ['title', 'desc', 'text', 'tspan', 'textpath'], true)) {
+                return true;
+            }
+
+            return trim($node->nodeValue ?? '') === '';
+        }
+
+        // Komentar XML inert (struktur sudah diparse DOM, tak bisa menyembunyikan
+        // elemen). Node lain (DOCTYPE di dalam dokumen, dsb.) ditolak.
+        return $node instanceof \DOMComment;
+    }
+
+    private function svgAttributeIsSafe(\DOMAttr $attribute): bool
+    {
+        $qualified = $attribute->nodeName;
+        $value = $attribute->nodeValue ?? '';
+
+        // Deklarasi namespace (`xmlns`, `xmlns:xlink`, ...) inert.
+        if ($qualified === 'xmlns' || str_starts_with($qualified, 'xmlns:')) {
+            return true;
+        }
+
+        $prefix = $attribute->prefix ?? '';
+        $local = strtolower($attribute->localName ?: $qualified);
+
+        if ($prefix === 'xlink') {
+            if (! in_array($local, ['href', 'title'], true)) {
+                return false;
+            }
+        } elseif ($prefix === 'xml') {
+            if (! in_array($local, ['space', 'lang', 'base'], true)) {
+                return false;
+            }
+        } elseif ($prefix !== '') {
+            // Atribut berprefix lain (`x:onload`, `svg:onload`, namespace
+            // asing) tidak pernah dibutuhkan logo dan tertolak.
+            return false;
+        } elseif (! in_array($local, self::SVG_ALLOWED_ATTRIBUTES, true)
+            && ! str_starts_with($local, 'data-')
+            && ! str_starts_with($local, 'aria-')) {
             return false;
         }
 
-        // url(...) hanya boleh url(#id) (gradien/clipPath).
-        if (preg_match_all('/url\s*\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)]*))\s*\)/i', $normalized, $urls, PREG_SET_ORDER) > 0) {
-            foreach ($urls as $url) {
-                $value = $this->firstGroup($url);
-                if ($value === '' || $value[0] !== '#') {
-                    return false;
-                }
+        if (preg_match('/^\s*(?:javascript|vbscript|data|blob|file)\s*:/i', $value) === 1
+            || preg_match('/(?:javascript|vbscript)\s*:/i', $value) === 1) {
+            return false;
+        }
+
+        // Referensi hanya boleh fragmen internal (`#id`): <use>, gradien,
+        // clipPath. href eksternal/data: ditolak (perilaku lama dipertahankan).
+        if ($local === 'href' && preg_match('/^#[\w.\-:]+$/', trim($value)) !== 1) {
+            return false;
+        }
+
+        if (! $this->svgUrlsAreInternal($value)) {
+            return false;
+        }
+
+        return $local !== 'style' || $this->svgStyleIsSafe($value);
+    }
+
+    /**
+     * CSS (elemen `<style>` maupun atribut `style=`) hanya boleh gaya lokal:
+     * tanpa `@import` (fetch eksternal OPFOR84-03), tanpa binding/expression,
+     * dan `url(...)` hanya untuk fragmen internal.
+     */
+    private function svgStyleIsSafe(string $css): bool
+    {
+        if (preg_match('/@import|expression\s*\(|(?:javascript|vbscript)\s*:|behavior\s*:|-moz-binding|binding\s*:/i', $css) === 1) {
+            return false;
+        }
+
+        return $this->svgUrlsAreInternal($css);
+    }
+
+    private function svgUrlsAreInternal(string $value): bool
+    {
+        if (preg_match_all('/url\s*\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)]*))\s*\)/i', $value, $urls) === false) {
+            return false;
+        }
+
+        foreach ($urls[0] as $index => $whole) {
+            $inner = trim($urls[1][$index] !== '' ? $urls[1][$index]
+                : ($urls[2][$index] !== '' ? $urls[2][$index] : $urls[3][$index]));
+            if ($inner === '' || $inner[0] !== '#') {
+                return false;
             }
         }
 
         return true;
-    }
-
-    /**
-     * Ambil grup tangkapan pertama yang terisi dari hasil preg_match_all.
-     * Grup yang tidak ikut serta bisa tidak ada (bukan string kosong).
-     *
-     * @param  array<int, string>  $match
-     */
-    private function firstGroup(array $match): string
-    {
-        foreach ([1, 2, 3] as $index) {
-            if (isset($match[$index]) && $match[$index] !== '') {
-                return trim($match[$index]);
-            }
-        }
-
-        return '';
     }
 }

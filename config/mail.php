@@ -202,12 +202,39 @@ return [
             return $host !== '' && $username !== '' && $password !== '';
         }
 
-        // Transport API native (ses/postmark/mailgun/resend): butuh kuncinya.
-        // CATATAN: transport `resend` native memerlukan paket
-        // `resend/resend-laravel` yang belum terpasang; jalur yang dipakai
-        // adalah SMTP di atas.
-        if ($mailer === 'resend') {
-            return trim((string) env('RESEND_API_KEY', '')) !== '';
+        // Transport API native (ses/postmark/mailgun/resend): butuh kuncinya
+        // DAN paketnya. Paket yang belum terpasang di composer.json/composer.lock
+        // TIDAK boleh dinyatakan terkonfigurasi (OPFOR84-08): sebelum paketnya
+        // ada, jalur yang dipakai adalah SMTP di atas.
+        $nativeKeyEnvs = [
+            'ses' => ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'],
+            'ses-v2' => ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'],
+            'postmark' => ['POSTMARK_TOKEN'],
+            'mailgun' => ['MAILGUN_KEY'],
+            'resend' => ['RESEND_API_KEY'],
+        ];
+        if (isset($nativeKeyEnvs[$mailer])) {
+            foreach ($nativeKeyEnvs[$mailer] as $keyEnv) {
+                if (trim((string) env($keyEnv, '')) === '') {
+                    return false;
+                }
+            }
+            return false; // paket transport native belum di composer: fail-closed
+        }
+
+        // Mailer harus terdefinisi di blok 'mailers' berkas ini (nama statis,
+        // supaya evaluasi config tanpa aplikasi tetap bekerja): fail-closed.
+        $definedMailers = ['smtp', 'ses', 'postmark', 'resend', 'sendmail', 'log', 'array', 'failover', 'roundrobin'];
+        if (! in_array($mailer, $definedMailers, true)) {
+            return false;
+        }
+
+        // sendmail + roundrobin terdefinisi lokal: sah bila ada binary/from.
+        if ($mailer === 'sendmail') {
+            return trim((string) env('MAIL_SENDMAIL_PATH', '/usr/sbin/sendmail -bs -i')) !== '';
+        }
+        if ($mailer === 'roundrobin') {
+            return false; // anggota ses+postmark belum terpasang
         }
 
         return true;

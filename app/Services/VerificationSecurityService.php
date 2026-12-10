@@ -309,9 +309,33 @@ class VerificationSecurityService
         return $this->recordLookup($ip);
     }
 
+    /**
+     * Satu tantangan selesai = satu tebakan "tertebus": kurangi penghitung
+     * miss per-IP sebesar ambang (bukan nol penuh).
+     *
+     * clearMisses() lama menghapus penghitung (Cache::forget), sehingga
+     * pemenang PoW menyenjata-turunkann gerbang per-IP dan sibling konkuren
+     * yang mencapai cek gerbang sesudahnya selalu lolos tanpa token sama
+     * sekali (fan-out OPFOR83-02) — bukan race used-key. Dengan decrement
+     * sebesar missThreshold, solve hanya membeli tepat lookup yang
+     * ditantang: counter kembali ke threshold-1 (atau 0 bila di bawah
+     * ambang), sehingga lookup berikutnya digerbang lagi sampai miss baru
+     * terkumpul. Sukses hit tetap gratis-hitung (jalur success terpisah,
+     * {@see successThreshold()}); global & cumulative sengaja tidak
+     * disentuh (kesulitan PoW tidak turun, sinyal serangan tidak terhapus).
+     */
     public function clearMisses(string $ip): void
     {
-        Cache::forget($this->missKey($ip));
+        $key = $this->missKey($ip);
+        $current = (int) Cache::get($key, 0);
+
+        if ($current <= $this->missThreshold()) {
+            Cache::forget($key);
+
+            return;
+        }
+
+        Cache::put($key, $current - $this->missThreshold(), now()->addMinutes($this->missTtlMinutes()));
     }
 
     public function verifyChallenge(Request $request): bool
@@ -469,16 +493,21 @@ class VerificationSecurityService
 
         // Token sekali pakai: solusi PoW yang sama tidak boleh membuka blokir
         // berulang kali (kalau boleh, satu komputasi bisa dipakai selamanya).
+        // Klaim atomik dengan Cache::add SEBELUM verifikasi PoW menutup jendela
+        // race check-then-put (OPFOR83-02 butir 1). Klaim dilepas bila PoW
+        // gagal agar jawaban salah dari pengguna sah tidak membakar token —
+        // pemenang-race yang gagal PoW melepas klaim hanya setelah sibling
+        // paralel sudah ditolak oleh add yang kalah, jadi tidak ada replay.
         $usedKey = 'dmi:verify:pow:used:'.hash('sha256', $token);
-        if (Cache::has($usedKey)) {
+        if (! Cache::add($usedKey, 1, now()->addMinutes($this->missTtlMinutes()))) {
             return false;
         }
 
         if (! $this->powSatisfies($challenge, $nonce, $bits)) {
+            Cache::forget($usedKey);
+
             return false;
         }
-
-        Cache::put($usedKey, 1, now()->addMinutes($this->missTtlMinutes()));
 
         return true;
     }
