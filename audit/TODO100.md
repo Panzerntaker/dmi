@@ -65,9 +65,9 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 52. [x] dimensi 104-07 gerbang dimensi gambar (PNG 12000² diterima) — max px di storage service
 53. [x] expire chunk 104-06/C-11 expire-holds ->get() semua @34 — chunk(500) atau limit per run + ukur 20k ulang
 54. [x] urutan deploy 84-05 urutan deploy.sh migrate/cache SEBELUM composer + LOCK_HASH tree kotor — pindah composer install dulu
-55. [ ] [V] 104-04 deploy.sh rsync tanpa --delete: file basi persisten — putuskan --delete terbatas (exclude uploads/.env)
+55. [x] [V] --prune kini DEFAULT di deploy.sh (--no-prune opt-out); exclude ditutup sidecar SQLite WAL (-wal/-shm/-journal)+.phpunit.result.cache — simulasi rsync scratch: file basi terhapus, .env/sqlite+wal/logo/cache selamat [V] 104-04 deploy.sh rsync tanpa --delete: file basi persisten — putuskan --delete terbatas (exclude uploads/.env)
 56. [x] routes/console.php everyFiveMinutes+withoutOverlapping(10); timer menit hanya trigger schedule:run — sudah selaras 84-07 scheduler timer tiap menit vs withoutOverlapping(10) — interval 5 mnt selaras timer
-57. [ ] nginx sites-enabled masih file biasa — symlink di deploy script/doc
+57. [x] [V] doc DEPLOY.md §7 sudah benar (ln -s + test -L); deploy.sh kini cek baca-saja di stage 7: symlink + hash sites-available vs repo, hanya peringatan nginx sites-enabled masih file biasa — symlink di deploy script/doc
 58. [ ] [V] stale /tests di prod — deploy exclude terverifikasi script; cek STB saat deploy Hans
 59. [x] kompensasi orphan: create gagal hapus file logo baru sesi ini, API+Web (OrchOrphanUploadCleanupTest) C-08 upload-before-create yatim permanen bila create gagal — transaksi/kompensasi hapus file
 60. [ ] scheduler MemoryMax 192M vs expire 20k — cukup setelah chunk (#53)
@@ -100,7 +100,7 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 
 ## H. TEST & OPS (83-92)
 83. [ ] [V] full suite @814a7df hijau 475 — jaga paratest p4 tiap commit (SPEED.md)
-84. [ ] T-02 CI/deploy gate belum ada — GitHub Actions paratest pada push security-update?
+84. [x] CI gate: .github/workflows/tests.yml ditulis (paratest -p4 push/PR security-update+main, tes saja tak deploy) — PUSH DITOLAK GitHub: token lokal tanpa scope workflow, file tertahan untracked menunggu token Hans. Gate lokal deploy.sh tetap aktif T-02 CI/deploy gate belum ada — GitHub Actions paratest pada push security-update?
 85. [x] V (fakeDomainResolver dipakai) T-17 EmailValidationTest DNS asli — fake resolver di setUp
 86. [ ] T-21 upload test tanpa Storage::fake — fake disk
 87. [x] V (nol file multi-class) T-12 dua kelas satu file tak terkoleksi — pastikan kini terpisah (cek)

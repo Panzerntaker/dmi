@@ -22,8 +22,12 @@
 #   ./deploy/deploy.sh                 # deploy HEAD
 #   ./deploy/deploy.sh --check         # bandingkan produksi dengan ref, tanpa menulis
 #   ./deploy/deploy.sh --ref <commit>  # deploy commit tertentu
-#   ./deploy/deploy.sh --prune         # ikut menghapus berkas yang sudah tidak ada
+#   ./deploy/deploy.sh --no-prune      # JANGAN hapus berkas yang sudah tidak ada di repo
 #   ./deploy/deploy.sh --skip-tests    # lewati gate `php artisan test` (darurat saja)
+#
+# Prune adalah DEFAULT sejak TODO100 #55: server harus persis sama dengan repo.
+# Berkas milik server (.env, storage/, database SQLite + sidecar WAL, symlink
+# storage, vendor/) di-exclude dan tidak pernah disentuh --delete.
 #
 set -Eeuo pipefail
 
@@ -38,13 +42,14 @@ SMOKE_SNI="${DMI_SMOKE_SNI:-100.79.26.53}"
 
 REF="HEAD"
 MODE="deploy"
-PRUNE=0
+PRUNE=1
 RUN_TESTS=1
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) MODE="check" ;;
         --prune) PRUNE=1 ;;
+        --no-prune) PRUNE=0 ;;
         --skip-tests) RUN_TESTS=0 ;;
         --ref)   shift; REF="${1:?--ref butuh argumen}" ;;
         -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -102,18 +107,24 @@ git archive "$COMMIT_LONG" | tar -x -C "$WORK"
 note "isi    : $(find "$WORK" -type f | wc -l) berkas"
 
 # Berkas yang dimiliki server, bukan repo: .env, unggahan pengguna, cache,
-# symlink storage. Dengan --prune pun semuanya harus selamat.
+# symlink storage. Dengan --prune pun semuanya harus selamat — termasuk
+# sidecar SQLite WAL (database.sqlite-wal/-shm/-journal): menghapus salah
+# satunya saat WAL aktif = data hilang/korup (TODO100 #55).
 EXCLUDES=(
     --exclude=/storage/
     --exclude=/bootstrap/cache/
     --exclude=/.env
     --exclude=/.env.*
     --exclude=/database/database.sqlite
+    --exclude=/database/database.sqlite-wal
+    --exclude=/database/database.sqlite-shm
+    --exclude=/database/database.sqlite-journal
     --exclude=/public/storage
     --exclude=/vendor/
     --exclude=/node_modules/
     --exclude=/tests/
     --exclude=/phpunit.xml
+    --exclude=/.phpunit.result.cache
 )
 
 RSYNC=(rsync -rlptDc --no-owner --no-group
@@ -222,5 +233,24 @@ note "GET /api/programs -> $API"
 [ "$API" = "200" ]    || die "/api/programs mengembalikan $API"
 
 ssh "$TARGET" "printf '%s %s\n' '$COMMIT' \"\$(date -u +%Y-%m-%dT%H:%M:%SZ)\" > '$DEST/storage/app/deployed-commit'"
+
+say "7. Cek nginx (baca-saja, TODO100 #57)"
+# sites-enabled WAJIB symlink ke sites-available: berkas biasa membuat edit di
+# sites-available tidak berpengaruh (pernah terjadi). Cek ini tidak menulis apa
+# pun — perbedaan hash hanya diperingatkan, perbaikan tetap manual sadar.
+LOCAL_NGINX_HASH="$(sha256sum "$WORK/deploy/nginx.conf" | cut -d' ' -f1)"
+NGINX_STATE="$(ssh "$TARGET" bash -s -- "$LOCAL_NGINX_HASH" <<'REMOTE'
+set +e
+if [ -L /etc/nginx/sites-enabled/dharmasagi ]; then link=symlink; elif [ -e /etc/nginx/sites-enabled/dharmasagi ]; then link=berkas-biasa; else link=hilang; fi
+remote_hash="$(sha256sum /etc/nginx/sites-available/dharmasagi 2>/dev/null | cut -d' ' -f1)"
+if [ -z "$remote_hash" ]; then sama=tak-ada; elif [ "$remote_hash" = "$1" ]; then sama=ya; else sama=tidak; fi
+printf '%s %s\n' "$link" "$sama"
+REMOTE
+)"
+note "sites-enabled/dharmasagi: $NGINX_STATE (symlink + ya = sehat)"
+case "$NGINX_STATE" in
+    "symlink ya") ;;
+    *) note "PERINGATAN: nginx server menyimpang dari repo — periksa manual (DEPLOY.md §7), deploy tidak diubah." ;;
+esac
 
 say "Selesai — $COMMIT terpasang di $TARGET:$DEST"
