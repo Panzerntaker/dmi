@@ -291,6 +291,11 @@ class BatchScheduleService
                 continue;
             }
 
+            // TODO100 #81 (F-10): batch penuh bukan kandidat reschedule.
+            if ((int) $batch->seats <= 0) {
+                continue;
+            }
+
             $dates = $this->resolveBatchDates($batch);
             if ($this->classifyBatchPhase($dates, $today) === 'past') {
                 continue;

@@ -36,8 +36,14 @@ final class ResponseFloor
      * pad kedua cabang; unknown tetap berhenti tepat di target. Bukan
      * pengganti queue worker untuk SMTP yang jauh lebih lambat — di FPM
      * kerja terminate tidak terlihat klien sama sekali.
+     *
+     * LANE AUTH 100-item (#1/#2/#3): broker forgot kini job antrean
+     * `database` (token + SMTP di worker, bukan terminate), jadi anggaran
+     * SMTP-visible di terminate = 0 untuk jalur forgot/register. Pad
+     * terminate dipersempit ke 200 ms jaring pengaman saja: kedua cabang
+     * tetap membayar total identik (floor + pad).
      */
-    public const TERMINATE_PAD_BUDGET_MS = 2300;
+    public const TERMINATE_PAD_BUDGET_MS = 200;
 
     /** Pad kedua di fase terminate: capai lantai + anggaran SMTP terlihat. */
     public static function padTerminate(float $startedAt, int $floorMs = self::DEFAULT_FLOOR_MS): void

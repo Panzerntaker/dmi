@@ -1,0 +1,123 @@
+# TODO100 — backlog DMI @814a7df (dibuat 2026-12-10, diminta Hans: "make a 100 to do list n do it")
+Legenda: [ ] terbuka · [x] selesai-di-sesi-ini · [H] blokir keputusan Hans · [V] verifikasi saja (fix diklaim gelombang lalu, butuh bukti ulang @HEAD)
+Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TERBUKA.csv + round10-plan.md. 339 ID unik terdedupe -> 100 item di bawah (gelombang fix 647b056/84f7033/814a7df menutup mayoritas HIGH).
+
+## A. AUTH & EMAIL (1-14)
+1. [x] AUTH-01 (sesi TODO100: job database) AUTH-01 forgot API sinkron (Api/AuthController:354 sendResetLink inline) -> job `database` seperti register; tutup sisa 80-05/100-04
+2. [x] AUTH-02 AUTH-02 forgot WEB sinkron (:340) -> job database, samakan
+3. [x] AUTH-03 (sub-suite 72->16 dtk; pad 2300->200) AUTH-03 ukur ulang floor paratest setelah 1-2 (forgot test tak lagi bayar SMTP+pad penuh?) — catat angka
+4. [ ] [V] gmail-only baru: googlemail.com ditolak + test web/api (keputusan Hans yg ada)
+5. [ ] [V] delivery_configured: smtp dgn kredensial kosong = false (token tak dibuat) — bukti test @HEAD
+6. [H] [H] APP_URL publik tetap (named tunnel) — reset link tak bisa dibuka dari IP Tailscale; keputusan Hans
+7. [ ] [V] B-04/80-04 Sanctum expiry optional sudah FIXED_PROVEN (91) — spot-check token 8 hari = guest
+8. [ ] token abilities tak dicek (100-05 residual INFO) — beri scope admin token terpisah?
+9. [ ] [V] 100-01 register-web timing +15-27ms HTTP sisa — terima terdokumentasi atau dummy-hash web register
+10. [ ] 100-06 lockout counter file-cache lost-update (database store aman) — pastikan prod CACHE_STORE=database
+11. [ ] [V] B-01 sesi dicabut pasca-reset (forgetCurrentHash wired 6f98281) — spot-check
+12. [ ] [V] B-02 link reset /reset-password/{token} dibangun ResetPasswordNotification — spot-check 302 bukan 404
+13. [ ] queue worker STB/systemd: job register/forgot menumpuk di `jobs` tanpa worker (deploy Hans)
+14. [ ] [V] Brevo docs .env.example lengkap (host smtp-relay.brevo.com, login+SMTP key) — dry-run `mail:send` di scratch
+
+## B. ADMIN (15-28)
+15. [x] V [V] 101-02 overdue 500 fixed (chunkByIdDesc reg_code) — HTTP scratch ?filter=overdue = 200
+16. [ ] [V] 101-03 enrolled memori: patcher-2 SQL agregat 20k=1.87MB — ukur ulang @HEAD
+17. [ ] [V] 101-04 API delete super-admin-bootstrap 422; 101-05 seeder audit; 101-06 expire audit — re-run test 111
+18. [x] label-case API 73-08/W62-NEW-03 label batch case-insensitive vs unique index MySQL — cek jalur API syncBatches collision (web sudah strtolower)
+19. [x] IP allowlist API F-13/71-06 IP allowlist hanya web; API admin lolos dari IP mana pun — tegakkan di grup api/admin juga?
+20. [ ] 71-02 audit double-record + aksi gagal tercatat — dedupe middleware vs manual
+21. [ ] A-01 god class Web/AdminController 1232 baris — pecah per resource (kerja besar, jadwalkan)
+22. [ ] capacity CRUD admin belum ada (ADM-05 lama) — keputusan Hans
+23. [ ] updateByAdmin: turunkan capacity di bawah terdaftar harus ditolak/dikunci
+24. [ ] [H] M2FA/TOTP admin (round10 §3) — keputusan Hans, jangan implement tanpa go
+25. [ ] [V] EnsureAdmin uid-authoritative + prod admins=2 cocok uid+email+role
+26. [ ] F-06 registrasi web tak kirim email verif vs API kirim — samakan (pasca queue: keduanya job)
+27. [ ] F-08 demote admin web uid-OR-email vs API uid-only — samakan uid-authoritative
+28. [ ] F-14 audit aksi gagal + double-record (lihat #20) — pisahkan
+
+## C. SEAT / INTAKE (29-38)
+29. [ ] SEAT-HOARD-DENIAL: 1 IP tahan 1 seat semua kohort terbuka (limiter 4/min+40/jam, hold 15mnt) — plafon lintas kohort/produk?
+30. [ ] NAT-HOLD-LOCKOUT: orang kedua satu IP terkunci 15 mnt — longgarkan per (IP+email)?
+31. [ ] EMAIL-SQUAT-BLOCK: guest pakai email orang lain menahan seat — guest tak boleh block email akun terdaftar
+32. [ ] [V] 102-01 IP-hold race MySQL lockBatchRow — burst paralel MySQL scratch (belum diulang, hanya SQLite)
+33. [ ] 102-02 phone-duplicate antar-kohort burst MySQL — unique (program_id,phone_norm) migrasi?
+34. [ ] hold-extension: renew berulang tanpa plafon (82 STILL_OPEN) — probe HTTP + plafon total hold
+35. [ ] [V] 102-04 renew post-expire email sama 201 (perilaku kini) — dokumentasikan by-design
+36. [ ] D-04/L4 dua basis waktu UTC vs WIB (batch end 07:00 WIB) — seragamkan Asia/Jakarta
+37. [ ] M6 hapus program: guard hanya HOLDING — registrations expired/paid yatim?
+38. [x] V verified tanpa edit F-03 capacity 0 batch aplikasi -> over-release guard inert — isi capacity dari seats saat create?
+
+## D. CERT / VERIFY (39-48)
+39. [ ] [H] 73-05/83-06 ASSESSOR-NAME-PUBLIC plaintext — keputusan bisnis (masking?)
+40. [ ] [H] 103-02/73-01 VERIFY_CHALLENGE_LEGACY_IDS default OFF — rekomendasi ON di prod
+41. [ ] [V] 103-01 unicode NFKC fixed 814a7df — re-probe MySQL scratch (FE63/fullwidth harus blocked)
+42. [x] cache header programs 103-04/73-06 programs scrape 47KB/30 tanpa throttle/cache — Cache-Control + throttle ringan
+43. [ ] B-07 PoW token tak terikat certId (stateless HMAC, panen tantangan) — ikat token->certId?
+44. [ ] 83-02 sisa: Cache::add used-key + decrement<=threshold fixed — verifikasi fan-out PoW scratch HTTP
+45. [ ] [V] masking payload 18 key utuh (103-05) — re-inventaris @HEAD
+46. [ ] D-08/F-05 digest cert: README formula SHA256 vs HMAC v2 — betulkan dokumentasi
+47. [ ] [V] 70-06 token reset plaintext di log path (path tak diredaksi) — cek logger @HEAD
+48. [ ] 82-Q1 koreksi tercatat: intake tanpa PoW sama sekali — pastikan tak ada klaim PoW intake di docs
+
+## E. UPLOAD / DEPLOY (49-60)
+49. [x] CSS escape 104-01 CSS escape lolos sanitizer (@\69mport, u\72l) — strip backslash-escape sebelum cek CSS
+50. [ ] 104-02 xml:base eksternal — grep tak ketemu di allowlist kini; verifikasi atribut dibuang + test
+51. [ ] [V] 104-03 CSP /storage/partners/ di deploy/nginx.conf:68 ada — verifikasi deploy.sh memasang & runtime STB (deploy Hans)
+52. [x] dimensi 104-07 gerbang dimensi gambar (PNG 12000² diterima) — max px di storage service
+53. [x] expire chunk 104-06/C-11 expire-holds ->get() semua @34 — chunk(500) atau limit per run + ukur 20k ulang
+54. [x] urutan deploy 84-05 urutan deploy.sh migrate/cache SEBELUM composer + LOCK_HASH tree kotor — pindah composer install dulu
+55. [ ] [V] 104-04 deploy.sh rsync tanpa --delete: file basi persisten — putuskan --delete terbatas (exclude uploads/.env)
+56. [ ] 84-07 scheduler timer tiap menit vs withoutOverlapping(10) — interval 5 mnt selaras timer
+57. [ ] nginx sites-enabled masih file biasa — symlink di deploy script/doc
+58. [ ] [V] stale /tests di prod — deploy exclude terverifikasi script; cek STB saat deploy Hans
+59. [ ] C-08 upload-before-create yatim permanen bila create gagal — transaksi/kompensasi hapus file
+60. [ ] scheduler MemoryMax 192M vs expire 20k — cukup setelah chunk (#53)
+
+## F. WEB / UX / PERF (61-72)
+61. [ ] [V] WEB-DAFTAR-SILENT-ERROR katalog $errors — browser-check scratch
+62. [x] katalog array (TERNYATA masih 500 -> fixed) 73-07 katalog ?q[]=x,(string)cast aman @41-42 — verifikasi HTTP array = 200 bukan 500
+63. [ ] TZ-TWO-BASES (lihat #36)
+64. [ ] INQUIRY-TOPIC: API topic sometimes vs web required allowlist — samakan
+65. [ ] N2 duplikat query katalog ?q= + admin composer double paid-load — ukur query count
+66. [ ] N3 assets blocking: pow+cert JS unconditional, admin CSS 85KB — defer/lazy per halaman
+67. [ ] N4 footer logo eager 56KB PNG — lazy + decoding async
+68. [ ] N5 gzip_types saja, tanpa gzip on/vary — tambah gzip on di nginx.conf repo
+69. [ ] N7 index hilang: programs(title), certs(issued/assessor), LIKE columns — migrasi index
+70. [ ] C-03 query di Blade katalog isFinished per batch — eager/precompute
+71. [ ] 100-01 timing web register (lihat #9)
+72. [ ] prerender speculation /* ambang sedang — evaluasi
+
+## G. DATA / MIGRASI (73-82)
+73. [ ] migrasi dedupe unique(program_id,label) 6f98281: bila terpicu di prod, seat count manual check
+74. [ ] M2 unique(program_id,phone_norm) — lihat #33
+75. [ ] L3 migrasi lama diedit di tempat (default certs.tuk beda DB lama/baru) — migrasi baru penyeimbang
+76. [ ] H2 seeder destruktif di prod — penjaga environment (hanya local/testing)
+77. [ ] D-21 pindah batch ke label tak ada -> kursi hantu — validasi label ada di transaksi
+78. [x] web cancel = API D-14 cancel paid/confirmed beda API vs Web — samakan semantik
+79. [ ] D-15 lockout ambang beda web/API (5/600 vs 10/900) — seragamkan
+80. [ ] F-09/D-13 form edit menulis seats bukan capacity — pisahkan field
+81. [x] skip batch penuh F-10 findNextAvailableBatch abaikan sisa kursi — cek seats>0
+82. [x] V verified tanpa edit [V] seat `!== CANCELLED` -> HOLDING_STATUSES (H3 lama) — grep @HEAD
+
+## H. TEST & OPS (83-92)
+83. [ ] [V] full suite @814a7df hijau 475 — jaga paratest p4 tiap commit (SPEED.md)
+84. [ ] T-02 CI/deploy gate belum ada — GitHub Actions paratest pada push security-update?
+85. [ ] T-17 EmailValidationTest DNS asli — fake resolver di setUp
+86. [ ] T-21 upload test tanpa Storage::fake — fake disk
+87. [ ] T-12 dua kelas satu file tak terkoleksi — pastikan kini terpisah (cek)
+88. [ ] [H] push round10-plan.md + TODO100 ini ke repo (audit/) 
+89. [ ] [H] bersihkan junk prod 261 users @example.* — keputusan Hans
+90. [ ] [V] storage/app/deployed-commit MISSING lokal — cek marker di STB
+91. [ ] runbook insiden mail: budget habis, rotasi key, bounce — tulis di DEPLOY.md
+92. [ ] [V] 104-05 deploy drift .env.example (sqlite STB vs mysql, token 5/3) — selaraskan contoh
+
+## I. DOCS & KEBERSIHAN (93-100)
+93. [ ] README.md repo ada? (M-01 lama) — pastikan setup paratest tercatat
+94. [ ] M-03 FINDINGS.md root stale — arsipkan/arahkah ke audit_dmi
+95. [ ] C-15 config dmi.team tak ada (dead branch) — hapus atau definisikan
+96. [ ] C-13 drift config vs .env.example (MAX_API_TOKENS dll) — audit satu putaran
+97. [ ] N-02 dead code (alias, konstanta tak terpakai, VITE_API_BASE_URL) — hapus aman
+98. [ ] [V] N-08 payload PII 24 jam di cache idempotensi — TTL periksa
+99. [ ] D-26 APP_DEBUG di .env aktif — pastikan prod false (cek STB saat deploy)
+100. [ ] update watch-log + round11 ringkasan sesi 100-item ini di penutup
+
+Total: 100. Dikerjakan per lane; item [H] tidak dieksekusi tanpa keputusan Hans.

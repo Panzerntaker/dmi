@@ -268,19 +268,23 @@ class AuthController extends Controller
             404
         );
 
-        if ($registration->status === Registration::STATUS_PENDING) {
+        // TODO100 #78: semantik cancel web = API. Dulu web hanya membatalkan
+        // `pending` tetapi tetap mem-flash "telah dibatalkan" untuk paid/
+        // confirmed — status tak berubah, kursi tak kembali, pesan bohong.
+        // Kini: status pemegang kursi (HOLDING_STATUSES) boleh dibatalkan;
+        // pelepasan kursi lewat syncForStatusTransition dari status nyata.
+        if (in_array($registration->status, Registration::HOLDING_STATUSES, true)) {
             DB::transaction(function () use ($registration, $seats): void {
                 $locked = Registration::query()->whereKey($registration->reg_code)->lockForUpdate()->firstOrFail();
-                if ($locked->status !== Registration::STATUS_PENDING) {
+                if (! in_array($locked->status, Registration::HOLDING_STATUSES, true)) {
                     return;
                 }
+                $previousStatus = $locked->status;
                 $locked->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
-                // Aturan pelepasan kursi ada di satu tempat: hanya status yang
-                // benar-benar memegang kursi yang boleh melepasnya.
                 $seats->syncForStatusTransition(
                     $locked->program_id,
                     $locked->batch_label,
-                    Registration::STATUS_PENDING,
+                    $previousStatus,
                     Registration::STATUS_CANCELLED,
                 );
             });
@@ -336,20 +340,28 @@ class AuthController extends Controller
         $reserved = $resetAvailability->isAvailable() && $budget->reserve();
 
         if ($reserved) {
+            // Job broker antrean `database` (LANE AUTH #2, pola register
+            // 100-03): request hanya INSERT job; sendResetLink sinkron
+            // membuat jalur terdaftar membayar token+SMTP di request.
+            // Refund tetap satu titik (di dalam job / catch push).
+            $forgotEmail = Str::lower(trim((string) $data['email']));
+            $status = null;
             try {
-                $status = Password::sendResetLink(['email' => Str::lower(trim((string) $data['email']))]);
+                dispatch(function () use ($forgotEmail, $budget, &$status): void {
+                    try {
+                        $status = Password::sendResetLink(['email' => $forgotEmail]);
+                    } catch (\Throwable $e) {
+                        // Kegagalan infra (mis. tabel token hilang) tidak boleh
+                        // menjadi 500 + SQLSTATE: kontrak "pesan seragam" runtuh.
+                        report($e);
+                        $status = null;
+                    }
+                    if ($status !== Password::RESET_LINK_SENT) {
+                        $budget->refund();
+                    }
+                })->onConnection('database');
             } catch (\Throwable $e) {
-                // Kegagalan infra (mis. tabel token hilang) tidak boleh menjadi
-                // 500 + SQLSTATE: kontrak "pesan seragam" runtuh di jalur gagal.
                 report($e);
-                $status = null;
-            }
-
-            // SATU titik refund saja. `$status = null` di cabang catch sudah
-            // memenuhi kondisi ini, jadi jangan refund di catch juga: dua kali
-            // refund membuat `used` turun melewati nol (terukur 2 -> 0 saat
-            // seharusnya 1), sehingga jatah harian bisa overshoot batas keras.
-            if ($status !== Password::RESET_LINK_SENT) {
                 $budget->refund();
             }
 

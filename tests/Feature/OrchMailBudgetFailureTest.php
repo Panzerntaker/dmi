@@ -44,6 +44,13 @@ class OrchMailBudgetFailureTest extends TestCase
         ]);
     }
 
+    /** Broker forgot kini job antrean database — refund terjadi di worker. */
+    private function runForgotJobs(): void
+    {
+        config(['queue.default' => 'database']);
+        $this->artisan('queue:work', ['--once' => true, '--queue' => 'default']);
+    }
+
     private function used(): int
     {
         return app(MailBudget::class)->used();
@@ -108,6 +115,7 @@ class OrchMailBudgetFailureTest extends TestCase
         $response->assertOk();
         $response->assertJsonStructure(['message']);
         $response->assertDontSee('SQLSTATE');
+        $this->runForgotJobs();
         $this->assertSame($before, $this->used(), 'Broker gagal tetapi jatah email terbakar.');
     }
 
@@ -121,6 +129,7 @@ class OrchMailBudgetFailureTest extends TestCase
         $this->from('/lupa-password')
             ->post('/lupa-password', ['email' => $user->email])
             ->assertRedirect();
+        $this->runForgotJobs();
 
         $this->assertSame($before, $this->used(), 'Broker gagal (web) tetapi jatah email terbakar.');
     }

@@ -350,19 +350,28 @@ class AuthController extends Controller
         }
 
         if ($resetAvailable) {
+            // Push job broker ke antrean `database` (LANE AUTH 100-item #1,
+            // pola sama dengan register 100-03): request hanya INSERT job
+            // (ms), SMTP disentuh worker. sendResetLink sinkron di request
+            // membuat jalur terdaftar membayar pembuatan token + pengiriman
+            // SMTP sementara jalur asing langsung 200 — delta terlihat klien
+            // walau pad terminate 2.3 dtk (80-05 sisa). Job gagal/terdaftar:
+            // refund SATU kali di titik yang sama seperti cabang sinkron.
+            $status = null;
             try {
-                $status = Password::sendResetLink(['email' => $email]);
+                dispatch(function () use ($email, $budget, &$status): void {
+                    try {
+                        $status = Password::sendResetLink(['email' => $email]);
+                    } catch (\Throwable $e) {
+                        report($e);
+                        $status = null;
+                    }
+                    if ($status !== Password::RESET_LINK_SENT) {
+                        $budget->refund();
+                    }
+                })->onConnection('database');
             } catch (\Throwable $e) {
-                // Kegagalan infra tidak boleh menjadi 500 + SQLSTATE.
                 report($e);
-                $status = null;
-            }
-
-            // SATU titik refund saja. `$status = null` di cabang catch sudah
-            // memenuhi kondisi ini, jadi jangan refund di catch juga: dua kali
-            // refund membuat `used` turun melewati nol (terukur 2 -> 0 saat
-            // seharusnya 1), sehingga jatah harian bisa overshoot batas keras.
-            if ($status !== Password::RESET_LINK_SENT) {
                 $budget->refund();
             }
 

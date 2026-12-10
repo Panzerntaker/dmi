@@ -39,7 +39,16 @@ class ProgramController extends Controller
             ->orderBy('title')
             ->get();
 
-        return response()->json(ProgramResource::collection($programs));
+        // Cache publik singkat untuk tampilan tamu (TODO100 #42/103-04):
+        // payload memuat seats live, jadi max-age kecil + stale-while
+        // revalidate tidak disematkan. Varian admin (includeInactive)
+        // tidak pernah ter-cache bersama.
+        $response = response()->json(ProgramResource::collection($programs));
+        if (! $includeInactive) {
+            $response->header('X-Public-Cache', '30')->header('Cache-Control', 'public, max-age=30');
+        }
+
+        return $response;
     }
 
     /**
@@ -304,7 +313,7 @@ class ProgramController extends Controller
                     // di-resolve lebih dulu oleh iterasi ini.
                     $collision = $existing->contains(
                         fn ($b) => (string) $b->getKey() !== (string) $target->getKey()
-                            && (string) $b->label === $label
+                            && strtolower(trim((string) $b->label)) === strtolower(trim($label))
                     );
 
                     // Batch baru yang dibuat dalam iterasi ini belum masuk
@@ -314,7 +323,7 @@ class ProgramController extends Controller
                     if (! $collision) {
                         foreach ($keepIds as $keepId) {
                             $keptLabel = (string) ($program->batches()->whereKey($keepId)->value('label') ?? '');
-                            if ($keptLabel === $label) {
+                            if (strtolower(trim($keptLabel)) === strtolower(trim($label))) {
                                 $collision = true;
                                 break;
                             }
@@ -347,7 +356,7 @@ class ProgramController extends Controller
                 if (! $duplicate) {
                     foreach ($keepIds as $keepId) {
                         $keptLabel = (string) ($program->batches()->whereKey($keepId)->value('label') ?? '');
-                        if ($keptLabel === $label) {
+                        if (strtolower(trim($keptLabel)) === strtolower(trim($label))) {
                             $duplicate = true;
                             break;
                         }

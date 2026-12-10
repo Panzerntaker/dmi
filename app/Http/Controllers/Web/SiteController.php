@@ -38,8 +38,12 @@ class SiteController extends Controller
 
     public function katalog(Request $request): View
     {
-        $q = trim((string) $request->query('q', ''));
-        $cat = trim((string) $request->query('cat', ''));
+        // Param array (?q[]=x) harus jatuh ke string kosong, bukan 500
+        // "Array to string conversion" (TODO100 #62 / 73-07).
+        $qRaw = $request->query('q', '');
+        $catRaw = $request->query('cat', '');
+        $q = trim(is_string($qRaw) ? $qRaw : '');
+        $cat = trim(is_string($catRaw) ? $catRaw : '');
 
         $allActive = $this->cachedActivePrograms();
         $total = $allActive->count();

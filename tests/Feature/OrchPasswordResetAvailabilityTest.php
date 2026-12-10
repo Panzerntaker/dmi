@@ -136,6 +136,9 @@ class OrchPasswordResetAvailabilityTest extends TestCase
         $this->postJson('/api/auth/forgot-password', ['email' => $user->email])
             ->assertOk()
             ->assertJsonPath('passwordResetAvailable', true);
+        // Broker kini job antrean database (LANE AUTH #1) — token lahir di worker.
+        config(['queue.default' => 'database']);
+        $this->artisan('queue:work', ['--once' => true, '--queue' => 'default']);
 
         $this->assertSame(1, $this->tokensFor($user->email));
     }

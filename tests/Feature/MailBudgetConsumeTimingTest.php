@@ -39,12 +39,20 @@ class MailBudgetConsumeTimingTest extends TestCase
         return app(MailBudget::class)->used();
     }
 
+    /** Broker forgot kini job antrean database (LANE AUTH #1/#2) — jalankan worker sebelum assert budget/token. */
+    private function runForgotJobs(): void
+    {
+        config(['queue.default' => 'database']);
+        $this->artisan('queue:work', ['--once' => true, '--queue' => 'default']);
+    }
+
     public function test_unknown_email_does_not_consume_the_email_budget(): void
     {
         $before = $this->used();
 
         $this->postJson('/api/auth/forgot-password', ['email' => 'tidak.ada@gmail.com'])
             ->assertOk();
+        $this->runForgotJobs();
 
         $this->assertSame($before, $this->used(), 'Email yang tidak terdaftar membakar jatah kuota.');
         $this->assertSame(0, DB::table('password_reset_tokens')->count());
@@ -86,6 +94,7 @@ class MailBudgetConsumeTimingTest extends TestCase
 
         $this->postJson('/api/auth/forgot-password', ['email' => 'gagal.infra@gmail.com'])
             ->assertOk();
+        $this->runForgotJobs();
 
         $this->assertSame($before, $this->used(), 'Refund terjadi lebih dari sekali: jatah hilang.');
     }
@@ -148,6 +157,7 @@ class MailBudgetConsumeTimingTest extends TestCase
         $this->from('/lupa-password')
             ->post('/lupa-password', ['email' => 'tidak.ada.web@gmail.com'])
             ->assertRedirect();
+        $this->runForgotJobs();
 
         $this->assertSame($before, $this->used(), 'Email asing (web) membakar jatah.');
 

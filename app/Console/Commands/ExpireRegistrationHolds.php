@@ -27,59 +27,78 @@ class ExpireRegistrationHolds extends Command
     {
         $now = now();
 
-        $expired = Registration::query()
-            ->where('status', Registration::STATUS_PENDING)
-            ->whereNotNull('hold_expires_at')
-            ->where('hold_expires_at', '<', $now)
-            ->get(['reg_code', 'program_id', 'batch_label']);
+        $dryRun = $this->option('dry-run');
+        $released = 0;
+        $scanned = 0;
 
-        if ($expired->isEmpty()) {
+        // TODO100 #53 (C-11/104-06): proses per batch 500 kunci — memori
+        // datar berapa pun backlog-nya. Baris yang berubah status keluar
+        // dari query batch berikutnya dengan sendirinya.
+        do {
+            $batch = Registration::query()
+                ->where('status', Registration::STATUS_PENDING)
+                ->whereNotNull('hold_expires_at')
+                ->where('hold_expires_at', '<', $now)
+                ->orderBy('reg_code')
+                ->limit(500)
+                ->get(['reg_code', 'program_id', 'batch_label']);
+
+            if ($batch->isEmpty()) {
+                break;
+            }
+
+            $scanned += $batch->count();
+
+            if ($dryRun) {
+                foreach ($batch as $row) {
+                    $this->line('  '.$row->reg_code.' · '.$row->program_id.' · '.$row->batch_label);
+                }
+                break;
+            }
+
+            foreach ($batch as $row) {
+                $didExpire = DB::transaction(function () use ($row, $seats, &$released): bool {
+                    // Kunci baris supaya tidak balapan dengan pembayaran yang masuk
+                    // pada detik yang sama: kalau status sudah berubah, jangan sentuh.
+                    $locked = Registration::query()
+                        ->whereKey($row->reg_code)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($locked === null
+                        || $locked->status !== Registration::STATUS_PENDING
+                        || $locked->hold_expires_at === null
+                        || $locked->hold_expires_at->isFuture()) {
+                        return false;
+                    }
+
+                    $locked->forceFill(['status' => Registration::STATUS_EXPIRED])->save();
+                    $seats->releaseSeats($locked->program_id, $locked->batch_label);
+                    $released++;
+
+                    return true;
+                });
+
+                if ($didExpire) {
+                    Log::info('registration.hold_expired', [
+                        'reg_code' => $row->reg_code,
+                        'program_id' => $row->program_id,
+                        'batch_label' => $row->batch_label,
+                    ]);
+                }
+            }
+        } while (! $dryRun && $batch->count() === 500);
+
+        if ($scanned === 0) {
             $this->info('Tidak ada hold yang kedaluwarsa.');
 
             return self::SUCCESS;
         }
 
-        if ($this->option('dry-run')) {
-            $this->warn($expired->count().' pendaftaran akan dikedaluwarsakan:');
-            foreach ($expired as $row) {
-                $this->line('  '.$row->reg_code.' · '.$row->program_id.' · '.$row->batch_label);
-            }
+        if ($dryRun) {
+            $this->warn($scanned.' pendaftaran akan dikedaluwarsakan (hanya batch pertama yang ditampilkan).');
 
             return self::SUCCESS;
-        }
-
-        $released = 0;
-
-        foreach ($expired as $row) {
-            $didExpire = DB::transaction(function () use ($row, $seats, &$released): bool {
-                // Kunci baris supaya tidak balapan dengan pembayaran yang masuk
-                // pada detik yang sama: kalau status sudah berubah, jangan sentuh.
-                $locked = Registration::query()
-                    ->whereKey($row->reg_code)
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($locked === null
-                    || $locked->status !== Registration::STATUS_PENDING
-                    || $locked->hold_expires_at === null
-                    || $locked->hold_expires_at->isFuture()) {
-                    return false;
-                }
-
-                $locked->forceFill(['status' => Registration::STATUS_EXPIRED])->save();
-                $seats->releaseSeats($locked->program_id, $locked->batch_label);
-                $released++;
-
-                return true;
-            });
-
-            if ($didExpire) {
-                Log::info('registration.hold_expired', [
-                    'reg_code' => $row->reg_code,
-                    'program_id' => $row->program_id,
-                    'batch_label' => $row->batch_label,
-                ]);
-            }
         }
 
         // OPFOR101-06: 1 ringkasan audit per run (bukan per baris) — command

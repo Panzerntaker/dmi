@@ -49,7 +49,15 @@ class SecurityHeaders
 
         if ($request->is('api/*')) {
             $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
-            $response->headers->set('Cache-Control', 'no-store, private');
+            // TODO100 #42: daftar program publik boleh di-cache singkat;
+            // sisanya (termasuk varian seats live tak bertanda) tetap no-store.
+            if ($request->isMethod('GET') && $request->is('api/programs')
+                && $response->headers->has('X-Public-Cache')
+            ) {
+                $response->headers->remove('X-Public-Cache');
+            } else {
+                $response->headers->set('Cache-Control', 'no-store, private');
+            }
         } else {
             $response->headers->set(
                 'Content-Security-Policy',

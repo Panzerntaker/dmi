@@ -131,6 +131,18 @@ class PartnerLogoStorageService
 
     private function writeSafeBinary(string $binary, string $ext, string $slug, string $errorKey): string
     {
+        // Gerbang dimensi raster (OPFOR104-07): tolak gambar raksasa yang
+        // lolos batas-byte tetapi meledak saat didekode klien/server.
+        if (in_array($ext, ['png', 'jpg', 'webp'], true)) {
+            $imgSize = @getimagesizefromstring($binary);
+            if ($imgSize !== false) {
+                [$imgW, $imgH] = $imgSize;
+                if ($imgW > 4096 || $imgH > 4096 || ($imgW * $imgH) > 16_000_000) {
+                    throw ValidationException::withMessages([$errorKey => 'Dimensi logo terlalu besar (maksimal 4096px per sisi).']);
+                }
+            }
+        }
+
         if ($ext === 'svg') {
             if (! $this->isSafeSvg($binary)) {
                 throw ValidationException::withMessages([
@@ -396,11 +408,21 @@ class PartnerLogoStorageService
      */
     private function svgStyleIsSafe(string $css): bool
     {
-        if (preg_match('/@import|expression\s*\(|(?:javascript|vbscript)\s*:|behavior\s*:|-moz-binding|binding\s*:/i', $css) === 1) {
+        // OPFOR104-01: escape CSS (@\69mport, u\72l) lolos dari regex polos
+        // tetapi didekode browser sebagai @import/url. Dekode dulu.
+        $bs = chr(92);
+        $decoded = preg_replace_callback('/' . preg_quote($bs, '/') . '([0-9a-fA-F]{1,6})[ \t\r\n\f]?/', static function (array $m): string {
+            $cp = hexdec($m[1]);
+
+            return $cp > 0 && $cp <= 0x10FFFF ? (mb_chr($cp, 'UTF-8') ?: '') : $m[0];
+        }, $css) ?? $css;
+        $decoded = preg_replace('/' . preg_quote($bs, '/') . '(.)/s', '$1', $decoded) ?? $decoded;
+
+        if (preg_match('/@import|expression\s*\(|(?:javascript|vbscript)\s*:|behavior\s*:|-moz-binding|binding\s*:/i', $decoded) === 1) {
             return false;
         }
 
-        return $this->svgUrlsAreInternal($css);
+        return $this->svgUrlsAreInternal($decoded);
     }
 
     private function svgUrlsAreInternal(string $value): bool
