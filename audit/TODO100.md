@@ -13,10 +13,10 @@ M-1/M-5 (wave-11): store() Web vs Api SUDAH terunifikasi lewat RegistrationIntak
 7. [x] [V] OrchSanctumExpiryOptionalLinkTest: token 8 hari ditolak guest-link, fresh lolos [V] B-04/80-04 Sanctum expiry optional sudah FIXED_PROVEN (91) — spot-check token 8 hari = guest
 8. [x] OPFOR120-01 wave-7: EnsureTokenAbility di grup admin API — token []/programs:read -> 403, token login [*] tetap lolos; OrchTokenAbilitiesTest. Test lama Sanctum::actingAs() diperbarui abilities [*] (PartnerApiTest, OrchOrphanUploadCleanupTest) token abilities tak dicek (100-05 residual INFO) — beri scope admin token terpisah?
 9. [x] OPFOR120-02 wave-7: register API+web membayar ResponseFloor::pad lantai yang sama kedua cabang — OrchRegisterTimingFloorTest (elapsed >= floor deterministik) [V] 100-01 register-web timing +15-27ms HTTP sisa — terima terdokumentasi atau dummy-hash web register
-10. [x] 100-06 lockout counter file-cache lost-update (database store aman) — pastikan prod CACHE_STORE=database (SUDAH di wave-12 lane 4: .env.example + stb-armbian.md kini CACHE_STORE=database; tinggal konfirmasi nilai aktif di .env STB saat deploy Hans)
+10. [x] 100-06 lockout counter file-cache lost-update (database store aman) — prod CACHE_STORE=database TERVERIFIKASI AKTIF di STB (wave-15 cutover 2026-12-11)
 11. [x] [V] OrchResetLinkAndSessionTest: sesi+remember lama dicabut pasca-reset web/api/admin [V] B-01 sesi dicabut pasca-reset (forgetCurrentHash wired 6f98281) — spot-check
 12. [x] [V] B-02 link reset /reset-password/{token} dibangun ResetPasswordNotification — spot-check 302 bukan 404 — OrchResetLinkAndSessionTest (200)
-13. [x] queue worker STB/systemd: job register/forgot menumpuk di `jobs` tanpa worker (SUDAH di wave-12 lane 4: deploy/dmi-queue-worker.service + DEPLOY.md §6b + stb-armbian.md; pemasangan tetap langkah deploy Hans, unit TIDAK boleh dibiarkan aktif diam-diam sebelum smoke-test)
+13. [x] queue worker STB/systemd: job register/forgot menumpuk di `jobs` tanpa worker — TERPASANG & AKTIF di STB (wave-15: dmi-queue-worker.service enabled+active, QUEUE_CONNECTION=database)
 [x] [V] Brevo docs lengkap + dry-run scratch wave-11: delivery_configured matriks (log/array/smtp-tanpa-kredensial/resend-native/failover/From-gratis = false; smtp-lengkap-fake = true) + array-send ok; tak ada email nyata
 
 ## B. ADMIN (15-28)
