@@ -77,13 +77,27 @@ class AdminAccessController extends Controller
     {
         $current = $request->user();
 
-        if ($uid === 'super-admin-bootstrap' || ($current !== null && $current->uid === $uid)) {
+        // wave-18: cek param ternormalisasi dulu (SQLite '=' case-
+        // sensitive -> varian kapital 404 sebelum lookup; MariaDB _ci
+        // tetap butuh guard uid DB di bawah untuk varian yang cocok).
+        $paramUid = mb_strtolower(trim($uid), 'UTF-8');
+        if ($paramUid === 'super-admin-bootstrap'
+            || ($current !== null && mb_strtolower(trim((string) $current->uid), 'UTF-8') === $paramUid)) {
             return back()->withErrors([
                 'admin' => 'Anda tidak dapat mencabut akses administrator utama atau akun Anda sendiri.',
             ]);
         }
 
         $admin = Admin::query()->where('uid', $uid)->firstOrFail();
+
+        // wave-18 L3-TERBUKTI-1: guard harus membaca uid DB, bukan route
+        // param. Kolasi utf8mb4_unicode_ci membuat SUPER-ADMIN-BOOTSTRAP
+        // lolos === lalu where() tetap menemukan baris — guard tembus.
+        if ((string) $admin->uid === 'super-admin-bootstrap' || ($current !== null && (string) $current->uid === (string) $admin->uid)) {
+            return back()->withErrors([
+                'admin' => 'Anda tidak dapat mencabut akses administrator utama atau akun Anda sendiri.',
+            ]);
+        }
 
         DB::transaction(function () use ($admin, $current): void {
             $admin->delete();

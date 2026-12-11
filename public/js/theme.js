@@ -8,21 +8,23 @@
     }, true);
     document.addEventListener('submit', function (ev) {
         var form = ev.target;
-        // wave-17 H6: guard double-submit — submit pertama men-disable
-        // tombol kirim agar klik ganda tidak membuat dua POST. Form
-        // dengan data-confirm yang dibatalkan tetap bisa disubmit ulang.
+        // wave-17 H6, diperbaiki wave-18 L6-01: guard double-submit WAJIB
+        // mencegah submit kedua, BUKAN men-disable submitter. Disable saat
+        // capture menghilangkan name/value submitter bernama dari entry
+        // list (bukti PoC Chromium lane 6: aksi=simpan hilang). Mencegah
+        // di capture listener kedua tidak mengubah payload submit pertama.
         if (form && form.method && String(form.method).toLowerCase() === 'post') {
+            if (form.dataset._submitted === '1') {
+                ev.preventDefault();
+                return;
+            }
             form.dataset._submitted = '1';
-            var btn = form.querySelector('[type="submit"], button:not([type])');
-            if (btn) btn.disabled = true;
         }
         var msg = form && form.getAttribute ? form.getAttribute('data-confirm') : null;
         if (msg && !window.confirm(msg)) {
             ev.preventDefault();
             if (form) {
                 delete form.dataset._submitted;
-                var undo = form.querySelector('[type="submit"]:disabled, button:not([type]):disabled');
-                if (undo) undo.disabled = false;
             }
         }
     }, true);

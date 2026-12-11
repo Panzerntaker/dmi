@@ -151,7 +151,10 @@ class AuthFlowService
      */
     public function attemptLogin(string $email, string $password, ?string $ip, bool $emitAuthEvents = false): array
     {
-        $email = Str::lower(trim($email));
+        // wave-18 L1-F1: normalisasi NFKC sama dengan kunci lockout agar
+        // lookup akun dan bucket lockout tidak terpisah oleh varian
+        // Unicode yang kolasi _ci samakan.
+        $email = LoginLockout::normalizeEmail($email);
 
         if (LoginLockout::isLocked($email)) {
             $existing = User::query()->where('email', $email)->first();

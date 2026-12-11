@@ -104,7 +104,22 @@ class AdminController extends Controller
     {
         $current = $request->user();
 
-        if ($current->uid === $uid) {
+        // wave-18: cek param ternormalisasi dulu (SQLite '=' case-
+        // sensitive -> varian kapital 404 sebelum lookup; lihat web).
+        $paramUid = mb_strtolower(trim($uid), 'UTF-8');
+        if ($paramUid === 'super-admin-bootstrap'
+            || mb_strtolower(trim((string) $current->uid), 'UTF-8') === $paramUid) {
+            throw ValidationException::withMessages([
+                'uid' => 'Anda tidak dapat mencabut akses administrator utama atau akun Anda sendiri.',
+            ]);
+        }
+
+        $admin = Admin::query()->where('uid', $uid)->firstOrFail();
+
+        // wave-18 L3-TERBUKTI-1: guard membaca uid DB (bukan param).
+        // Kolasi _ci: varian kapital lolos === pada param tetapi
+        // where() tetap menemukan barisnya.
+        if ((string) $current->uid === (string) $admin->uid) {
             throw ValidationException::withMessages([
                 'uid' => 'Anda tidak dapat mencabut akses admin akun Anda sendiri.',
             ]);
@@ -113,13 +128,11 @@ class AdminController extends Controller
         // OPFOR101-04: konsisten web — baris allowlist yatim
         // `super-admin-bootstrap` tidak bisa dicabut via API juga.
         // Sebelumnya DELETE /api/admins/super-admin-bootstrap -> 204.
-        if ($uid === 'super-admin-bootstrap') {
+        if ((string) $admin->uid === 'super-admin-bootstrap') {
             throw ValidationException::withMessages([
                 'uid' => 'Anda tidak dapat mencabut akses administrator utama.',
             ]);
         }
-
-        $admin = Admin::query()->where('uid', $uid)->firstOrFail();
 
         DB::transaction(function () use ($admin, $current): void {
             $admin->delete();

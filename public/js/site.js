@@ -171,7 +171,13 @@
             drawerBackdrop.querySelector('[data-drawer-price]').textContent = rp(p.price);
             drawerBackdrop.querySelector('[data-drawer-price-note]').textContent =
                 p.scheme === 'bnsp' ? 'Termasuk uji kompetensi BNSP' : 'Termasuk sertifikat pelatihan';
-            drawerBackdrop.querySelector('[data-drawer-full-link]').setAttribute('href', p.url);
+            // wave-18 L6-02: allowlist href — hanya path relatif server
+            // (route program) yang boleh; javascript:/data: ditolak diam-diam.
+            var drawerLink = drawerBackdrop.querySelector('[data-drawer-full-link]');
+            if (drawerLink) {
+                var href = String(p.url || '');
+                drawerLink.setAttribute('href', (href.startsWith('/') && !href.startsWith('//')) ? href : '#');
+            }
 
             var specs = [
                 ['Durasi', p.jp + ' JP'],

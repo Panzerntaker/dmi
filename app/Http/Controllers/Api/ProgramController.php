@@ -172,7 +172,9 @@ class ProgramController extends Controller
             // sebagai kuota total (admin mengisi "jumlah kursi").
             'batches.*.capacity' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:65535'],
             'batches.*.startDate' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
-            'batches.*.endDate' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            // wave-18 L4: endDate < startDate harus 422 dengan error di
+            // batches.*.endDate, bukan tersimpan terbalik.
+            'batches.*.endDate' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:batches.*.startDate'],
             'active' => ['sometimes', 'boolean'],
         ]);
     }

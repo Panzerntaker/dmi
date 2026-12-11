@@ -174,6 +174,18 @@ class PartnerLogoStorageService
 
     private function matchesRasterSignature(string $binary, string $ext): bool
     {
+        // wave-18 L4: prefix saja tidak cukup. Validasi HARUS membuktikan
+        // dekode penuh berhasil (getimagesizefromstring parse header
+        // menyeluruh untuk JPEG/PNG) — payload script yang ditempel
+        // setelah signature-only PNG / di dalam JPEG tetap bisa lolos
+        // prefix check. getimagesize gagal = tolak. Catatan: ini bukan
+        // sanitizer polyglot sempurna untuk JPEG valid+trailing junk,
+        // tetapi menutup kelas signature-only dan truncated payloads;
+        // eksekusi tetap ditahan nosniff+CSP sandbox di nginx.
+        if (@getimagesizefromstring($binary) === false) {
+            return false;
+        }
+
         return match ($ext) {
             'png' => str_starts_with($binary, "\x89PNG\r\n\x1a\n"),
             'jpg' => str_starts_with($binary, "\xFF\xD8\xFF"),

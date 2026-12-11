@@ -55,20 +55,28 @@ class RegistrationAdminController extends Controller
         // OPFOR81-06: kartu hitung banner tetap agregat ringan atas kolom
         // tanggal batch (tanpa memuat model pendaftaran), sedangkan daftar
         // halaman dimuat per halaman dari SQL — bukan ->get() semua baris.
-        $intakeDates = Registration::query()
+        // wave-18 L3-TERBUKTI-3: agregat per grup (bukan get semua baris
+        // pending/confirmed tiap request halaman). Fase ditentukan per
+        // grup dari tanggal ISO/label — sama seperti blok enrolled di
+        // bawah. Menghindari muat-semua yang tumbuh linear.
+        $intakeRows = Registration::query()
             ->whereIn('status', [Registration::STATUS_PENDING, Registration::STATUS_CONFIRMED])
-            ->selectRaw("COALESCE(NULLIF(TRIM(batch_start_date), ''), '') AS bs, COALESCE(NULLIF(TRIM(batch_end_date), ''), '') AS be, batch_label")
+            ->selectRaw('batch_label, batch_start_date, batch_end_date, COUNT(*) AS c')
+            ->groupBy('batch_label', 'batch_start_date', 'batch_end_date')
             ->get();
-        $activeIntakeCount = Registration::query()
-            ->whereIn('status', [Registration::STATUS_PENDING, Registration::STATUS_CONFIRMED])
-            ->count();
-        $overdueIntakeCount = $intakeDates->filter(function ($dates) use ($todayIso): bool {
-            $range = $dates->bs !== '' && $dates->be !== ''
-                ? ['startDate' => $dates->bs, 'endDate' => $dates->be]
-                : $this->schedule->parseBatchLabelDates((string) $dates->batch_label);
+        $activeIntakeCount = 0;
+        $overdueIntakeCount = 0;
+        foreach ($intakeRows as $irow) {
+            $c = (int) $irow->c;
+            $activeIntakeCount += $c;
+            $range = ((string) ($irow->batch_start_date ?? '') !== '' && (string) ($irow->batch_end_date ?? '') !== '')
+                ? ['startDate' => trim((string) $irow->batch_start_date), 'endDate' => trim((string) $irow->batch_end_date)]
+                : $this->schedule->parseBatchLabelDates((string) $irow->batch_label);
 
-            return $this->schedule->classifyBatchPhase($range, $todayIso) === 'past';
-        })->count();
+            if ($this->schedule->classifyBatchPhase($range, $todayIso) === 'past') {
+                $overdueIntakeCount += $c;
+            }
+        }
 
         // OPFOR101-03: banner dihitung dari agregat count per grup (tanpa
         // memuat model peserta). Fase per grup ditentukan dari tanggal ISO
@@ -229,13 +237,19 @@ class RegistrationAdminController extends Controller
 
         $filename = $filenamePrefix.'-'.now()->format('Ymd-His').'.csv';
 
+        // wave-18 L3-TERBUKTI-2: hitung SEKALI. Sebelumnya
+        // $rows->count() (LazyCollection: traversal penuh + filter PHP)
+        // dipanggil dua kali untuk log+audit, lalu stream men-traversal
+        // lagi — 3x scan penuh per ekspor.
+        $count = $rows->count();
+
         Log::info('registration.exported', [
             'uid' => (string) $request->user()?->uid,
             'ip' => $request->ip(),
             'scope' => $scope !== '' ? $scope : 'all',
             'filter' => $filter,
             'batchKey' => $batchKey,
-            'count' => $rows->count(),
+            'count' => $count,
             'filename' => $filename,
         ]);
 
@@ -243,7 +257,7 @@ class RegistrationAdminController extends Controller
             'scope' => $scope !== '' ? $scope : 'all',
             'filter' => $filter,
             'batchKey' => $batchKey,
-            'rows' => $rows->count(),
+            'rows' => $count,
             'filename' => $filename,
         ]);
 

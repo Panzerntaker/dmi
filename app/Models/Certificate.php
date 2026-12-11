@@ -134,7 +134,17 @@ class Certificate extends Model
 
     protected static function booted(): void
     {
+        // wave-18 L5-01: flush key yang BENAR-BENAR dipakai resolver
+        // (v2 per-config hash), bukan konstanta mati v1. Tanpa ini cert
+        // baru-dicabut tetap tampil sebagai contoh sampai TTL 10 menit.
         $flush = static function (): void {
+            $configured = array_values(array_filter(array_map(
+                static fn ($id): string => trim((string) $id),
+                (array) config('dmi.verify_samples', [])
+            ), static fn (string $id): bool => $id !== ''));
+            if ($configured !== []) {
+                Cache::forget('dmi:public:verify_samples:v2:'.sha1(implode('|', $configured)));
+            }
             Cache::forget(self::CACHE_SAMPLES_KEY);
         };
 

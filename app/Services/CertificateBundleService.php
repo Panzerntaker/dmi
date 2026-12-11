@@ -31,7 +31,10 @@ class CertificateBundleService
         // wave-17 H3-03: BOM/VT/FF/NBSP/NUL sebelum formula juga bypass
         // — spreadsheet membuang prefix kontrol itu lalu mengeksekusi
         // sel = formula. Uji terhadap teks yang sudah dibersihkan.
-        if ($text !== '' && preg_match('/^(?:\xEF\xBB\xBF)?(?:[\x00-\x20\x0B\x0C\xC2\xA0]| )*[=+\-@]/', $text) === 1) {
+        // wave-18 L3-DUGAAN-1: tambahkan zero-width/Unicode whitespace
+        // (U+200B ZWSP, U+FEFF, U+0085 NEL, U+202E bidi) ke kelas prefix —
+        // hardening murah untuk sel yang diawali karakter tak-tampak.
+        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|\x{200B}|[\x00-\x20\x0B\x0C\xA0])*?[=+\-@|%]/u', $text) === 1) {
             return "'".$text;
         }
 

@@ -52,9 +52,34 @@ final class LoginLockout
      */
     public const WINDOW_SECONDS = 600;
 
+    /**
+     * Normalisasi kunci email: NFKC + lowercase + trim. MariaDB
+     * utf8mb4_unicode_ci menyamakan NFC≡NFD dan İ≡i saat lookup akun
+     * (wave-18 L1-F1), jadi kunci lockout WAJIB menyamakan keduanya —
+     * tanpa ini penyerang mengunci bucket varian lalu login bebas
+     * lewat varian lain. intl selalu tersedia (dependensi NFKC legacy).
+     */
+    public static function normalizeEmail(string $email): string
+    {
+        $email = trim($email);
+        if (class_exists(\Normalizer::class)) {
+            $normalized = \Normalizer::normalize($email, \Normalizer::FORM_KC);
+            if ($normalized !== false) {
+                $email = $normalized;
+            }
+        }
+
+        // wave-18: mb_strtolower (strtolower byte-wise tidak menurunkan
+        // É/İ). İ (U+0130) dipetakan eksplisit ke i menyamai folding
+        // utf8mb4_unicode_ci yang terbukti di lane 1.
+        $email = strtr($email, ["\u{0130}" => 'i']);
+
+        return mb_strtolower($email, 'UTF-8');
+    }
+
     private static function failKey(string $email): string
     {
-        return 'login-fail:'.sha1(strtolower(trim($email)));
+        return 'login-fail:'.sha1(self::normalizeEmail($email));
     }
 
     private static function untilKey(string $email): string
@@ -111,7 +136,7 @@ final class LoginLockout
         // write) sehingga kegagalan konkuren hilang sebelum ambang.
         // Bungkus dengan lock bila store mendukungnya; database store
         // sudah atomik namun lock tetap aman (block pendek).
-        $lock = Cache::lock('lockout:'.sha1(strtolower(trim($email))), 5);
+        $lock = Cache::lock('lockout:'.sha1(self::normalizeEmail($email)), 5);
         try {
             $lock->block(3);
         } catch (\Throwable) {

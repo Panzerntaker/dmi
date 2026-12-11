@@ -326,6 +326,6 @@
 
 @push('scripts')
     <script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}"></script>
-<script type="application/json" id="cert-program-data">@json($programs->map(fn ($prog) => ['title' => $prog->title, 'code' => $prog->reg_code, 'unit' => $prog->unit_group])->values())</script>
+<script type="application/json" nonce="@cspNonce" id="cert-program-data">@json($programs->map(fn ($prog) => ['title' => $prog->title, 'code' => $prog->reg_code, 'unit' => $prog->unit_group])->values())</script>
     <script src="{{ asset('js/admin-certificates.js') }}?v={{ filemtime(public_path('js/admin-certificates.js')) }}" defer></script>
 @endpush

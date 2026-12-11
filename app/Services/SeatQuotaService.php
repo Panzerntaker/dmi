@@ -153,6 +153,10 @@ class SeatQuotaService
         // Jangan pernah melewati kapasitas asli. Tanpa batas ini, pelepasan
         // yang tidak berpasangan dengan klaim membuat batch "menciptakan"
         // kursi baru (pernah terjadi: 22 -> 25).
+        // wave-18 L2 (disaring): capacity 0 = "tidak ditetapkan"
+        // (default migrasi 000016), bukan kuota nol. Plafon keras
+        // seats < capacity hanya bila capacity > 0 ditetapkan;
+        // batch legacy tanpa capacity tetap melepas kursi.
         if ((int) $batch->capacity > 0) {
             DB::table('program_batches')
                 ->where('id', $batch->getKey())
