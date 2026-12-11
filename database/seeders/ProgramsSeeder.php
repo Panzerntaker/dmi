@@ -4,7 +4,6 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * Sumber data program: database/seed-data/seed-programs.json.
@@ -108,27 +107,5 @@ class ProgramsSeeder extends Seeder
         $decoded = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
 
         return $decoded;
-    }
-
-    /**
-     * Placeholder uid dipakai bila seeder dijalankan tanpa akun admin.
-     */
-    public static function fallbackUid(): string
-    {
-        return 'seed-dmi';
-    }
-
-    /**
-     * Kode registrasi program berbasis inisial judul (dipakai sertifikat).
-     */
-    public static function regCodeFor(string $programId): string
-    {
-        foreach (self::programs() as $program) {
-            if (($program['id'] ?? null) === $programId) {
-                return (string) $program['regCode'];
-            }
-        }
-
-        return Str::upper(Str::substr($programId, 0, 2));
     }
 }

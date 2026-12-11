@@ -80,7 +80,7 @@
 
     @if(empty($groups))
         <div class="admin-panel" style="padding: 44px 20px; text-align: center;">
-            <div class="u-fs-14px-fw-600-c-vink">
+            <div class="u-fs-14-600">
                 Belum ada peserta enrolled yang cocok dengan filter ini
             </div>
             <p class="muted" style="font-size: 12px; max-width: 440px; margin: 6px auto 0;">
@@ -161,11 +161,11 @@
                                         {{ $r->reg_code }}
                                     </td>
                                     <td>
-                                        <div class="u-fw-600-c-vink">{{ $r->full_name }}</div>
-                                        <div class="muted u-fs-11d5px" >{{ $r->email }} &middot; {{ $r->phone }}</div>
+                                        <div class="u-fw-600-ink">{{ $r->full_name }}</div>
+                                        <div class="muted u-fs-11-5" >{{ $r->email }} &middot; {{ $r->phone }}</div>
                                     </td>
                                     <td>
-                                        <div class="u-c-vink-soft">{{ $r->affiliation }}</div>
+                                        <div class="u-ink-soft">{{ $r->affiliation }}</div>
                                         <div class="mono" style="font-weight: 600; color: var(--ink); margin-top: 2px;">
                                             Rp {{ number_format($r->total_price, 0, ',', '.') }}
                                         </div>
@@ -189,7 +189,7 @@
                                             </form>
                                         </div>
                                     </td>
-                                    <td class="u-ta-right-ws-nowrap">
+                                    <td class="u-cell-nowrap">
                                         @if($r->scheme === 'bnsp')
                                             <div style="display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px;">
                                                 @if($certAlreadyIssued)

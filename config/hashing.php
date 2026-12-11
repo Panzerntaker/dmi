@@ -30,8 +30,9 @@ return [
     | Test `test_login_takes_similar_time_for_unknown_email` menjaga ini.
     |
     | Hash lama (m=65536) tetap bisa diverifikasi karena parameternya
-    | tersimpan di dalam string hash; `rehash_on_login` akan menaikkannya
-    | ke parameter baru saat pengguna berikutnya masuk.
+    | tersimpan di dalam string hash. Kenaikan parameter TIDAK otomatis:
+    | kedua jalur login memeriksa Hash::needsRehash() secara manual dan
+    | me-rehash eksplisit (lihat AuthController web/api).
     */
 
     'driver' => env('HASH_DRIVER', 'argon2id'),

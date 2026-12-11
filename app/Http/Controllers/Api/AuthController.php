@@ -170,14 +170,8 @@ class AuthController extends Controller
                 // disentuh worker, bukan request (OPFOR100-03). Queue sync
                 // (test lokal) menjalankan job inline.
                 try {
-                    dispatch(function () use ($user, $budget): void {
-                        try {
-                            $user->sendEmailVerificationNotification();
-                        } catch (\Throwable $e) {
-                            report($e);
-                            $budget->refund();
-                        }
-                    })->onConnection('database');
+                    // Wave-12 lane 1: Job class, payload userId saja.
+                    dispatch(new \App\Jobs\SendVerificationEmailJob((int) $user->getKey()))->onConnection('database');
                 } catch (\Throwable $e) {
                     report($e);
                     $budget->refund();
@@ -364,19 +358,9 @@ class AuthController extends Controller
             // SMTP sementara jalur asing langsung 200 — delta terlihat klien
             // walau pad terminate 2.3 dtk (80-05 sisa). Job gagal/terdaftar:
             // refund SATU kali di titik yang sama seperti cabang sinkron.
-            $status = null;
             try {
-                dispatch(function () use ($email, $budget, &$status): void {
-                    try {
-                        $status = Password::sendResetLink(['email' => $email]);
-                    } catch (\Throwable $e) {
-                        report($e);
-                        $status = null;
-                    }
-                    if ($status !== Password::RESET_LINK_SENT) {
-                        $budget->refund();
-                    }
-                })->onConnection('database');
+                // Wave-12 lane 1: Job class — &$status/unset dibuang.
+                dispatch(new \App\Jobs\SendPasswordResetLinkJob($email))->onConnection('database');
             } catch (\Throwable $e) {
                 report($e);
                 $budget->refund();
@@ -386,7 +370,6 @@ class AuthController extends Controller
             // dulu email terdaftar yang diminta dua kali membalas 429 sementara email
             // asing selalu 200 — itu oracle. Throttle broker tetap berjalan diam-diam
             // (tidak mengirim ulang), sementara klien selalu melihat 200 yang sama.
-            unset($status);
         }
 
         // Samakan waktu respons kedua cabang (TEMUAN: TIMING-ENUM-FORGOT).

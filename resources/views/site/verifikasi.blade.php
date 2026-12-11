@@ -27,7 +27,7 @@
                 </div>
             </div>
 
-            <form class="verify-form-wrap u-mb-14px" method="GET" action="{{ route('verifikasi') }}" >
+            <form class="verify-form-wrap u-mb-14" method="GET" action="{{ route('verifikasi') }}" >
                 <div class="verify-form">
                     <input
                         type="text"
@@ -192,7 +192,7 @@
                             </div>
                             <div>
                                 <dt>No. Registrasi BNSP</dt>
-                                <dd class="u-ff-vfont-mono">{{ $certificate->reg_bnsp }}</dd>
+                                <dd class="u-mono">{{ $certificate->reg_bnsp }}</dd>
                             </div>
                             <div>
                                 <dt>Masa Berlaku</dt>
@@ -212,7 +212,7 @@
                             </div>
                             <div>
                                 <dt>Versi Template</dt>
-                                <dd class="u-ff-vfont-mono">{{ $certificate->template_version ?: '—' }}</dd>
+                                <dd class="u-mono">{{ $certificate->template_version ?: '—' }}</dd>
                             </div>
                         </dl>
 

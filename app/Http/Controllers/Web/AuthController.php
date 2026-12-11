@@ -251,14 +251,9 @@ class AuthController extends Controller
 
             if ($budget->reserve()) {
                 try {
-                    dispatch(function () use ($newUser, $budget): void {
-                        try {
-                            $newUser->sendEmailVerificationNotification();
-                        } catch (\Throwable $e) {
-                            report($e);
-                            $budget->refund();
-                        }
-                    })->onConnection('database');
+                    // Wave-12 lane 1: Job class (payload userId saja; closure+
+                    // objek MailBudget diserialisasi diganti SendVerificationEmailJob).
+                    dispatch(new \App\Jobs\SendVerificationEmailJob((int) $newUser->getKey()))->onConnection('database');
                 } catch (\Throwable $e) {
                     report($e);
                     $budget->refund();
@@ -379,27 +374,14 @@ class AuthController extends Controller
             // membuat jalur terdaftar membayar token+SMTP di request.
             // Refund tetap satu titik (di dalam job / catch push).
             $forgotEmail = Str::lower(trim((string) $data['email']));
-            $status = null;
             try {
-                dispatch(function () use ($forgotEmail, $budget, &$status): void {
-                    try {
-                        $status = Password::sendResetLink(['email' => $forgotEmail]);
-                    } catch (\Throwable $e) {
-                        // Kegagalan infra (mis. tabel token hilang) tidak boleh
-                        // menjadi 500 + SQLSTATE: kontrak "pesan seragam" runtuh.
-                        report($e);
-                        $status = null;
-                    }
-                    if ($status !== Password::RESET_LINK_SENT) {
-                        $budget->refund();
-                    }
-                })->onConnection('database');
+                // Wave-12 lane 1: Job class — &$status/unset dibuang (tak pernah
+                // terbaca di proses request; refund tepat 1x di handle()).
+                dispatch(new \App\Jobs\SendPasswordResetLinkJob($forgotEmail))->onConnection('database');
             } catch (\Throwable $e) {
                 report($e);
                 $budget->refund();
             }
-
-            unset($status);
         }
 
         $withinBudget = $reserved;

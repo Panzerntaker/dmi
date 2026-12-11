@@ -1,0 +1,33 @@
+# /etc/systemd/system/dmi-queue-worker.service
+#
+# Daemon lama `queue:work` — BUKAN oneshot+timer seperti dmi-scheduler.
+# Jangan tiru Type=oneshot/TimeoutStartSec=5min milik scheduler di sini,
+# dan jangan tambahkan KillMode=process (peringatan di dmi-scheduler.service
+# hanya berlaku untuk schedule:run ->runInBackground()).
+#
+# --timeout=60 HARUS < retry_after database (90 dtk, config/queue.php);
+# >= retry_after membuat job dieksekusi dua kali. --max-time=3600 membuat
+# worker mendaur ulang diri tiap jam (systemd me-restart), membatasi
+# kebocoran memori di bawah MemoryMax pada STB 1,8 GB.
+[Unit]
+Description=Laravel queue worker (Dharma Masagi TUK)
+Documentation=file:///var/www/dharmasagi/DEPLOY.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/dharmasagi
+ExecStart=/usr/bin/php8.3 artisan queue:work database --sleep=3 --tries=3 --timeout=60 --max-time=3600
+Restart=always
+RestartSec=5
+Nice=10
+MemoryMax=192M
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dmi-queue-worker
+
+[Install]
+WantedBy=multi-user.target

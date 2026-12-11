@@ -119,11 +119,11 @@
                             <div class="mono" style="font-size: 11px; font-weight: 600; color: var(--accent-ink);">
                                 {{ $r->reg_code }}
                             </div>
-                            <div class="u-fw-600-c-vink-mt-2px">{{ $r->full_name }}</div>
-                            <div class="muted u-fs-11d5px" >{{ $r->email }} &middot; {{ $r->phone }}</div>
+                            <div class="u-fw-600-ink-mt-2">{{ $r->full_name }}</div>
+                            <div class="muted u-fs-11-5" >{{ $r->email }} &middot; {{ $r->phone }}</div>
                         </td>
                         <td>
-                            <div class="u-fw-500-c-vink">{{ $r->program_title }}</div>
+                            <div class="u-fw-500-ink">{{ $r->program_title }}</div>
                             <div style="font-size: 11.5px; color: var(--ink-soft);">{{ $r->batch_label }} &middot; {{ $r->batch_place }}</div>
                             <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px;">
                                 <span class="muted" style="font-size: 11px;">{{ $r->affiliation }}</span>
@@ -165,7 +165,7 @@
                                 </div>
                             </form>
                         </td>
-                        <td class="u-ta-right-ws-nowrap">
+                        <td class="u-cell-nowrap">
                             <div style="display: inline-flex; flex-direction: column; align-items: flex-end; gap: 6px;">
                                 @if($overdue && $nextBatch !== null)
                                     <form method="POST" action="{{ route('admin.registrations.reschedule', $r->reg_code) }}">

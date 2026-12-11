@@ -14,8 +14,4 @@ return [
         'url' => env('APP_URL').'/reset-password',
     ],
 
-    'expire' => 60,
-
-    'throttle' => 60,
-
 ];

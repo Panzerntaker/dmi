@@ -73,7 +73,7 @@ class SecurityHeaders
 
             // Halaman ber-sesi / memuat data pribadi tidak boleh tersimpan di
             // cache bersama, proxy, maupun disk browser.
-            if ($request->is('masuk', 'daftar-akun', 'lupa-password', 'reset-password', 'akun', 'akun/*', 'admin', 'admin/*', 'verifikasi')) {
+            if ($request->is('masuk', 'daftar-akun', 'lupa-password', 'reset-password', 'reset-password/*', 'email/*', 'akun', 'akun/*', 'admin', 'admin/*', 'verifikasi')) {
                 $response->headers->set('Cache-Control', 'no-store, private');
             }
         }

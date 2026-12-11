@@ -67,8 +67,8 @@ DB_CONNECTION=sqlite
 DB_DATABASE=/var/www/dharmasagi/database/database.sqlite
 SESSION_DRIVER=file
 SESSION_SECURE_COOKIE=false   # wajib false: node diakses lewat HTTP/Tailscale
-CACHE_STORE=file
-QUEUE_CONNECTION=sync
+CACHE_STORE=database
+QUEUE_CONNECTION=database
 ADMIN_EMAIL=hans@dharmasagi.local
 ADMIN_PASSWORD=<isi>
 ADMIN_NAME="Hans Administrator"
@@ -157,9 +157,12 @@ driver `file`. `database` baru masuk akal setelah pindah ke MySQL/Postgres.
 Kalau kelak pindah ke Redis: `SESSION_DRIVER=redis`, `CACHE_STORE=redis`,
 `QUEUE_CONNECTION=redis`.
 
-Queue masih `sync` dan `MAIL_MAILER=log`. Begitu SMTP diisi, pindahkan
-pengiriman email (reset password, verifikasi) ke queue database + jalankan
-worker, supaya SMTP yang lambat tidak menahan worker FPM.
+Queue memakai koneksi `database` + worker `dmi-queue-worker` (§6b), supaya
+SMTP yang lambat tidak menahan worker FPM. `MAIL_MAILER=log` tetap sampai
+SMTP diisi; job yang mengantre tanpa worker menumpuk di tabel `jobs`.
+Cache memakai store `database` (bukan `file`): increment file tidak atomik
+sehingga penghitung lockout/verification bisa kehilangan update di bawah
+banyak worker FPM. Sesi tetap `file` (§5a di atas).
 
 ## 6. Deploy ulang
 
@@ -202,6 +205,34 @@ hasil perintah root menjadi milik root dan `www-data` gagal menulis
 (`LockableFile.php: Failed to open stream: Permission denied` → unit scheduler
 gagal start). Setelah perintah artisan manual sebagai root, jalankan
 `chown -R www-data:www-data storage bootstrap/cache`.
+
+
+### 6b. Queue worker (email transaksional)
+
+Unit `dmi-queue-worker.service` ada di `deploy/`. Prasyarat di `.env` server:
+`QUEUE_CONNECTION=database` dan `CACHE_STORE=database` (tabel `jobs`/`cache`
+sudah dibuat migrasi). Setelah mengubah `.env`: `php8.3 artisan config:clear`,
+`php8.3 artisan config:cache`, `systemctl reload php8.3-fpm`. Pasang sekali:
+
+```bash
+install -m 644 deploy/dmi-queue-worker.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now dmi-queue-worker
+```
+
+Worker adalah daemon `Type=simple` dengan `Restart=always` — **bukan**
+oneshot seperti scheduler: tidak ada `.timer`, berhenti/terbunuh nanti
+dinyalakan lagi oleh systemd. `--max-time=3600` membuat worker mendaur ulang
+diri tiap jam (restart di journal itu normal, bukan galat);
+`--timeout=60` harus tetap < `retry_after` 90 detik (`config/queue.php`).
+
+Jangan jalankan `php artisan` sebagai root (lihat §6a): unit ini berjalan
+sebagai `www-data` (`MemoryMax=192M`).
+
+Cek cepat: `systemctl status dmi-queue-worker`,
+`journalctl -u dmi-queue-worker -n 20 --no-pager`, lalu antrean harus
+terkuras — `php8.3 artisan queue:monitor` dan tinker
+`DB::table('jobs')->count()` menuju 0. Uji satu reset kata sandi end-to-end
+sebelum mengaktifkannya di jam sibuk; jangan aktifkan diam-diam.
 
 ## 7. Verifikasi
 

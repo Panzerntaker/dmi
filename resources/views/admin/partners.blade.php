@@ -4,7 +4,7 @@
 @section('tab_label', 'Mitra Institusi')
 
 @section('admin_content')
-    <div class="u-mb-16px">
+    <div class="u-mb-16">
         <h2 style="font-size: 16px; font-weight: 700; color: var(--ink); margin: 0;">
             Kelola Mitra Institusi ({{ $partners->count() }})
         </h2>

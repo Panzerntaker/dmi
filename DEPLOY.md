@@ -259,22 +259,28 @@ php artisan event:cache
 php artisan optimize
 ```
 
-Cache driver `file` (bukan Redis) agar tidak menambah proses.
+Cache store `database` (`CACHE_STORE=database`; tabel `cache`/`cache_locks`
+di migrasi `0001_01_01_000001`) agar tidak menambah proses Redis. Bukan
+`file`: `FileStore::increment()` adalah read-modify-write tanpa kunci,
+sehingga penghitung `LoginLockout`/verification bisa kehilangan update
+(TODO100 #10). Sesi tetap `file` di SQLite.
 
-**Queue: TIDAK ada worker di STB.** `QUEUE_CONNECTION=sync` dan tidak ada unit
-systemd worker (cek: `systemctl list-units | grep -i queue`). Karena itu kedua
-email transaksional dikirim di jalur request:
-
-- reset kata sandi → `defer()` ke fase terminate (respons sudah terkirim lebih
-  dulu), dengan try/catch + `report()` supaya kegagalan SMTP tidak menjadi 500;
-- verifikasi email → sinkron, dibungkus try/catch yang sama.
+**Queue: worker systemd `dmi-queue-worker`** (`deploy/dmi-queue-worker.service`:
+`php artisan queue:work database --sleep=3 --tries=3 --timeout=60
+--max-time=3600`, `Restart=always`, `MemoryMax=192M`, user `www-data`).
+Pasang sekali: `sudo cp deploy/dmi-queue-worker.service /etc/systemd/system/`,
+`sudo systemctl daemon-reload && sudo systemctl enable --now dmi-queue-worker`,
+setelah `QUEUE_CONNECTION=database`. Kedua email transaksional (reset kata
+sandi + verifikasi email) diantrekan eksplisit `->onConnection('database')`
+dari request (SMTP disentuh worker, bukan request), dengan fallback berikut
+bila worker belum aktif: job menumpuk di tabel `jobs` sampai worker jalan.
 
 `MAIL_TIMEOUT=10` menjaga satu koneksi SMTP yang menggantung tidak menahan
-worker FPM terlalu lama. Kalau volume email naik dan worker mau diaktifkan:
-tambahkan unit systemd `dmi-queue.service` (`php artisan queue:work
---sleep=3 --tries=2 --max-time=3600`), ubah `QUEUE_CONNECTION=database`, lalu
-smoke-test satu reset end-to-end **sebelum** mengaktifkannya di jam sibuk.
-Jangan mengaktifkan worker diam-diam.
+worker terlalu lama. `--timeout=60` wajib < `retry_after` (90) di
+`config/queue.php`. Smoke-test satu reset end-to-end **sebelum**
+mengaktifkannya di jam sibuk. Jangan mengaktifkan worker diam-diam.
+Verifikasi: `systemctl status dmi-queue-worker`, `journalctl -u dmi-queue-worker`,
+`php artisan queue:monitor`, `DB::table('jobs')->count()` menuju 0.
 
 Satukan dengan systemd (opsional) atau cron `schedule:run`:
 
@@ -392,7 +398,7 @@ Pesan UI seragam secara desain (anti-enumerasi); diagnosa dari sinyal server, be
 1. **Kirim bisa tidak?** `config('mail.delivery_configured')` via tinker. Bila `false`, periksa `.env`: `MAIL_MAILER=smtp` (bukan `log`/`array`/`failover`), `MAIL_HOST`/`MAIL_USERNAME`/`MAIL_PASSWORD` terisi, `MAIL_FROM_ADDRESS` bukan domain gratis. Alasan tiap syarat tertulis di komentar blok `delivery_configured` pada `config/mail.php`.
 2. **Tautan publik?** `(new \App\Support\PasswordResetAvailability)->reason()` via tinker — kosong berarti tersedia. Pesan "`APP_URL` belum memakai domain publik" berarti host berupa IP/`localhost`/`.local`/`.internal` — semua IP ditolak. Perbaiki `APP_URL` ke domain publik.
 3. **Budget?** `$b->remaining()` = 0 berarti reservasi ditolak: tidak ada token dan tidak ada job (skenario A).
-4. **Worker jalan?** `DB::table('jobs')->count()` yang naik tanpa pengiriman = tidak ada worker. Cek `systemctl list-units | grep -i queue`. Bila belum ada: buat unit `dmi-queue.service` (`php artisan queue:work --sleep=3 --tries=2 --max-time=3600`), pastikan `QUEUE_CONNECTION=database`, smoke-test satu reset end-to-end **sebelum** jam sibuk. Pantau dengan `php artisan queue:monitor`.
+4. **Worker jalan?** `DB::table('jobs')->count()` yang naik tanpa pengiriman = tidak ada worker. Cek `systemctl list-units | grep -i queue`. Bila belum ada: pasang unit `dmi-queue-worker` (`deploy/dmi-queue-worker.service`: `queue:work database --sleep=3 --tries=3 --timeout=60 --max-time=3600`), pastikan `QUEUE_CONNECTION=database`, smoke-test satu reset end-to-end **sebelum** jam sibuk. Pantau dengan `php artisan queue:monitor`.
 5. **Token dibuat?** Bila worker jalan, periksa `DB::table('password_reset_tokens')->where('email', '...')->exists()`. Tidak ada baris padahal job terproses: broker men-throttle pengiriman ulang diam-diam — tunggu sebelum meminta ulang.
 6. **SMTP/provider?** Cari exception di `storage/logs/laravel-*.log`; di dashboard provider pastikan event diterima (bukan bounce/spam — skenario C).
 7. **Sisi penerima.** Folder spam/promotions dan ejaan alamat.
