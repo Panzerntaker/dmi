@@ -150,3 +150,8 @@ Total: 100. Dikerjakan per lane; item [H] tidak dieksekusi tanpa keputusan Hans.
 - Test sadar diubah: OrchBatchLabelUniqueMigrationTest (registrasi tetap di label dasar), OrchBootstrapAdminApiDeleteTest (seeder yatim via model), OrchTodo100RegressionTest (paid-cancel POLICY).
 - Gate: migrate:fresh sqlite exit 0; bash -n deploy OK; paratest lihat commit.
 - TIDAK disentuh: [H] #6/#22/#24/#33/#74/#39/#40/#88/#89, .github/, prod STB.
+
+## Wave-16 Lane8 @2026-12-11 — Purge total SQLite STB
+- Off-box archive ke /home/hansa/backups-stb-archive/ (chmod 600): dmi-20261211-135054.tar.gz.enc sha256 ff405ed8.. + pre-mariadb-frozen.sqlite sha256 4e7bca01.. — sumber=tujuan cocok.
+- Terhapus STB: database.sqlite, pre-mariadb-final.sqlite, pre-mariadb-frozen.sqlite, backup era SQLite dmi-20261210-023208 + dmi-20261211-023040. Backup MariaDB 132638/134423/135054/135333 utuh.
+- Purge php8.3-sqlite3+sqlite3 (737kB freed); autoremove 0 remove; libsqlite3-0:arm64 TETAP ii. Post-purge: php -m sqlite kosong, find *.sqlite* kosong, smoke origin 7/7 200, schedule:run+backup exit 0, laravel/journal sqlite error 0. immediateSqliteConnection & MigrateSqliteToMariaDb tetap di repo.
