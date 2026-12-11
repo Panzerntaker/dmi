@@ -23,7 +23,7 @@
     }
 
     // Salin teks ke clipboard (email asesor, nomor registrasi, hash)
-    document.querySelectorAll('[data-copy]').forEach(function (btn) {
+    document.querySelectorAll('[data-copy], [data-copy-b64]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             var value = btn.getAttribute('data-copy') || '';
             var encoded = btn.getAttribute('data-copy-b64');
@@ -492,14 +492,16 @@
                     if (!window.DmiCert) return;
                     return window.DmiCert.renderToWebp(cert).then(function (webp) {
                         var isRevoked = cert.status === 'revoked';
+                        var isExpired = cert.expired === true;
+                        var isBad = isRevoked || isExpired;
                         var privacyBadge = cert.holderMasked
                             ? ' <span class="verify-privacy-note">Privasi UU PDP · Disamarkan sebagian</span>'
                             : '';
                         vResult.innerHTML =
-                            '<div class="verify-result-card ' + (isRevoked ? 'verify-result-card--revoked' : '') + '">' +
+                            '<div class="verify-result-card ' + (isBad ? 'verify-result-card--revoked' : '') + '">' +
                             '<div class="verify-result-card__head">' +
-                            '<span style="font-size:12px;font-weight:600;color:' + (isRevoked ? 'var(--danger)' : 'var(--ok)') + '">' +
-                            (isRevoked ? 'Sertifikat Dicabut (Revoked)' : 'Terverifikasi / Sertifikat BNSP Valid') + '</span>' +
+                            '<span style="font-size:12px;font-weight:600;color:' + (isBad ? 'var(--danger)' : 'var(--ok)') + '">' +
+                            (isRevoked ? 'Sertifikat Dicabut (Revoked)' : (isExpired ? 'Sertifikat Kedaluwarsa' : 'Terverifikasi / Sertifikat BNSP Valid')) + '</span>' +
                             '<span class="mono" style="color:var(--ink);font-size:12px">' + escHtml(cert.certId) + '</span></div>' +
                             '<div class="verify-result-card__body">' +
                             '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">' +

@@ -119,8 +119,11 @@ Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 've
 // Tanpa itu, tautan verifikasi tidak pernah sampai dan mengunci peserta di
 // luar portalnya sendiri. Dipasang pada area akun + aksi yang menyentuh kursi,
 // bukan pada pendaftaran anonim (calon peserta belum punya akun).
+// wave-13: /keluar di LUAR verified.if_enforced — pengguna belum
+// terverifikasi harus tetap bisa logout (kalau tidak, terjebak login).
+Route::post('/keluar', [AuthController::class, 'destroy'])->middleware('auth')->name('logout');
+
 Route::middleware(['auth', 'verified.if_enforced'])->group(function (): void {
-    Route::post('/keluar', [AuthController::class, 'destroy'])->name('logout');
     Route::get('/akun', [AuthController::class, 'portal'])->name('account');
     Route::patch('/akun/pendaftaran/{regCode}/batal', [AuthController::class, 'cancelRegistration'])
         ->where('regCode', '[A-Za-z0-9\-]+')

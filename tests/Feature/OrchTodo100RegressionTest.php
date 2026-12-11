@@ -72,6 +72,9 @@ class OrchTodo100RegressionTest extends TestCase
         $this->assertStringContainsString('max-age=', $cc, 'GET /api/programs harus membawa Cache-Control.');
     }
 
+    // wave-13 POLICY CHANGE: paid tidak bisa cancel mandiri (web+API).
+    // Test lama mengharapkan cancelled+seat kembali — dibalik disengaja
+    // per instruksi manager Lane5 Bug4 (flash lama berbohong untuk paid).
     public function test_web_cancel_of_paid_registration_releases_seat(): void
     {
         $user = User::factory()->create(['email' => 'batal.paid@gmail.com']);
@@ -114,9 +117,10 @@ class OrchTodo100RegressionTest extends TestCase
         $this->actingAs($user)
             ->from('/akun')
             ->patch('/akun/pendaftaran/'.$reg->reg_code.'/batal')
-            ->assertRedirect();
+            ->assertSessionHasErrors('registration');
 
-        $this->assertSame(Registration::STATUS_CANCELLED, $reg->fresh()->status);
-        $this->assertSame(5, (int) $program->batches()->first()->seats);
+        // wave-13: status tetap paid, kursi tidak kembali (seats tetap 4).
+        $this->assertSame(Registration::STATUS_PAID, $reg->fresh()->status);
+        $this->assertSame(4, (int) $program->batches()->first()->seats);
     }
 }

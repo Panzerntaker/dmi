@@ -213,7 +213,7 @@
                         </button>
 
                         <form method="POST" action="{{ route('admin.programs.destroy', $p->id) }}"
-                              data-confirm="Hapus program {{ addslashes($p->title) }}?">
+                              data-confirm="Hapus program {{ $p->title }}?">
                             @csrf
                             @method('DELETE')
                             <button type="submit"

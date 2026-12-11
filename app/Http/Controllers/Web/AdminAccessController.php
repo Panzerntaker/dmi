@@ -34,15 +34,18 @@ class AdminAccessController extends Controller
         $email = strtolower(trim((string) $data['email']));
         $user = User::query()->where('email', $email)->first();
 
-        if ($user === null && empty(trim((string) ($data['uid'] ?? '')))) {
+        // wave-13: akun WAJIB ada (paritas API). Dulu uid bebas dari body
+        // bisa membuat baris allowlist untuk uid yang email-nya milik orang
+        // lain; promosi hanya lewat uid akun yang sudah terdaftar.
+        if ($user === null) {
             throw ValidationException::withMessages([
-                'email' => 'Email belum terdaftar sebagai akun pengguna. Minta pengguna mendaftar di /masuk terlebih dahulu atau isi UID.',
+                'email' => 'Email belum terdaftar sebagai akun pengguna. Minta pengguna mendaftar di /masuk terlebih dahulu.',
             ]);
         }
 
-        $uid = $user?->uid ?: trim((string) $data['uid']);
+        $uid = $user->uid;
 
-        if (Admin::query()->where('email', $email)->orWhere('uid', $uid)->exists()) {
+        if (Admin::query()->where('uid', $uid)->exists()) {
             throw ValidationException::withMessages([
                 'email' => 'Akun ini sudah terdaftar dalam allowlist administrator.',
             ]);
@@ -129,6 +132,16 @@ class AdminAccessController extends Controller
         if ($user === null) {
             throw ValidationException::withMessages([
                 'email' => 'Belum ada akun dengan email '.$email.'. Minta pengguna mendaftar di /daftar-akun lebih dulu.',
+            ]);
+        }
+
+        // wave-13: akun administrator utama (bootstrap yatim) tidak dapat
+        // disetel dari panel — jalur pemulihan darurat (seeder/DB) saja.
+        // Admin lain menyetel kata sandi sendiri tetap sah (dirusak oleh
+        // OrchSessionForgetHashTest yang disengaja).
+        if ((string) $user->uid === 'super-admin-bootstrap') {
+            throw ValidationException::withMessages([
+                'email' => 'Kata sandi akun administrator tidak dapat disetel dari panel ini. Gunakan jalur pemulihan darurat (seeder/DB).',
             ]);
         }
 

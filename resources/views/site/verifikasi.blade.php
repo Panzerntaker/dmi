@@ -230,10 +230,12 @@
 
                 {{-- Pratinjau Diploma HTML Autentik (SSR / Cetak / Fallback tanpa JS) --}}
                 <article class="cert" id="kartu-sertifikat">
-                    @if ($certificate->status === 'active')
-                        <span class="cert__stamp">● TERVERIFIKASI — SERTIFIKAT AKTIF</span>
-                    @else
+                    @if ($certificate->status === 'revoked')
                         <span class="cert__stamp cert__stamp--revoked">● SERTIFIKAT DICABUT (REVOKED)</span>
+                    @elseif ($certificate->isExpired())
+                        <span class="cert__stamp cert__stamp--revoked">● SERTIFIKAT KEDALUWARSA</span>
+                    @else
+                        <span class="cert__stamp">● TERVERIFIKASI — SERTIFIKAT AKTIF</span>
                     @endif
 
                     <div class="cert__banner">
@@ -281,7 +283,7 @@
 
                         <div class="cert__seal" aria-hidden="true">
                             DHARMA MASAGI<br>
-                            {{ $certificate->status === 'revoked' ? 'DICABUT' : 'TERVERIFIKASI' }}<br>
+                            {{ $certificate->status === 'revoked' ? 'DICABUT' : ($certificate->isExpired() ? 'KEDALUWARSA' : 'TERVERIFIKASI') }}<br>
                             SHA-256 SEAL
                         </div>
 

@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Registration;
-use Illuminate\Support\Collection;
 
 /**
  * Ekspor CSV pendaftaran untuk panel admin (ekstraksi verbatim dari
@@ -23,12 +22,14 @@ class RegistrationExportService
     /**
      * Baris ekspor + prefix nama file sesuai scope/filter aktif.
      *
-     * @return array{rows: Collection<int, Registration>, filenamePrefix: string}
+     * @return array{rows: \Illuminate\Support\LazyCollection<int, Registration>, filenamePrefix: string}
      */
     public function exportRows(string $scope, string $filter, string $status, string $q, string $phase, string $programId, string $batchKey): array
     {
         $todayIso = $this->schedule->todayIso();
-        $rows = $this->filteredRegistrations($status, $q)->orderByDesc('created_at')->get();
+        // wave-13: lazy streaming, bukan get() load-all. Filter fase tetap
+        // per-baris di PHP tetapi memori datar berapa pun barisnya.
+        $rows = $this->filteredRegistrations($status, $q)->orderByDesc('created_at')->orderByDesc('reg_code')->lazy();
 
         if ($scope === 'enrolled') {
             $rows = $rows->filter(function (Registration $r) use ($phase, $programId, $batchKey, $todayIso): bool {
@@ -50,7 +51,7 @@ class RegistrationExportService
                 }
 
                 return true;
-            })->values();
+            });
             $filenamePrefix = $batchKey !== '' ? 'roster-batch' : 'peserta-enrolled-'.$phase;
         } elseif ($filter !== '') {
             $rows = $rows->filter(function (Registration $r) use ($filter, $todayIso): bool {
@@ -65,7 +66,7 @@ class RegistrationExportService
                 }
 
                 return $r->status === $filter;
-            })->values();
+            });
             $filenamePrefix = 'antrean-pendaftaran-dmi';
         } else {
             $filenamePrefix = 'pendaftaran';
@@ -125,12 +126,12 @@ class RegistrationExportService
         }
 
         if ($q !== '') {
-            $needle = '%'.$q.'%';
+            $needle = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
             $query->where(function ($sub) use ($needle): void {
-                $sub->where('reg_code', 'like', $needle)
-                    ->orWhere('full_name', 'like', $needle)
-                    ->orWhere('email', 'like', $needle)
-                    ->orWhere('program_title', 'like', $needle);
+                $sub->whereRaw("reg_code LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("full_name LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("email LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("program_title LIKE ? ESCAPE '!'", [$needle]);
             });
         }
 

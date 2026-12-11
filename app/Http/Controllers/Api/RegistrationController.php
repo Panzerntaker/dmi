@@ -146,6 +146,13 @@ class RegistrationController extends Controller
             return response()->json(new RegistrationResource($registration));
         }
 
+        // wave-13 POLICY CHANGE (paritas web): paid tidak bisa cancel mandiri.
+        if ($registration->status === Registration::STATUS_PAID) {
+            return response()->json([
+                'message' => 'Pendaftaran lunas tidak dapat dibatalkan sendiri. Hubungi admisi/admin.',
+            ], 422);
+        }
+
         // Pembatalan WAJIB memeriksa ulang status di dalam transaksi dengan
         // lockForUpdate(). Tanpa itu, dua request bersamaan sama-sama melihat
         // status 'pending' lalu sama-sama memanggil releaseSeats() -> kursi

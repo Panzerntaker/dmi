@@ -26,19 +26,20 @@ class PartnersSeeder extends Seeder
         foreach (array_values($partners) as $index => $partner) {
             $id = Str::slug((string) ($partner['shortCode'] ?? $partner['name'] ?? 'mitra-'.($index + 1)));
 
-            DB::table('partners')->updateOrInsert(
-                ['id' => $id],
-                [
+            $existsPartner = DB::table('partners')->where('id', $id)->exists();
+            $partnerPayload = [
                     'no' => (string) ($partner['no'] ?? str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT)),
                     'name' => (string) $partner['name'],
                     'short_code' => (string) $partner['shortCode'],
                     'kind' => (string) ($partner['scope'] ?? 'Kolaborasi Uji Kompetensi'),
                     'logo_url' => $partner['logo'] ?: null,
                     'sort_order' => $index,
-                    'created_at' => now(),
                     'updated_at' => now(),
-                ]
-            );
+                ];
+            if (! $existsPartner) {
+                $partnerPayload['created_at'] = now();
+            }
+            DB::table('partners')->updateOrInsert(['id' => $id], $partnerPayload);
         }
 
         Cache::forget(Partner::CACHE_KEY);

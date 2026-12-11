@@ -49,6 +49,11 @@ return new class extends Migration
                 ->count();
 
             $capacity = $capacities[$row->program_id.'|'.$row->label] ?? ((int) $row->seats + $active);
+            $live = (int) $row->seats + $active;
+            $seed = $capacities[$row->program_id.'|'.$row->label] ?? null;
+            // max(): backfill tidak boleh menyusutkan kapasitas yang sudah
+            // dinaikkan admin (seats+active > seed). seats tidak pernah turun.
+            $capacity = $seed !== null ? max($seed, $live) : $live;
 
             DB::table('program_batches')->where('id', $row->id)->update([
                 'capacity' => max(0, $capacity),

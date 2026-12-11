@@ -28,7 +28,7 @@ class CertificateBundleService
     {
         $text = (string) ($value ?? '');
 
-        if ($text !== '' && preg_match('/^(?:[\t\r]| *[=+\-@])/', $text) === 1) {
+        if ($text !== '' && preg_match('/^(?:[\t\r\n]| *[=+\-@]|\r?\n *[=+\-@])/', $text) === 1) {
             return "'".$text;
         }
 

@@ -39,8 +39,11 @@
 // Toggle tema gelap / terang dengan Radial View Transition + fallback.
 (function () {
     var themeTimer = null;
-    document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
-        btn.addEventListener('click', function (e) {
+    // Delegasi di document: theme.js dimuat sinkron di <head> (anti-FOUC),
+    // tombol toggle belum ada saat parse — querySelectorAll di sini = 0 node.
+    document.addEventListener('click', function (e) {
+            var btn = e.target && e.target.closest ? e.target.closest('[data-theme-toggle]') : null;
+            if (!btn) return;
             var root = document.documentElement;
             var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             var rect = btn.getBoundingClientRect();
@@ -68,6 +71,4 @@
             }, 360);
             apply();
         });
-    });
 })();
-

@@ -35,11 +35,14 @@ class OrchBootstrapAdminApiDeleteTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
 
-        // Yatim lahir via panel web: email tak dikenal + uid manual.
-        $this->actingAs($admin)->post('/admin/akses', [
+        // wave-13: jalur web membuat yatim (email tak dikenal + uid manual)
+        // ditutup — setup kini langsung membuat baris yatim seperti keadaan
+        // prod nyata. Assertion regresi API tidak berubah.
+        Admin::query()->create([
+            'uid' => 'super-admin-bootstrap',
             'email' => 'yatim-bootstrap@example.com',
             'label' => 'Yatim Uji',
-            'uid' => 'super-admin-bootstrap',
+            'added_by' => 'setup-test',
         ]);
         $this->assertTrue(
             Admin::query()->where('uid', 'super-admin-bootstrap')->exists(),

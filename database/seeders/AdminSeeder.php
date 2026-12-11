@@ -6,6 +6,7 @@ use App\Models\Admin;
 use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -20,8 +21,18 @@ class AdminSeeder extends Seeder
 {
     public function run(): void
     {
-        // $_ENV dipakai (bukan getenv) agar identik dengan sumber yang dibaca env()/config.
-        $email = Str::lower(trim((string) ($_ENV['ADMIN_EMAIL'] ?? '')));
+        // env() adalah pembaca kanonik saat boot artisan (.env nyata).
+        // Fallback $_ENV hanya untuk harness test yang menyuntiknya langsung.
+        // env() kosong (phpunit ADMIN_EMAIL='') jangan menimpa $_ENV test.
+        $readEnv = static function (string $key, mixed $default = ''): mixed {
+            $v = env($key, $default);
+            if (($v === '' || $v === null) && isset($_ENV[$key]) && $_ENV[$key] !== '') {
+                return $_ENV[$key];
+            }
+
+            return $v;
+        };
+        $email = Str::lower(trim((string) $readEnv('ADMIN_EMAIL', '')));
 
         if ($email === '') {
             $this->command?->warn('ADMIN_EMAIL kosong — admin default dilewati. Isi di .env lalu jalankan ulang seeder ini.');
@@ -29,9 +40,9 @@ class AdminSeeder extends Seeder
             return;
         }
 
-        $name = trim((string) ($_ENV['ADMIN_NAME'] ?? 'Administrator PT Dharma Masagi Indonesia')) ?: 'Administrator PT Dharma Masagi Indonesia';
-        $password = (string) ($_ENV['ADMIN_PASSWORD'] ?? '');
-        $forceUpdate = filter_var($_ENV['ADMIN_FORCE_UPDATE'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $name = trim((string) $readEnv('ADMIN_NAME', 'Administrator PT Dharma Masagi Indonesia')) ?: 'Administrator PT Dharma Masagi Indonesia';
+        $password = (string) $readEnv('ADMIN_PASSWORD', '');
+        $forceUpdate = filter_var($readEnv('ADMIN_FORCE_UPDATE', false), FILTER_VALIDATE_BOOLEAN);
 
         // Guard klaim email: bila sudah ada baris allowlist dengan email ini
         // tetapi uid-nya berbeda, jangan promosikan pemilik email sekarang.
@@ -41,85 +52,87 @@ class AdminSeeder extends Seeder
         $existingByEmail = Admin::query()->where('email', $email)->first();
         $user = User::query()->where('email', $email)->first();
 
-        if ($existingByEmail !== null && $user !== null && (string) $existingByEmail->uid !== (string) $user->uid) {
+        if ($existingByEmail !== null && ($user === null || (string) $existingByEmail->uid !== (string) $user->uid)) {
             $this->command?->warn(
                 'ADMIN_EMAIL '.$email.' sudah terdaftar di tabel admins dengan uid '
-                .$existingByEmail->uid.' (akun sekarang: '.$user->uid.').'
+                .$existingByEmail->uid.' (akun sekarang: '.($user?->uid ?? '-dihapus-').').'
                 .' Promosi dilewati; perbaiki barisnya manual bila memang akun baru.'
             );
 
             return;
         }
 
-        $isNewUser = $user === null;
-        $previousRole = $user?->role;
-        $previousVerifiedAt = $user?->email_verified_at;
+        DB::transaction(function () use ($email, $name, $password, $forceUpdate, $user, $readEnv): void {
+            $isNewUser = $user === null;
+            $previousRole = $user?->role;
+            $previousVerifiedAt = $user?->email_verified_at;
 
-        if ($user === null) {
-            if (strlen($password) < 8) {
-                $this->command?->error('ADMIN_PASSWORD minimal 8 karakter. Admin default tidak dibuat.');
+            if ($user === null) {
+                if (strlen($password) < 8) {
+                    $this->command?->error('ADMIN_PASSWORD minimal 8 karakter. Admin default tidak dibuat.');
 
-                return;
+                    return;
+                }
+
+                $user = User::create([
+                    'display_name' => $name,
+                    'email' => $email,
+                    'password' => Hash::make($password),
+                    'role' => User::ROLE_ADMIN,
+                    'email_verified_at' => now(),
+                    'photo_url' => '',
+                ]);
+            } else {
+                $user->forceFill([
+                    'role' => User::ROLE_ADMIN,
+                    'email_verified_at' => $user->email_verified_at ?? now(),
+                ]);
+
+                if ($forceUpdate && strlen($password) >= 8) {
+                    $user->password = Hash::make($password);
+                }
+
+                $user->save();
             }
 
-            $user = User::create([
-                'display_name' => $name,
+            // `created_at` insert-only: di versi lama ia ikut ditulis pada update,
+            // sehingga setiap seeder run menghapus riwayat kapan akses diberikan.
+            $exists = Admin::query()->where('uid', $user->uid)->exists();
+
+            $payload = [
                 'email' => $email,
-                'password' => Hash::make($password),
-                'role' => User::ROLE_ADMIN,
-                'email_verified_at' => now(),
-                'photo_url' => '',
-            ]);
-        } else {
-            $user->forceFill([
-                'role' => User::ROLE_ADMIN,
-                'email_verified_at' => $user->email_verified_at ?? now(),
-            ]);
+                'label' => trim((string) $readEnv('ADMIN_LABEL', 'Super Admin Utama')),
+                'added_by' => 'Sistem Dharma Masagi',
+                'updated_at' => now(),
+            ];
 
-            if ($forceUpdate && strlen($password) >= 8) {
-                $user->password = Hash::make($password);
+            if (! $exists) {
+                $payload['created_at'] = now();
             }
 
-            $user->save();
-        }
+            Admin::query()->updateOrInsert(['uid' => $user->uid], $payload);
 
-        // `created_at` insert-only: di versi lama ia ikut ditulis pada update,
-        // sehingga setiap seeder run menghapus riwayat kapan akses diberikan.
-        $exists = Admin::query()->where('uid', $user->uid)->exists();
-
-        $payload = [
-            'email' => $email,
-            'label' => trim((string) ($_ENV['ADMIN_LABEL'] ?? 'Super Admin Utama')),
-            'added_by' => 'Sistem Dharma Masagi',
-            'updated_at' => now(),
-        ];
-
-        if (! $exists) {
-            $payload['created_at'] = now();
-        }
-
-        Admin::query()->updateOrInsert(['uid' => $user->uid], $payload);
-
-        // OPFOR101-05: promosi/buat admin default wajib tercatat audit_logs
-        // (actor system — seeder jalan tanpa sesi login). Hanya bila
-        // user baru dibuat ATAU role berubah ATAU verifikasi berubah;
-        // re-run idempoten tidak menulis baris audit ganda.
-        $promoted = $isNewUser
-            || $previousRole !== User::ROLE_ADMIN
-            || ($previousVerifiedAt === null && $user->email_verified_at !== null);
-        if ($promoted) {
-            AuditLog::create([
-                'actor_uid' => 'system',
-                'actor_email' => 'system',
-                'ip' => null,
-                'user_agent' => 'AdminSeeder',
-                'action' => 'admin.seeder_promoted',
-                'target_type' => 'admin',
-                'target_id' => (string) $user->uid,
-                'before' => $isNewUser ? null : ['role' => $previousRole, 'email_verified_at' => $previousVerifiedAt?->toDateTimeString(), 'email' => $email],
-                'after' => ['role' => User::ROLE_ADMIN, 'email' => $email, 'allowlist' => true],
-                'meta' => ['source' => 'AdminSeeder', 'created_user' => $isNewUser],
-            ]);
-        }
+            // OPFOR101-05: promosi/buat admin default wajib tercatat audit_logs
+            // (actor system — seeder jalan tanpa sesi login). Hanya bila
+            // user baru dibuat ATAU role berubah ATAU verifikasi berubah;
+            // re-run idempoten tidak menulis baris audit ganda.
+            $promoted = $isNewUser
+                || $previousRole !== User::ROLE_ADMIN
+                || ($previousVerifiedAt === null && $user->email_verified_at !== null);
+            if ($promoted) {
+                AuditLog::create([
+                    'actor_uid' => 'system',
+                    'actor_email' => 'system',
+                    'ip' => null,
+                    'user_agent' => 'AdminSeeder',
+                    'action' => 'admin.seeder_promoted',
+                    'target_type' => 'admin',
+                    'target_id' => (string) $user->uid,
+                    'before' => $isNewUser ? null : ['role' => $previousRole, 'email_verified_at' => $previousVerifiedAt?->toDateTimeString(), 'email' => $email],
+                    'after' => ['role' => User::ROLE_ADMIN, 'email' => $email, 'allowlist' => true],
+                    'meta' => ['source' => 'AdminSeeder', 'created_user' => $isNewUser],
+                ]);
+            }
+        });
     }
 }

@@ -89,7 +89,7 @@
 
                         @if(!$isProtected)
                             <form method="POST" action="{{ route('admin.admins.destroy', $a->uid) }}"
-                                  data-confirm="Cabut akses admin {{ addslashes($a->email) }}?">
+                                  data-confirm="Cabut akses admin {{ $a->email }}?">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit"

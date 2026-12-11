@@ -27,6 +27,13 @@ class InquiryController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // wave-13: strip SEBELUM validasi panjang (lihat Web\InquiryController).
+        foreach (['name', 'message'] as $field) {
+            if (is_string($request->input($field))) {
+                $request->merge([$field => trim(strip_tags((string) $request->input($field)))]);
+            }
+        }
+
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'email' => ['required', 'string', 'email:rfc', 'max:160', new NotDisposableEmail],

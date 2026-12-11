@@ -24,6 +24,14 @@ class InquiryController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        // wave-13: strip SEBELUM validasi panjang — '<b></b><i></i>' (14 raw)
+        // lolos min:10 tetapi tersimpan '' setelah strip_tags.
+        foreach (['name', 'message'] as $field) {
+            if (is_string($request->input($field))) {
+                $request->merge([$field => trim(strip_tags((string) $request->input($field)))]);
+            }
+        }
+
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'email' => ['required', 'string', 'email:rfc', 'max:160', new NotDisposableEmail],

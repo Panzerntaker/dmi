@@ -74,10 +74,19 @@ class ProgramDeletionGuard
     public function delete(Program $program): void
     {
         DB::transaction(function () use ($program): void {
+            // wave-13 TOCTOU: periksa ulang di dalam transaksi dengan lock.
+            // canDelete() pemanggil bisa basi (registrasi masuk di antaranya).
+            $locked = Program::query()->whereKey($program->getKey())->lockForUpdate()->first();
+            if ($locked === null) {
+                return;
+            }
+            if (! $this->canDelete($locked)) {
+                throw new \RuntimeException('Program tidak dapat dihapus: data terkait muncul bersamaan.');
+            }
             // Batch dihapus eksplisit: cascadeOnDelete SQLite hanya aktif bila
             // PRAGMA foreign_keys=ON, dan kita tidak mau bergantung pada itu.
-            $program->batches()->delete();
-            $program->delete();
+            $locked->batches()->delete();
+            $locked->delete();
         });
 
         Program::flushPublicCache($program->id);

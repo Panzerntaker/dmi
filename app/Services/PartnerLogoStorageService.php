@@ -466,7 +466,17 @@ class PartnerLogoStorageService
 
     private function svgUrlsAreInternal(string $value): bool
     {
+        // wave-13 (OPFOR124 residual): image-set("http://...") / cross() string
+        // form + url( tanpa tutup lolos regex url(...) lama. Tolak semua
+        // pemanggil URL CSS selain url( fragmen internal yang tertutup.
+        if (preg_match('/(?:image-set|cross)\s*\(/i', $value) === 1) {
+            return false;
+        }
+        $urlOpens = preg_match_all('/url\s*\(/i', $value);
         if (preg_match_all('/url\s*\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)]*))\s*\)/i', $value, $urls) === false) {
+            return false;
+        }
+        if ($urlOpens !== null && $urlOpens !== count($urls[0])) {
             return false;
         }
 

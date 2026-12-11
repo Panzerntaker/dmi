@@ -189,6 +189,16 @@ class AuthController extends Controller
         // confirmed — status tak berubah, kursi tak kembali, pesan bohong.
         // Kini: status pemegang kursi (HOLDING_STATUSES) boleh dibatalkan;
         // pelepasan kursi lewat syncForStatusTransition dari status nyata.
+        // wave-13 POLICY CHANGE (Lane5 Bug4): pendaftaran PAID/lunas tidak
+        // bisa dibatalkan peserta sendiri — hubungi admin. Dulu flash
+        // mengklaim "telah dibatalkan" padahal status tak berubah untuk
+        // paid (pesan bohong). Kini jujur: tolak eksplisit.
+        if ($registration->status === Registration::STATUS_PAID) {
+            return back()->withErrors([
+                'registration' => 'Pendaftaran lunas tidak dapat dibatalkan sendiri. Hubungi admisi/admin untuk pembatalan dan pengembalian kursi.',
+            ]);
+        }
+
         if (in_array($registration->status, Registration::HOLDING_STATUSES, true)) {
             DB::transaction(function () use ($registration, $seats): void {
                 $locked = Registration::query()->whereKey($registration->reg_code)->lockForUpdate()->firstOrFail();
@@ -204,6 +214,10 @@ class AuthController extends Controller
                     Registration::STATUS_CANCELLED,
                 );
             });
+        }
+
+        if (! in_array($registration->status, Registration::HOLDING_STATUSES, true)) {
+            return back()->with('status', 'Pendaftaran '.$registration->reg_code.' berstatus '.$registration->status.' dan tidak ada kursi yang perlu dikembalikan.');
         }
 
         return back()->with('status', 'Pendaftaran '.$registration->reg_code.' telah dibatalkan dan kursi dikembalikan ke jadwal.');

@@ -28,9 +28,8 @@ class ProgramsSeeder extends Seeder
             $batches = $program['batches'] ?? [];
             unset($program['batches']);
 
-            DB::table('programs')->updateOrInsert(
-                ['id' => $program['id']],
-                [
+            $existsProgram = DB::table('programs')->where('id', $program['id'])->exists();
+            $programPayload = [
                     'reg_code' => $program['regCode'],
                     'title' => $program['title'],
                     'scheme' => $program['scheme'],
@@ -50,10 +49,12 @@ class ProgramsSeeder extends Seeder
                     'units_json' => json_encode(array_values($program['units'] ?? []), JSON_UNESCAPED_UNICODE),
                     'curriculum_json' => json_encode(array_values($program['curriculum'] ?? []), JSON_UNESCAPED_UNICODE),
                     'active' => (bool) ($program['active'] ?? true),
-                    'created_at' => now(),
                     'updated_at' => now(),
-                ]
-            );
+                ];
+            if (! $existsProgram) {
+                $programPayload['created_at'] = now();
+            }
+            DB::table('programs')->updateOrInsert(['id' => $program['id']], $programPayload);
 
             // Batch: updateOrInsert per (program_id,label), TANPA delete().
             //

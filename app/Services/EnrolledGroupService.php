@@ -18,6 +18,13 @@ class EnrolledGroupService
     {
     }
 
+
+    private function likeNeedle(string $q): string
+    {
+        // wave-13: escape wildcard LIKE (! = escape char, ESCAPE '!' portable)
+        return '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
+    }
+
     /**
      * @param  array<string, mixed>  $query  query string request (untuk paginator links)
      * @return array<string, mixed> seluruh kunci view admin.enrolled
@@ -164,12 +171,12 @@ class EnrolledGroupService
                 $qRows = Registration::query()
                     ->where('status', Registration::STATUS_PAID)
                     ->where(function ($sub) use ($q): void {
-                        $like = '%'.$q.'%';
-                        $sub->where('reg_code', 'like', $like)
-                            ->orWhere('full_name', 'like', $like)
-                            ->orWhere('email', 'like', $like)
-                            ->orWhere('phone', 'like', $like)
-                            ->orWhere('affiliation', 'like', $like);
+                        $like = $this->likeNeedle($q);
+                        $sub->whereRaw("reg_code LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("full_name LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("email LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("affiliation LIKE ? ESCAPE '!'", [$like]);
                     })
                     ->selectRaw('program_id, batch_label, COUNT(*) AS c')
                     ->groupBy('program_id', 'batch_label')
@@ -214,21 +221,17 @@ class EnrolledGroupService
 
             if ($needle !== '' && ! $group['qGroupMatch']) {
                 $queryBuilder->where(function ($sub) use ($q): void {
-                    $like = '%'.$q.'%';
-                    $sub->where('reg_code', 'like', $like)
-                        ->orWhere('full_name', 'like', $like)
-                        ->orWhere('email', 'like', $like)
-                        ->orWhere('phone', 'like', $like)
-                        ->orWhere('affiliation', 'like', $like);
+                    $like = $this->likeNeedle($q);
+                    $sub->whereRaw("reg_code LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("full_name LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("email LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("affiliation LIKE ? ESCAPE '!'", [$like]);
                 });
             }
 
             $remainingCap = max(0, $participantsPerPageCap - $loadedParticipants);
-            if ($group['qGroupMatch'] || $needle === '') {
-                $group['participants'] = $queryBuilder->limit($remainingCap)->get()->all();
-            } else {
-                $group['participants'] = $queryBuilder->get()->all();
-            }
+            $group['participants'] = $queryBuilder->limit($remainingCap)->get()->all();
             $loadedParticipants += count($group['participants']);
             $group['split'] = $this->schedule->splitBatchLabel($group['batchLabel']);
             unset($group['qGroupMatch'], $group['variants'], $group['count']);
@@ -254,18 +257,23 @@ class EnrolledGroupService
             }
         }
         if ($pageRegCodes !== []) {
-            $certs = Certificate::query()
-                ->where('status', Certificate::STATUS_ACTIVE)
-                ->where(function ($query) use ($pageRegCodes, $pageHolderPairs): void {
-                    $query->whereIn('registration_code', $pageRegCodes);
-                    foreach ($pageHolderPairs as [$holderName, $holderScheme]) {
-                        $query->orWhereRaw(
-                            'LOWER(TRIM(holder)) = ? AND LOWER(TRIM(scheme)) = ?',
-                            [$holderName, $holderScheme]
-                        );
-                    }
-                })
-                ->get(['holder', 'scheme', 'registration_code']);
+            // wave-13: chunk lookup agar bindings < batas driver (500 pasang
+            // x2 + IN 500 bisa menembus 999 di SQLite lama).
+            $certs = collect();
+            foreach (array_chunk($pageHolderPairs, 200) as $chunkPairs) {
+                $certs = $certs->merge(Certificate::query()
+                    ->where('status', Certificate::STATUS_ACTIVE)
+                    ->where(function ($query) use ($pageRegCodes, $chunkPairs): void {
+                        $query->whereIn('registration_code', $pageRegCodes);
+                        foreach ($chunkPairs as [$holderName, $holderScheme]) {
+                            $query->orWhereRaw(
+                                'LOWER(TRIM(holder)) = ? AND LOWER(TRIM(scheme)) = ?',
+                                [$holderName, $holderScheme]
+                            );
+                        }
+                    })
+                    ->get(['holder', 'scheme', 'registration_code']));
+            }
             foreach ($certs as $cert) {
                 $issuedCertKeys[strtolower(trim((string) $cert->holder)).'__'.strtolower(trim((string) $cert->scheme))] = true;
                 if (! empty($cert->registration_code)) {

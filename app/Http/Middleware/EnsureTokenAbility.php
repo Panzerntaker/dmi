@@ -42,6 +42,12 @@ class EnsureTokenAbility
 
         $user = $request->user();
 
+        if ($user === null) {
+            return response()->json([
+                'message' => 'Autentikasi diperlukan untuk mengakses sumber daya ini.',
+            ], 401);
+        }
+
         // Hanya PersonalAccessToken asli yang di-scope. Tanpa access token
         // (RequestGuard actingAs / TransientToken stateful), `tokenCan()`
         // false bukan berarti scope kurang — lewati gerbang abilities.
@@ -54,12 +60,6 @@ class EnsureTokenAbility
             return response()->json([
                 'message' => 'Token tidak memiliki izin untuk sumber daya ini.',
             ], 403);
-        }
-
-        if ($user === null) {
-            return response()->json([
-                'message' => 'Autentikasi diperlukan untuk mengakses sumber daya ini.',
-            ], 401);
         }
 
         return $next($request);

@@ -81,7 +81,8 @@ class AuthFlowService
             return ['created' => false, 'user' => null, 'verificationAvailable' => $verificationAvailable];
         }
 
-        $user = DB::transaction(function () use ($displayName, $email, $data): User {
+        try {
+            $user = DB::transaction(function () use ($displayName, $email, $data): User {
             $created = User::create([
                 'display_name' => $displayName,
                 'email' => $email,
@@ -99,7 +100,24 @@ class AuthFlowService
             // promosi hanya lewat panel admin (uid) atau AdminSeeder.
 
             return $created;
-        });
+            });
+        } catch (\Illuminate\Database\UniqueConstraintViolationException | \Illuminate\Database\QueryException $e) {
+            // wave-13: race dua register bersamaan untuk email sama —
+            // unique users.email menolak yang kedua. Samakan dengan cabang
+            // duplikat (dummy hash sudah? belum: transaksi gagal sebelum
+            // hash) — lakukan dummy check + respons generik, bukan 500.
+            $msg = $e->getMessage();
+            $isDuplicate = $e instanceof \Illuminate\Database\UniqueConstraintViolationException
+                || str_contains($msg, 'UNIQUE constraint failed')
+                || str_contains($msg, 'Duplicate entry');
+            if (! $isDuplicate) {
+                throw $e;
+            }
+            Log::info('auth.register_duplicate', ['email_hash' => sha1($email), 'ip' => $ip]);
+            \Illuminate\Support\Facades\Hash::make((string) $data['password']);
+
+            return ['created' => false, 'user' => null, 'verificationAvailable' => $verificationAvailable];
+        }
 
         if ($this->emailVerificationEnabled()) {
             // Registrasi juga mengirim email, jadi WAJIB memakai anggaran yang

@@ -504,14 +504,17 @@ class VerificationSecurityService
             return false;
         }
 
-        // TODO100 #43 (OPFOR123): bila token terikat certId DAN pemanggil
-        // meneruskan certId yang ditantang, keduanya wajib cocok. Token
-        // generik lama (tanpa `cert`) tetap diterima agar tantangan yang
-        // sudah terbit sebelum deploy tidak hangus.
+        // TODO100 #43 (OPFOR123) + wave-13: lookup sertifikat WAJIB token
+        // terikat certId. Token generik (tanpa `cert`, mis. dipanen dari
+        // GET /verifikasi tanpa ?cert=) ditolak bila pemanggil meneruskan
+        // certId — keduanya sebelumnya bisa lolos karena cek hanya jalan
+        // bila tokenCert non-empty. Pemanggil tanpa certId (null) tetap
+        // boleh token generik (tidak ada penggunaan non-sertifikat kini).
         $tokenCert = (string) ($decoded['cert'] ?? '');
-        if ($tokenCert !== '' && $certId !== null && trim($certId) !== ''
-            && ! hash_equals($tokenCert, sha1(strtoupper(trim($certId))))) {
-            return false;
+        if ($certId !== null && trim($certId) !== '') {
+            if ($tokenCert === '' || ! hash_equals($tokenCert, sha1(strtoupper(trim($certId))))) {
+                return false;
+            }
         }
 
         $challenge = (string) ($decoded['c'] ?? '');

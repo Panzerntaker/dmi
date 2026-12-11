@@ -176,8 +176,8 @@ class SiteController extends Controller
 
         $challengeRequired = ! $isAdmin && $this->security->requiresChallengeForId($ip, $raw);
         $turnstileConfigured = $this->security->isTurnstileConfigured();
-        $fallbackChallenge = ($challengeRequired && ! $turnstileConfigured)
-            ? $this->security->makeFallbackChallenge($ip, $raw !== '' ? $raw : null)
+        $fallbackChallenge = ($challengeRequired && ! $turnstileConfigured && $raw !== '')
+            ? $this->security->makeFallbackChallenge($ip, $raw)
             : null;
 
         $isMasked = $certificate !== null && $this->security->shouldMaskHolder($request);

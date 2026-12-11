@@ -73,6 +73,12 @@ class EmailVerificationController extends Controller
             return redirect()->route('account')->with('status', 'Email Anda sudah terverifikasi.');
         }
 
+        // wave-13: gate delivery_configured — tanpa ini reserve+send jalan
+        // walau mailer:=log (tautan tak pernah sampai, jatah terbakar).
+        if (! (bool) config('mail.delivery_configured', false)) {
+            return back()->with('status', 'Pengiriman email belum dikonfigurasi di server ini. Hubungi admin admisi.');
+        }
+
         // Jalur OTP-equivalent (tautan bertanda tangan) dikirim SINKRON karena
         // belum ada queue worker di STB. Kegagalan SMTP dilaporkan, tidak
         // dilempar ke pengguna: pesan di UI tetap jujur karena tautan hanya

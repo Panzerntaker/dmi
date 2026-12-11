@@ -185,9 +185,10 @@ class OrchBatchLabelUniqueMigrationTest extends TestCase
         $this->assertStringStartsWith(self::LABEL.' (', $suffixedLabel);
         $this->assertNotSame(self::LABEL, $suffixedLabel);
 
-        // Pendaftaran aktif pindah mengikuti batch ber-sufiks; tidak ada
-        // batch_label yang menunjuk label yang sudah tidak ada.
-        $this->assertSame($suffixedLabel, DB::table('registrations')
+        // wave-13: registrations TIDAK PERNAH pindah ke duplikat ber-sufiks
+        // (registrations tanpa batch_id; label lama milik baris terlama).
+        // Assertion lama mengharapkan pindah — itu bug 102843 yang diperbaiki.
+        $this->assertSame(self::LABEL, DB::table('registrations')
             ->where('reg_code', 'DMI-REG-MIG-DUPREF1')
             ->value('batch_label'));
         $this->assertSame([], $this->orphanedRegistrationLabels());

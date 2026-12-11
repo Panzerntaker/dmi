@@ -222,6 +222,9 @@
                             'tuk' => $c->tuk,
                             'lsp' => $c->lsp,
                             'status' => $c->status,
+                            'digest' => app(\App\Services\VerificationSecurityService::class)->certificateDigestHex($c),
+                            'validUntil' => $c->validUntilDate()?->format('Y-m-d'),
+                            'expired' => $c->isExpired(),
                         ];
                     @endphp
                     <div class="admin-divider-item" style="display: grid; gap: 6px;">

@@ -34,10 +34,14 @@ return new class extends Migration
         }
 
         Schema::table('certificates', function (Blueprint $table): void {
+            // Urutan wajib di MySQL: FK dulu, baru indeks, baru kolom.
+            // dropIndex sebelum FK -> ERROR 1553 (indeks dibutuhkan FK);
+            // dropConstrainedForeignId (drop FK + kolom) sebelum dropIndex
+            // -> ERROR 1091 (indeks sudah hilang bersama kolom).
+            $table->dropForeign(['batch_id']);
             $table->dropIndex('idx_cert_batch_id');
             $table->dropIndex('idx_cert_reg_code');
-            $table->dropConstrainedForeignId('batch_id');
-            $table->dropColumn(['batch_label', 'registration_code', 'template_version']);
+            $table->dropColumn(['batch_id', 'batch_label', 'registration_code', 'template_version']);
         });
     }
 };

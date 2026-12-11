@@ -19,12 +19,11 @@ use Illuminate\Support\Facades\Schema;
  * tidak boleh macet oleh data kotor yang tak terlihat, migrasi ini
  * men-dedupe SEBELUM membuat indeks: untuk tiap grup duplikat, baris
  * TERLAMA (sort_order,id terkecil) dipertahankan, sisanya dihapus HANYA
- * bila tidak dirujuk sertifikat & tidak memegang kursi pendaftaran.
- * Baris yang dirujuk TIDAK dihapus diam-diam — labelnya diberi sufiks
- * ` (2)`, ` (3)`, ... agar baris tetap ada, pendaftaran yang menunjuk
- * label itu tetap menemukan batch, dan operator melihatnya di log.
- * `registrations.batch_label` untuk baris ber-sufiks diperbarui mengikuti
- * label baru dalam transaksi yang sama, supaya tidak ada label yatim.
+ * bila tidak dirujuk sertifikat — registrations TANPA batch_id, hanya
+ * (program_id,batch_label), jadi pendaftaran pada label duplikat secara
+ * definisi milik baris terlama dan TIDAK PERNAH dipindah (wave-13).
+ * Baris yang dirujuk sertifikat TIDAK dihapus — labelnya diberi sufiks
+ * ` (2)`, ` (3)`, ... dan snapshot `certificates.batch_label` diselaraskan.
  *
  * Idempoten: bila indeks sudah ada, up() keluar tanpa menyentuh data.
  * Aman SQLite + MySQL/MariaDB: dedupe memakai query builder (bukan SQL
@@ -97,19 +96,11 @@ return new class extends Migration
             $rows->shift();
 
             foreach ($rows as $i => $row) {
-                $held = $this->tableExists('registrations')
-                    ? DB::table('registrations')
-                        ->where('program_id', $row->program_id)
-                        ->where('batch_label', $row->label)
-                        ->whereIn('status', ['pending', 'confirmed', 'paid'])
-                        ->count()
-                    : 0;
-
                 $certificates = $this->tableExists('certificates')
                     ? DB::table('certificates')->where('batch_id', $row->id)->count()
                     : 0;
 
-                if ($held === 0 && $certificates === 0) {
+                if ($certificates === 0) {
                     DB::table('program_batches')->where('id', $row->id)->delete();
 
                     continue;
@@ -134,16 +125,13 @@ return new class extends Migration
                     ->where('id', $row->id)
                     ->update(['label' => $newLabel]);
 
-                if ($this->tableExists('registrations')) {
-                    DB::table('registrations')
-                        ->where('program_id', $row->program_id)
-                        ->where('batch_label', $group->label)
-                        ->update(['batch_label' => $newLabel]);
+                // JANGAN pindahkan registrations: tidak ada registrations.batch_id,
+                // hanya (program_id,batch_label). Label lama milik baris pertama
+                // (terlama); memindahkannya = 100% pendaftar pindah ke duplikat.
+                // Registrations tetap pada label baris pertama — tanpa yatim.
+                if ($this->tableExists('certificates') && Schema::hasColumn('certificates', 'batch_label')) {
+                    DB::table('certificates')->where('batch_id', $row->id)->update(['batch_label' => $newLabel]);
                 }
-
-                // Sisa pendaftaran pada label lama kini menunjuk baris
-                // pertama (yang labelnya tidak berubah) — itu semantik
-                // yang benar: label lama memang milik baris pertama.
             }
         }
     }

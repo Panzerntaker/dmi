@@ -46,12 +46,14 @@ class ProgramResource extends JsonResource
                     $dates = $schedule->resolveBatchDates($batch) ?? [];
 
                     return [
+                        'id' => $batch->id,
                         'label' => $batch->label,
                         'startDate' => $dates['startDate'] ?? null,
                         'endDate' => $dates['endDate'] ?? null,
                         'mode' => $batch->mode,
                         'place' => $batch->place,
                         'seats' => (int) $batch->seats,
+                        'capacity' => (int) ($batch->capacity ?? 0),
                         'closed' => $batch->isFinished(),
                     ];
                 })->values()->all();

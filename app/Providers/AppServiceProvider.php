@@ -117,11 +117,23 @@ class AppServiceProvider extends ServiceProvider
         // memicu "Array to string conversion" dan berakhir 500.
         RateLimiter::for('auth', function (Request $request): array {
             $email = $request->input('email');
-            $byEmail = 'auth:'.(is_string($email) ? strtolower(trim($email)) : 'invalid');
+            $user = $request->user();
+
+            // wave-13: endpoint terautentikasi tanpa email (logout,
+            // resend-verification) jangan berbagi bucket global
+            // `auth:invalid` — satu pengguna menghabiskan jatah semua.
+            // Pakai uid bila login, else IP (tetap per-klien, tak pernah global).
+            if ($user !== null) {
+                $bySubject = 'auth:uid:'.$user->uid;
+            } elseif (is_string($email) && trim($email) !== '') {
+                $bySubject = 'auth:'.strtolower(trim($email));
+            } else {
+                $bySubject = 'auth:ip:'.(string) $request->ip();
+            }
 
             return [
                 Limit::perMinute(10)->by($request->ip()),
-                Limit::perMinute(5)->by($byEmail),
+                Limit::perMinute(5)->by($bySubject),
             ];
         });
 
@@ -152,7 +164,7 @@ class AppServiceProvider extends ServiceProvider
         // mendapat jatah sendiri.
         RateLimiter::for('registrations', function (Request $request): array {
             $email = $request->input('email');
-            $byEmail = 'reg:email:'.(is_string($email) ? strtolower(trim($email)) : 'invalid');
+            $byEmail = 'reg:email:'.(is_string($email) && trim($email) !== '' ? strtolower(trim($email)) : 'ip:'.(string) $request->ip());
 
             // Kuota per IP dulu 10/jam dengan jendela bergulir: di balik NAT
             // sekolah/kantor satu pengguna bisa memblokir pendaftaran seluruh

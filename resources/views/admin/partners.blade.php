@@ -142,7 +142,7 @@
                 </div>
 
                 <form method="POST" action="{{ route('admin.partners.destroy', $p->id) }}"
-                      data-confirm="Hapus mitra {{ addslashes($p->name) }}?">
+                      data-confirm="Hapus mitra {{ $p->name }}?">
                     @csrf
                     @method('DELETE')
                     <button type="submit"

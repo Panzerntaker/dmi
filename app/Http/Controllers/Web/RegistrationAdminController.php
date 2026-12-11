@@ -45,7 +45,7 @@ class RegistrationAdminController extends Controller
             $rawFilter = $legacyStatus;
         }
 
-        $filter = in_array($rawFilter, ['active', 'overdue', 'pending', 'confirmed', 'cancelled'], true)
+        $filter = in_array($rawFilter, ['active', 'overdue', 'pending', 'confirmed', 'cancelled', 'expired'], true)
             ? $rawFilter
             : 'active';
 
@@ -100,7 +100,7 @@ class RegistrationAdminController extends Controller
         // tetapi pengambilan tetap berhalaman (lihat di bawah).
         if ($filter === 'active') {
             $query->whereIn('status', [Registration::STATUS_PENDING, Registration::STATUS_CONFIRMED]);
-        } elseif (in_array($filter, ['pending', 'confirmed', 'cancelled'], true)) {
+        } elseif (in_array($filter, ['pending', 'confirmed', 'cancelled', 'expired'], true)) {
             $query->where('status', $filter);
         }
 
