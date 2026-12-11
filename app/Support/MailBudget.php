@@ -41,6 +41,31 @@ final class MailBudget
         return 'mail-budget:'.now()->format('Y-m-d');
     }
 
+    /**
+     * Buat token reservasi sekali pakai untuk kunci hari yang diberikan.
+     * Token TIDAK di-cache global — hanya hidup di instance/proses yang
+     * me-reserve, atau diserahkan eksplisit ke job worker dua jalur
+     * (register/reset). refund() tanpa token = no-op (wave-19 F4).
+     */
+    public static function makeToken(string $dayKey): string
+    {
+        return $dayKey.'|'.bin2hex(random_bytes(16));
+    }
+
+    /** Kunci hari dari token, atau null bila bentuknya tak sah. */
+    public static function tokenKey(?string $token): ?string
+    {
+        if ($token === null || $token === '') {
+            return null;
+        }
+        $parts = explode('|', $token, 2);
+        if (count($parts) !== 2 || ! preg_match('/^mail-budget:\d{4}-\d{2}-\d{2}$/', $parts[0])) {
+            return null;
+        }
+
+        return $parts[0];
+    }
+
     public function limit(): int
     {
         return max(1, (int) config('dmi.mail_daily_budget', 90));
@@ -59,13 +84,19 @@ final class MailBudget
     /**
      * Pesan satu jatah secara ATOMIK. True bila email boleh dikirim.
      *
-     * Bila pengiriman kemudian gagal, panggil refund().
+     * Bila pengiriman kemudian gagal, panggil refund(). Mengembalikan
+     * token reservasi (juga tersimpan di instance untuk pemakaian
+     * se-proses sinkron); token WAJIB diserahkan ke refund() di
+     * proses lain (job worker). wave-19 F4: tanpa token tidak ada refund.
+     *
+     * @return string|null token reservasi, null saat kuota habis/lock timeout
      */
-    public function reserve(): bool
+    public function reserve(): ?string
     {
         $reservedKey = $this->key();
+        $token = null;
 
-        return $this->withLock(function () use ($reservedKey): bool {
+        $ok = $this->withLock(function () use ($reservedKey, &$token): bool {
             $used = (int) Cache::get($reservedKey, 0);
 
             if ($used >= $this->limit()) {
@@ -75,22 +106,39 @@ final class MailBudget
             Cache::put($reservedKey, $used + 1, now()->addDay());
             // Simpan hari reservasi untuk refund yang menyeberang tengah malam.
             $this->_lastReserveKey = $reservedKey;
+            $token = self::makeToken($reservedKey);
+            $this->_lastToken = $token;
 
             return true;
         });
+
+        return $ok ? $token : null;
     }
 
     private ?string $_lastReserveKey = null;
 
+    private ?string $_lastToken = null;
+
     /**
-     * Kembalikan satu jatah yang sudah direservasi tetapi emailnya gagal
-     * terkirim (mis. broker melempar exception).
+     * Kembalikan jatah dari reservasi yang BELUM dikembalikan.
+     *
+     * wave-19 F4: token adalah bukti reservasi. Mengambil token dari
+     * argumen bila diberikan, selain itu token terakhir instance ini.
+     * Tanpa token sah (atau token yang sudah dipakai) = no-op: refund
+     * tidak pernah boleh menggerus jatah yang direservasi jalur lain,
+     * lintas instance, atau dua kali untuk reservasi yang sama.
+     * Kunci sasaran = hari pada token (bukan hari refund).
+     *
+     * @param  string|null  $token  token dari reserve() proses asal
      */
-    public function refund(): void
+    public function refund(?string $token = null): void
     {
-        // wave-13: refund menyasar kunci hari RESERVASI, bukan hari refund —
-        // reserve 23:59 + refund 00:01 tidak boleh mengurangi jatah hari baru.
-        $key = $this->_lastReserveKey ?? $this->key();
+        $token ??= $this->_lastToken;
+        $this->_lastToken = null;
+        $key = self::tokenKey($token);
+        if ($key === null) {
+            return;
+        }
         $this->_lastReserveKey = null;
 
         $this->withLock(function () use ($key): bool {

@@ -151,6 +151,16 @@ final class LoginLockout
 
     private static function registerFailureLocked(string $email): int
     {
+        // wave-19 F2: kunci yang sudah terpasang TIDAK boleh memulai
+        // jendela counter baru. Sebelumnya kegagalan yang dicatat burst
+        // setelah ambang me-forget counter lalu increment kembali ke 1,
+        // sehingga urutan 1,2,3,4,5,1,2,... memberi evaluasi tak terbatas
+        // di jendela yang sama. Di belakang kunci, laporkan ambang dan
+        // jangan sentuh counter sama sekali.
+        if (self::isLocked($email)) {
+            return self::MAX_FAILURES;
+        }
+
         $failKey = self::failKey($email);
 
         Cache::add($failKey, 0, now()->addSeconds(self::WINDOW_SECONDS));

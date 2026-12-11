@@ -124,12 +124,15 @@ class AuthFlowService
             // sama dengan reset & kirim-ulang verifikasi. Push job di dalam
             // request (ms); SMTP disentuh worker (OPFOR100-03). Kegagalan push
             // di-refund dan dilaporkan; respons generik tidak berubah.
-            if ($this->budget->reserve()) {
+            // wave-19 F4: token reservasi diserahkan ke job — worker
+            // adalah proses lain dan refund() tanpa token kini no-op.
+            $token = $this->budget->reserve();
+            if ($token !== null) {
                 try {
-                    dispatch(new SendVerificationEmailJob((int) $user->getKey()))->onConnection('database');
+                    dispatch(new SendVerificationEmailJob((int) $user->getKey(), $token))->onConnection('database');
                 } catch (\Throwable $e) {
                     report($e);
-                    $this->budget->refund();
+                    $this->budget->refund($token);
                 }
             }
         }
@@ -157,8 +160,11 @@ class AuthFlowService
         $email = LoginLockout::normalizeEmail($email);
 
         if (LoginLockout::isLocked($email)) {
-            $existing = User::query()->where('email', $email)->first();
-            Hash::check($password, $existing?->password ?? self::DUMMY_HASH);
+            // wave-19 F3: jalur locked SELALU dummy (parameter = config
+            // sekarang), bukan hash akun. Memakai hash akun membocorkan
+            // parameter hash tersimpan lewat timing (legacy m65536t4
+            // ~575ms vs dummy ~28ms) — oracle keberadaan/usia akun.
+            $this->checkHashSafe($password, self::DUMMY_HASH);
 
             $minutes = LoginLockout::remainingMinutes($email);
             Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $ip, 'minutes' => $minutes]);
@@ -169,7 +175,7 @@ class AuthFlowService
         $user = User::query()->where('email', $email)->first();
 
         if ($user === null) {
-            Hash::check($password, self::DUMMY_HASH);
+            $this->checkHashSafe($password, self::DUMMY_HASH);
             if ($emitAuthEvents) {
                 event(new Failed('web', null, ['email' => $email, 'password' => $password]));
             }
@@ -179,7 +185,7 @@ class AuthFlowService
             return ['status' => 'failed', 'user' => null, 'minutes' => 0];
         }
 
-        if (! Hash::check($password, (string) $user->password)) {
+        if (! $this->checkHashSafe($password, (string) $user->password)) {
             if ($emitAuthEvents) {
                 event(new Failed('web', $user, ['email' => $email, 'password' => $password]));
             }
@@ -197,7 +203,15 @@ class AuthFlowService
 
         // Naikkan hash lama: jalur login memakai Hash::check manual sehingga
         // `rehash_on_login` Laravel tidak berjalan (lihat config/hashing.php).
-        if (Hash::needsRehash((string) $user->password)) {
+        // wave-19 F3: needsRehash pada hash asing/korup bisa melempar —
+        // sukses check di atas berarti hash ini driver aktif, tapi jaga
+        // tetap fail-safe (gagal rehash tidak boleh membatalkan login sah).
+        try {
+            $needsRehash = Hash::needsRehash((string) $user->password);
+        } catch (\Throwable) {
+            $needsRehash = false;
+        }
+        if ($needsRehash) {
             $user->forceFill(['password' => $password])->save();
         }
 
@@ -230,14 +244,15 @@ class AuthFlowService
      */
     public function sendPasswordResetLink(string $email): array
     {
-        $available = $this->resetAvailability->isAvailable() && $this->budget->reserve();
+        $token = $this->resetAvailability->isAvailable() ? $this->budget->reserve() : null;
+        $available = $token !== null;
 
         if ($available) {
             try {
-                dispatch(new SendPasswordResetLinkJob(Str::lower(trim($email))))->onConnection('database');
+                dispatch(new SendPasswordResetLinkJob(Str::lower(trim($email)), $token))->onConnection('database');
             } catch (\Throwable $e) {
                 report($e);
-                $this->budget->refund();
+                $this->budget->refund($token);
             }
         }
 
@@ -319,6 +334,33 @@ class AuthFlowService
         }
 
         return 'sent';
+    }
+
+    /**
+     * Hash::check aman untuk semua jalur login (wave-19 F3).
+     *
+     * Hash asing (mis. bcrypt saat driver aktif argon2id) atau korup
+     * melempar RuntimeException dari hasher — dulu itu HTTP 500 dan
+     * sekaligus oracle keberadaan akun (hanya akun terdaftar yang
+     * bisa 500). Di sini: gagal generik = kredensial salah, dilaporkan
+     * untuk observasi, dan disamakan waktunya dengan satu dummy check
+     * agar jalur gagal-asing tidak terbedakan dari gagal-biasa.
+     * Hash tidak sah TIDAK PERNAH dianggap cocok.
+     */
+    private function checkHashSafe(string $password, string $hashed): bool
+    {
+        try {
+            return Hash::check($password, $hashed);
+        } catch (\Throwable $e) {
+            report($e);
+            try {
+                Hash::check($password, self::DUMMY_HASH);
+            } catch (\Throwable) {
+                // dummy statis valid menurut konstruksi; abaikan bila pun gagal.
+            }
+
+            return false;
+        }
     }
 
     private function registerFailedLogin(string $email, ?string $ip): void

@@ -185,7 +185,7 @@ class Wave18RegressionTest extends TestCase
     {
         config(['dmi.mail_daily_budget' => 5]);
         $budget = app(MailBudget::class);
-        $this->assertTrue($budget->reserve());
+        $this->assertNotNull($budget->reserve());
         $this->assertSame(1, $budget->used());
 
         // Instance kedua (worker) memanggil refund tanpa reserve di prosesnya
@@ -196,7 +196,10 @@ class Wave18RegressionTest extends TestCase
         $worker->refund();
         $worker->refund();
 
-        $this->assertSame(0, (int) Cache::get($budget->key(), 0), 'refund tanpa reservasi tidak boleh mengurangi used di bawah reservasi sah berikutnya');
+        // wave-19 F4: assertion ini KINI mencerminkan semantik token yang
+        // sebenarnya (sebelumnya lolos kebetulan via floor used>0):
+        // refund tanpa token = no-op, used tetap 1.
+        $this->assertSame(1, (int) Cache::get($budget->key(), 0), 'refund tanpa token reservasi tidak boleh menggerus jatah sah');
     }
 
     public function test_registration_export_counts_rows_once(): void

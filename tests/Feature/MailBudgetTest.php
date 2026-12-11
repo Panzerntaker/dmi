@@ -11,6 +11,10 @@ use Tests\TestCase;
 /**
  * Anggaran email harian (plan Resend: 100/hari).
  *
+ * wave-19: reserve() kini mengembalikan token reservasi (string|null,
+ * bukan bool) — assertion test diperbarui ke assertNotNull/assertNull
+ * (semantik sama: berhasil vs kuota habis).
+ *
  * Throttle yang ada tidak cukup: satu akun terdaftar tetap bisa memicu ~1 email
  * per menit lewat /lupa-password, cukup menghabiskan kuota harian dari satu IP.
  */
@@ -58,14 +62,14 @@ class MailBudgetTest extends TestCase
         config(['dmi.mail_daily_budget' => 1]);
         $budget = app(MailBudget::class);
 
-        $this->assertTrue($budget->reserve());
-        $this->assertFalse($budget->reserve());
+        $this->assertNotNull($budget->reserve());
+        $this->assertNull($budget->reserve());
         $this->assertSame(0, $budget->remaining());
 
         // Hari berikutnya: kunci berubah, anggaran penuh lagi.
         $this->travel(1)->days();
         cache()->flush();
-        $this->assertTrue(app(MailBudget::class)->reserve());
+        $this->assertNotNull(app(MailBudget::class)->reserve());
     }
 
     /**
@@ -97,13 +101,13 @@ class MailBudgetTest extends TestCase
         config(['dmi.mail_daily_budget' => 1]);
         $budget = app(MailBudget::class);
 
-        $this->assertTrue($budget->reserve());
-        $this->assertFalse($budget->reserve());
+        $this->assertNotNull($budget->reserve());
+        $this->assertNull($budget->reserve());
 
         // Pengiriman gagal -> jatah kembali, satu email sah masih bisa dikirim.
         $budget->refund();
         $this->assertSame(1, $budget->remaining());
-        $this->assertTrue($budget->reserve());
+        $this->assertNotNull($budget->reserve());
     }
 
     public function test_resend_verification_reports_exhausted_budget(): void

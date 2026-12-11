@@ -22,8 +22,10 @@ class SendVerificationEmailJob implements ShouldQueue
 
     public int $tries = 1;
 
-    public function __construct(public readonly int $userId)
-    {
+    public function __construct(
+        public readonly int $userId,
+        public readonly ?string $budgetToken = null,
+    ) {
     }
 
     public function handle(MailBudget $budget): void
@@ -31,7 +33,7 @@ class SendVerificationEmailJob implements ShouldQueue
         $user = User::query()->find($this->userId);
 
         if ($user === null) {
-            $budget->refund();
+            $budget->refund($this->budgetToken);
 
             return;
         }
@@ -40,7 +42,7 @@ class SendVerificationEmailJob implements ShouldQueue
             $user->sendEmailVerificationNotification();
         } catch (\Throwable $e) {
             report($e);
-            $budget->refund();
+            $budget->refund($this->budgetToken);
         }
     }
 }

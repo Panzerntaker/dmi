@@ -22,8 +22,10 @@ class SendPasswordResetLinkJob implements ShouldQueue
 
     public int $tries = 1;
 
-    public function __construct(public readonly string $email)
-    {
+    public function __construct(
+        public readonly string $email,
+        public readonly ?string $budgetToken = null,
+    ) {
     }
 
     public function handle(MailBudget $budget): void
@@ -38,7 +40,7 @@ class SendPasswordResetLinkJob implements ShouldQueue
         }
 
         if ($status !== Password::RESET_LINK_SENT) {
-            $budget->refund();
+            $budget->refund($this->budgetToken);
         }
     }
 }

@@ -125,27 +125,29 @@ class CertificateAdminController extends Controller
         $batchFilter = trim(is_string($request->query('batch')) ? (string) $request->query('batch') : 'all') ?: 'all';
         $q = trim(is_string($request->query('q')) ? (string) $request->query('q') : '');
 
-        $rows = $this->filteredCertificatesQuery($batchFilter, $q)
+        // wave-19 L3-3b: lazy() menuntut urutan unik stabil — cert_id
+        // penstabil setelah turunan issued/created_at pemanggil.
+        $query = $this->filteredCertificatesQuery($batchFilter, $q)
             ->orderByDesc('issued')
             ->orderByDesc('created_at')
-            ->get();
+            ->orderByDesc('cert_id');
 
         $uid = (string) $request->user()?->uid;
-        $bundle = $this->bundles->buildZipBundle($rows, $batchFilter, $q, $uid);
+        $bundle = $this->bundles->buildZipBundle($query, $batchFilter, $q, $uid);
 
         Log::info('certificate.exported', [
             'uid' => $uid,
             'ip' => $request->ip(),
             'batch' => $batchFilter,
             'q' => $q,
-            'count' => $rows->count(),
+            'count' => $bundle['count'],
             'filename' => $bundle['filename'],
         ]);
 
         $this->audit->record('certificate.exported', 'certificate', null, [], [], [
             'batch' => $batchFilter,
             'q' => $q,
-            'rows' => $rows->count(),
+            'rows' => $bundle['count'],
             'filename' => $bundle['filename'],
         ]);
 

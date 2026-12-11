@@ -1,0 +1,31 @@
+# Logrotate DMI (wave-19 L8-4)
+# Terpasang di STB: /etc/logrotate.d/dmi (copy dari repo deploy/logrotate-dmi).
+# Log Laravel per-hari (laravel-YYYY-MM-DD.log) dihapus harian oleh
+# Laravel sendiri (config/logging.php daily, days=14); blok ini hanya
+# jaring pengaman ukuran bila satu file harian membengkak tak wajar.
+# copytruncate: proses penulis (php-fpm/queue-worker/mysqld) TIDAK
+# perlu signal ulang — aman untuk STB tanpa restart service.
+
+/var/www/dharmasagi/storage/logs/*.log {
+    daily
+    maxsize 10M
+    rotate 7
+    compress
+    delaycompress
+    copytruncate
+    missingok
+    notifempty
+    su www-data www-data
+}
+
+/var/log/mysql/slow.log /var/log/mysql/dmi-slow.log {
+    daily
+    maxsize 10M
+    rotate 7
+    compress
+    delaycompress
+    copytruncate
+    missingok
+    notifempty
+    su mysql mysql
+}

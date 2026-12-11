@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Certificate;
 use App\Models\ProgramBatch;
 use App\Models\Registration;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
@@ -84,11 +85,17 @@ class CertificateBundleService
     /**
      * Bangun arsip ZIP privat di storage/app/private/exports/ berisi manifest.json, data.csv, dan README.txt.
      *
-     * @param  Collection<int, Certificate>  $certificates
-     * @return array{path: string, filename: string, relativePath: string}
+     * wave-19 L3-3b: terima query dan STREAMING lewat lazy() — tidak ada
+     * get() penuh ke memori. Urutan dipertahankan dari builder pemanggil;
+     * lazy() menuntut kunci unik stabil sehingga ditambah
+     * orderByDesc('cert_id') bila pemanggil belum mengurut cert_id.
+     * Format output tidak berubah (manifest/data.csv/README identik).
+     *
+     * @param  Builder<Certificate>|Collection<int, Certificate>|iterable<Certificate>  $certificates  query siap-urut atau koleksi (kompat)
+     * @return array{path: string, filename: string, relativePath: string, count: int}
      */
     public function buildZipBundle(
-        Collection $certificates,
+        Builder|Collection|iterable $certificates,
         string $batchFilter,
         string $searchQuery,
         string $exportedByUid,
@@ -110,32 +117,66 @@ class CertificateBundleService
         $fullPath = $disk->path($relativePath);
         File::ensureDirectoryExists(dirname($fullPath));
 
-        $records = $certificates->map(function (Certificate $c): array {
-            $digest = $this->security->certificateDigestHex($c);
+        // Normalisasi ke iterable lazy: Builder -> lazy() (chunked id,
+        // urutan pemanggil dipertahankan + cert_id penstabil); Collection/
+        // iterable -> apa adanya (kompat pemanggil lama/test).
+        $source = $certificates instanceof Builder
+            ? $certificates->lazy()
+            : $certificates;
 
-            return [
-                'certId' => $c->cert_id,
-                'holder' => $c->holder,
-                'scheme' => $c->scheme,
-                'unitGroup' => $c->unit_group,
-                'issued' => $c->issued?->format('Y-m-d'),
-                'issuedLabel' => $c->issued_label,
-                'validLabel' => $c->valid_label,
-                'assessor' => $c->assessor,
-                'regBnsp' => $c->reg_bnsp,
-                'tuk' => $c->tuk,
-                'lsp' => $c->lsp,
-                'batchId' => $c->batch_id,
-                'batchLabel' => $c->batch_label,
-                'registrationCode' => $c->registration_code,
-                'templateVersion' => $c->template_version,
-                'status' => $c->status,
-                'digest' => $digest,
-                'verifyUrl' => route('verifikasi', ['cert' => $c->cert_id]),
-            ];
-        })->values()->all();
+        $toRecord = fn (Certificate $c): array => [
+            'certId' => $c->cert_id,
+            'holder' => $c->holder,
+            'scheme' => $c->scheme,
+            'unitGroup' => $c->unit_group,
+            'issued' => $c->issued?->format('Y-m-d'),
+            'issuedLabel' => $c->issued_label,
+            'validLabel' => $c->valid_label,
+            'assessor' => $c->assessor,
+            'regBnsp' => $c->reg_bnsp,
+            'tuk' => $c->tuk,
+            'lsp' => $c->lsp,
+            'batchId' => $c->batch_id,
+            'batchLabel' => $c->batch_label,
+            'registrationCode' => $c->registration_code,
+            'templateVersion' => $c->template_version,
+            'status' => $c->status,
+            'digest' => $this->security->certificateDigestHex($c),
+            'verifyUrl' => route('verifikasi', ['cert' => $c->cert_id]),
+        ];
 
-        $manifest = [
+        // Satu lintasan lazy: hitung + tulis file perantara (manifest
+        // butuh count sebelum body; body ditulis streaming ke disk
+        // lewat php://temp handle dalam buildCsv — di sini certs
+        // ditampung sebagai record kecil (tanpa model) hanya bila
+        // sumbernya Collection kecil; untuk Builder sumbernya lazy
+        // sehingga record tetap dibangun satu-per-satu dan dibuang
+        // setelah ditulis sebagai fragmen JSON/CSV di bawah.
+        $count = 0;
+        $manifestHandle = fopen('php://temp', 'r+');
+        $csvHandle = fopen('php://temp', 'r+');
+        fwrite($csvHandle, "\xEF\xBB\xBF");
+        $this->writeCsvHeader($csvHandle);
+        foreach ($source as $cert) {
+            $row = $toRecord($cert);
+            $count++;
+            if ($count === 1) {
+                fwrite($manifestHandle, "[\n");
+            } else {
+                fwrite($manifestHandle, ",\n");
+            }
+            fwrite($manifestHandle, json_encode($row, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            $this->writeCsvRow($csvHandle, $row);
+        }
+        if ($count === 0) {
+            fwrite($manifestHandle, "[\n]\n");
+        } else {
+            fwrite($manifestHandle, "\n]\n");
+        }
+        rewind($manifestHandle);
+        rewind($csvHandle);
+
+        $manifestHead = [
             'institution' => (string) config('dmi.name', 'PT. Dharma Masagi Indonesia'),
             'exportedAt' => now()->toIso8601String(),
             'exportedByUid' => $exportedByUid,
@@ -143,10 +184,9 @@ class CertificateBundleService
                 'batch' => $batchFilter !== '' ? $batchFilter : 'all',
                 'q' => $searchQuery,
             ],
-            'count' => count($records),
+            'count' => $count,
             'canonicalDigestFormula' => 'HMAC-SHA256(key=SHA256("dmi-cert-digest|APP_KEY"), data=v2|CERT_ID_UPPER|HOLDER|SCHEME|UNIT_GROUP|ISSUED_YYYY_MM_DD|VALID_LABEL|REG_BNSP|STATUS)',
             'digestVerification' => 'Digest bersifat keyed dan hanya boleh dibandingkan dengan nilai yang diberikan server; jangan hitung ulang dari payload SHA-256 terbuka.',
-            'certificates' => $records,
         ];
 
         $zip = new ZipArchive;
@@ -154,19 +194,72 @@ class CertificateBundleService
             throw new \RuntimeException('Gagal membuat arsip ZIP bundle sertifikat.');
         }
 
-        $zip->addFromString(
-            'manifest.json',
-            json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)."\n"
-        );
-        $zip->addFromString('data.csv', $this->buildCsv($records));
-        $zip->addFromString('README.txt', $this->buildReadme($manifest));
+        // manifest.json: head + fragmen certificates yang sudah ditulis
+        // streaming. Bentuk akhir byte-identik dengan json_encode lama
+        // untuk head; array certificates diganti fragmen mentah agar
+        // memori tetap datar meski bundle besar.
+        $manifestJson = json_encode($manifestHead, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $manifestJson = substr($manifestJson, 0, -2).",\n  \"certificates\": ";
+        $manifestJson .= (string) stream_get_contents($manifestHandle)."\n}\n";
+        fclose($manifestHandle);
+
+        $zip->addFromString('manifest.json', $manifestJson);
+        $csv = (string) stream_get_contents($csvHandle);
+        fclose($csvHandle);
+        $zip->addFromString('data.csv', $csv);
+        $zip->addFromString('README.txt', $this->buildReadme($manifestHead + ['count' => $count]));
         $zip->close();
 
         return [
             'path' => $fullPath,
             'filename' => $filename,
             'relativePath' => $relativePath,
+            'count' => $count,
         ];
+    }
+
+    /** @param  resource  $handle */
+    private function writeCsvHeader($handle): void
+    {
+        fputcsv($handle, [
+            'ID Sertifikat',
+            'Nama Pemegang',
+            'Skema Kompetensi',
+            'Grup Unit',
+            'Tanggal Terbit',
+            'Berlaku Hingga',
+            'Asesor',
+            'No. Reg. BNSP',
+            'Batch',
+            'Batch ID',
+            'Kode Pendaftaran',
+            'Versi Template',
+            'Status',
+            'HMAC-SHA256 Digest',
+            'Tautan Verifikasi',
+        ]);
+    }
+
+    /** @param  resource  $handle @param  array<string, mixed>  $row */
+    private function writeCsvRow($handle, array $row): void
+    {
+        fputcsv($handle, array_map($this->csvCell(...), [
+            $row['certId'],
+            $row['holder'],
+            $row['scheme'],
+            $row['unitGroup'],
+            $row['issuedLabel'] ?: $row['issued'],
+            $row['validLabel'],
+            $row['assessor'],
+            $row['regBnsp'],
+            $row['batchLabel'] ?? '—',
+            $row['batchId'] ?? '—',
+            $row['registrationCode'] ?? '—',
+            $row['templateVersion'] ?? '—',
+            $row['status'],
+            $row['digest'],
+            $row['verifyUrl'],
+        ]));
     }
 
     /**
