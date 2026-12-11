@@ -37,6 +37,13 @@
                         { "not": { "href_matches": "/admin*" } },
                         { "not": { "href_matches": "/keluar*" } },
                         { "not": { "href_matches": "/daftar*" } },
+                        { "not": { "href_matches": "/daftar-akun*" } },
+                        { "not": { "href_matches": "/masuk*" } },
+                        { "not": { "href_matches": "/lupa-password*" } },
+                        { "not": { "href_matches": "/reset-password*" } },
+                        { "not": { "href_matches": "/akun*" } },
+                        { "not": { "href_matches": "/email/*" } },
+                        { "not": { "href_matches": "/verifikasi*" } },
                         { "not": { "selector_matches": "[data-no-prerender]" } }
                     ]
                 },
@@ -145,7 +152,7 @@
     <div class="wrap">
         <div class="footer__top">
             <div>
-                <img class="footer__logo" src="{{ asset('images/dmi-footer-logo.png') }}" alt="{{ $dmi['name'] }}">
+                <img class="footer__logo" src="{{ asset('images/dmi-footer-logo.png') }}" alt="{{ $dmi['name'] }}" width="388" height="130" loading="lazy" decoding="async">
                 <p class="footer__about">
                     Lembaga Pelatihan Kerja dan Tempat Uji Kompetensi di bawah induk {{ $dmi['parent_lsp'] }} ({{ $dmi['lsp'] }}). Pelatihan vokasi TIK, manajemen bisnis, sertifikasi BNSP, dan penyedia aplikasi CBT di Kota Bekasi.
                 </p>
@@ -189,8 +196,9 @@
     </div>
 </footer>
 
-<script src="{{ asset('js/pow-solver.js') }}?v={{ filemtime(public_path('js/pow-solver.js')) }}" defer></script>
-<script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}" defer></script>
+{{-- TODO100 #66 (wave-11): aset berat per-halaman via @push('scripts') di blade pemakai;
+     stack WAJIB sebelum site.js — cabang readyState site.js membaca window.DmiCert/DmiPow. --}}
+@stack('scripts')
 <script src="{{ asset('js/site.js') }}?v={{ filemtime(public_path('js/site.js')) }}" defer></script>
 </body>
 </html>

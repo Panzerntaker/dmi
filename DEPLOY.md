@@ -337,6 +337,67 @@ sebelum menyimpulkan "nginx tidak sinkron".
 
 ---
 
+## Runbook insiden email (TODO100 #91, wave-11)
+
+Satu mailer SMTP aktif pada satu waktu: Brevo (`smtp-relay.brevo.com`, `MAIL_USERNAME` = login SMTP, `MAIL_PASSWORD` = **SMTP key, bukan API key**) atau Resend (`smtp.resend.com`, username `resend`, password = API key). Konfigurasi provider-agnostic di `config/mail.php` dan `.env.example`; transport native `resend` tidak dipakai (paket tidak ada di `composer.json`). Kredensial hanya di `.env` server (`chmod 640`, `root:www-data`) — jangan pernah masuk repo, chat, log, atau laporan.
+
+Perintah baca cepat (semua lewat tinker di server):
+
+```bash
+cd /var/www/dharmasagi && php artisan tinker
+config('mail.delivery_configured')              # bool: mailer nyata + kredensial lengkap + From bukan domain gratis
+config('dmi.mail_daily_budget')                 # dari MAIL_DAILY_BUDGET (config/dmi.php)
+$b = app(\App\Support\MailBudget::class); $b->used(); $b->remaining(); $b->limit();
+(new \App\Support\PasswordResetAvailability)->reason()   # '' bila reset tersedia; kalimat alasan bila tidak
+DB::table('jobs')->count()                      # antrean menunggu worker
+```
+
+Setelah mengubah `.env`: `php artisan config:clear`, lalu `php artisan config:cache` bila konfigurasi di-cache (§9), kemudian `sudo systemctl reload php8.3-fpm` (`opcache.validate_timestamps=0`).
+
+Catatan arsitektur: forgot-password dan verifikasi register **mengantrekan job ke koneksi `database`** (`dispatch(...)->onConnection('database')` di kedua `AuthController`). Token reset dan email dibuat saat worker mengambil job; tanpa worker, job menumpuk di tabel `jobs`.
+
+### A. Budget harian habis
+
+- **Gejala.** Forgot membalas pesan reset belum tersedia / `passwordResetAvailable=false` (API) padahal SMTP terkonfigurasi; email verifikasi register ikut berhenti. Satu jatah bersama di `App\Support\MailBudget` (`app/Support/MailBudget.php`, kunci `mail-budget:Y-m-d`) dipakai reset + verifikasi. Tidak ada baris `password_reset_tokens` baru dan tidak ada job baru.
+- **Cek.** `$b->used()` / `$b->remaining()` / `$b->limit()` via tinker. Kunci per tanggal aplikasi (timezone aplikasi UTC, `.env.example`), jadi jatah pulih saat tanggal UTC berganti.
+- **Tindakan.**
+  1. Akun mendesak: setel sandi sementara lewat panel admin `POST /admin/akses/sandi` (`routes/web.php`, `AdminAccessController::setTemporaryPassword`, teraudit di `audit_logs` tanpa kata sandi) — jangan menunggu budget.
+  2. Naikkan `MAIL_DAILY_BUDGET` di `.env` server **hanya di bawah batas keras provider** (Resend keras 100/hari — default 90 adalah margin pengaman; Brevo free 300/hari), lalu `config:clear`/`config:cache` + reload FPM.
+  3. Pintasan darurat terakhir (menghapus pengaman, jangan rutin): `Cache::forget(app(\App\Support\MailBudget::class)->key())` via tinker, lalu pantau dashboard provider.
+  4. Akar penyebab tersembunyi: reservasi hanya di-*refund* saat job diproses. Tanpa worker, percobaan menahan jatah sampai job diambil — periksa antrean `jobs` dan aktifkan worker (D.4).
+
+### B. Rotasi key Brevo/Resend (tanpa downtime berarti)
+
+Prinsip: key baru dibuat dan hidup berdampingan; key lama dicabut terakhir. Tidak ada perubahan kode — hanya `MAIL_*` di `.env` server.
+
+1. Buat key baru di dashboard provider **tanpa mencabut yang lama**. Brevo: SMTP key dari Settings > SMTP & API > SMTP (`.env.example`). Resend: API key baru (`MAIL_USERNAME=resend` tetap).
+2. Bila pindah provider, ganti juga `MAIL_HOST`/`MAIL_USERNAME` dan pastikan domain `MAIL_FROM_ADDRESS` sudah terverifikasi di provider tujuan **sebelum** switch. Tujuan Resend: jangan naikkan `MAIL_DAILY_BUDGET` di atas 100.
+3. Edit `.env` server → `php artisan config:clear` (+ `config:cache`) → `sudo systemctl reload php8.3-fpm`.
+4. Smoke test: minta reset untuk akun admin sendiri end-to-end (skenario D). Email tinker `Mail::raw(...)` **melewati MailBudget** (penghitung hanya di jalur auth) — pakai sekali saja ke inbox sendiri.
+5. Setelah smoke lolos, cabut key lama di dashboard provider.
+
+### C. Bounce / deliverability (masuk spam atau ditolak)
+
+- **Gejala.** Dashboard provider melaporkan bounce/complaint, atau email sampai tetapi masuk spam.
+- **Cek.**
+  1. Pengirim: `MAIL_FROM_ADDRESS` memakai domain terverifikasi provider — bukan domain surel gratis (ditolak `delivery_configured` di `config/mail.php`) dan bukan placeholder `example`.
+  2. DNS dengan nilai **persis dari dashboard provider**: SPF di domain pengirim, DKIM pada selector provider, DMARC `_dmarc` TXT: `php -r "print_r(dns_get_record('DOMAIN', DNS_TXT));"` — ulangi untuk selector DKIM dan `_dmarc`.
+  3. Dashboard provider: domain verified? Baca event bounce/complaint + kode 5xx. `storage/logs/laravel-*.log` untuk penolakan SMTP saat kirim.
+- **Tindakan.** Perbaiki record DNS persis dari dashboard, tunggu propagasi, uji ulang ke Gmail dan satu domain korporat. Aplikasi ini tidak punya handler bounce/webhook — sumber kebenaran bounce adalah dashboard provider.
+
+### D. Reset password tidak sampai — urutan diagnosa
+
+Pesan UI seragam secara desain (anti-enumerasi); diagnosa dari sinyal server, berurutan:
+
+1. **Kirim bisa tidak?** `config('mail.delivery_configured')` via tinker. Bila `false`, periksa `.env`: `MAIL_MAILER=smtp` (bukan `log`/`array`/`failover`), `MAIL_HOST`/`MAIL_USERNAME`/`MAIL_PASSWORD` terisi, `MAIL_FROM_ADDRESS` bukan domain gratis. Alasan tiap syarat tertulis di komentar blok `delivery_configured` pada `config/mail.php`.
+2. **Tautan publik?** `(new \App\Support\PasswordResetAvailability)->reason()` via tinker — kosong berarti tersedia. Pesan "`APP_URL` belum memakai domain publik" berarti host berupa IP/`localhost`/`.local`/`.internal` — semua IP ditolak. Perbaiki `APP_URL` ke domain publik.
+3. **Budget?** `$b->remaining()` = 0 berarti reservasi ditolak: tidak ada token dan tidak ada job (skenario A).
+4. **Worker jalan?** `DB::table('jobs')->count()` yang naik tanpa pengiriman = tidak ada worker. Cek `systemctl list-units | grep -i queue`. Bila belum ada: buat unit `dmi-queue.service` (`php artisan queue:work --sleep=3 --tries=2 --max-time=3600`), pastikan `QUEUE_CONNECTION=database`, smoke-test satu reset end-to-end **sebelum** jam sibuk. Pantau dengan `php artisan queue:monitor`.
+5. **Token dibuat?** Bila worker jalan, periksa `DB::table('password_reset_tokens')->where('email', '...')->exists()`. Tidak ada baris padahal job terproses: broker men-throttle pengiriman ulang diam-diam — tunggu sebelum meminta ulang.
+6. **SMTP/provider?** Cari exception di `storage/logs/laravel-*.log`; di dashboard provider pastikan event diterima (bukan bounce/spam — skenario C).
+7. **Sisi penerima.** Folder spam/promotions dan ejaan alamat.
+8. **Fallback.** `POST /admin/akses/sandi` untuk setel sandi sementara — tercatat di `audit_logs` tanpa kata sandi.
+
 ## Perilaku keamanan server (jangan dilonggarkan)
 
 1. `totalPrice` **selalu** dihitung ulang dari `programs.price`; nilai dari klien diabaikan (`ProgramPricingService`).
@@ -348,7 +409,7 @@ sebelum menyimpulkan "nginx tidak sinkron".
 7. Rate limit: `auth` 10/menit per IP + 5/menit per email, `public-forms` 6/menit, `api` 120/menit per user; ditambah `limit_req` di nginx.
 8. Pencabutan admin menghapus baris `admins`, menurunkan `role`, dan mencabut seluruh token aktifnya.
 9. `security headers` (CSP, HSTS, nosniff, frame-ancestors, dll.) dipasang `SecurityHeaders` dan nginx.
-10. Frontend: saat `VITE_API_BASE_URL` terisi, tab **Uji Admin** dan fallback seed dummy dimatikan total.
+10. Frontend: tidak ada build Vite di repo ini (SPA lama sudah dihapus); halaman dirender Blade + aset `public/js`/`public/css`.
 
 ## Backup
 

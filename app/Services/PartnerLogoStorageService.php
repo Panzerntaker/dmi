@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -65,10 +66,7 @@ class PartnerLogoStorageService
             return;
         }
 
-        $fullPath = $this->storageDir().DIRECTORY_SEPARATOR.$filename;
-        if (File::exists($fullPath)) {
-            File::delete($fullPath);
-        }
+        Storage::disk('public')->delete('partners/'.$filename);
     }
 
     private function storeUploadedFile(UploadedFile $file, string $slug): string
@@ -155,11 +153,12 @@ class PartnerLogoStorageService
             ]);
         }
 
-        $dir = $this->storageDir();
-        File::ensureDirectoryExists($dir);
+        File::ensureDirectoryExists(Storage::disk('public')->path('partners'));
 
         $filename = Str::limit($slug, 36, '').'-'.strtolower(Str::random(8)).'.'.$ext;
-        File::put($dir.DIRECTORY_SEPARATOR.$filename, $binary);
+        // TODO100 #86 (wave-11): lewat disk `public` agar lolos Storage::fake di test;
+        // root disk yang sama dengan path fisik lama (storage/app/public) di produksi.
+        Storage::disk('public')->put('partners/'.$filename, $binary);
 
         return self::PUBLIC_PREFIX.$filename;
     }

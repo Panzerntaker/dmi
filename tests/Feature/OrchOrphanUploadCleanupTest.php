@@ -25,6 +25,13 @@ class OrchOrphanUploadCleanupTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // TODO100 #86 (wave-11): disk fake — service kini lewat Storage::disk('public').
+        Storage::fake('public');
+    }
+
     private function adminToken(): string
     {
         $admin = User::factory()->create(['role' => 'admin']);
@@ -51,7 +58,6 @@ class OrchOrphanUploadCleanupTest extends TestCase
     public function test_failed_create_deletes_newly_stored_logo_file(): void
     {
         $this->adminToken();
-        File::deleteDirectory(storage_path('app/public/partners'));
 
         // Paksa createFromInput gagal: kunci tabel partners via skema sementara
         // tidak praktis; sebagai ganti, mock tak tersedia — gunakan nama yang
@@ -77,8 +83,8 @@ class OrchOrphanUploadCleanupTest extends TestCase
 
         $response->assertStatus(500);
 
-        // File logo yang baru ditulis TIDAK boleh tertinggal di disk publik.
-        $stored = File::glob(storage_path('app/public/partners/*')) ?: [];
+        // File logo yang baru ditulis TIDAK boleh tertinggal di disk publik (fake).
+        $stored = Storage::disk('public')->allFiles('partners');
         $this->assertSame([], $stored, 'Logo yatim tertinggal setelah create gagal: '.implode(',', $stored));
         $this->assertDatabaseMissing('partners', ['name' => 'Mitra Yatim Uji']);
     }
@@ -95,7 +101,7 @@ class OrchOrphanUploadCleanupTest extends TestCase
         $response->assertCreated();
         $url = Partner::query()->where('name', 'Mitra Sukses Uji')->firstOrFail()->logo_url;
         $this->assertNotNull($url);
-        $this->assertTrue(File::exists(storage_path('app/public/partners/'.basename((string) $url))));
+        $this->assertTrue(Storage::disk('public')->exists('partners/'.basename((string) $url)));
     }
 
     public function test_failed_create_does_not_delete_user_supplied_logo_url(): void

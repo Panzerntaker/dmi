@@ -1,7 +1,6 @@
 # Laravel / PHP REST API Contract (PT Dharma Masagi Indonesia)
 
-Frontend calls `VITE_API_BASE_URL` (e.g. `/api` on the same Laravel domain or `https://api.domain.com/api`).
-When `VITE_API_BASE_URL` is empty, the frontend automatically falls back to browser `localStorage` for offline/local preview.
+Frontend memanggil API pada origin yang sama (`/api`) dari Blade + `public/js` (tidak ada build Vite; env `VITE_API_BASE_URL` sudah dihapus di wave-11/TODO100 #97).
 
 All requests send `Accept: application/json`, `Content-Type: application/json`, and `Authorization: Bearer <token>` (Sanctum / JWT) when signed in.
 

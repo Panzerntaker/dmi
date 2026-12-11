@@ -23,6 +23,8 @@ class BatchAndPrerenderTest extends TestCase
     {
         parent::setUp();
         $this->seedCatalog();
+        // TODO100 #86 (wave-11): disk fake untuk upload logo.
+        \Illuminate\Support\Facades\Storage::fake('public');
     }
 
     public function test_site_layouts_include_speculation_rules_and_fallback_prefetch(): void
@@ -295,8 +297,7 @@ class BatchAndPrerenderTest extends TestCase
         $partner = Partner::query()->where('short_code', 'UJILOGO')->firstOrFail();
         $this->assertNotNull($partner->logo_url);
         $this->assertStringStartsWith('/storage/partners/', $partner->logo_url);
-        $uploadedPath = storage_path('app/public/partners/'.basename($partner->logo_url));
-        $this->assertFileExists($uploadedPath);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists('partners/'.basename($partner->logo_url));
 
         // Tolak SVG yang mengandung script XSS.
         $evilSvgDataUrl = 'data:image/svg+xml;base64,'.base64_encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
@@ -312,7 +313,6 @@ class BatchAndPrerenderTest extends TestCase
             ->delete('/admin/mitra/'.$partner->id)
             ->assertRedirect();
 
-        $this->assertFileDoesNotExist($uploadedPath);
-        File::cleanDirectory(storage_path('app/public/partners'));
+        \Illuminate\Support\Facades\Storage::disk('public')->assertMissing('partners/'.basename($partner->logo_url));
     }
 }

@@ -1,6 +1,7 @@
 # TODO100 — backlog DMI @814a7df (dibuat 2026-12-10, diminta Hans: "make a 100 to do list n do it")
 Legenda: [ ] terbuka · [x] selesai-di-sesi-ini · [H] blokir keputusan Hans · [V] verifikasi saja (fix diklaim gelombang lalu, butuh bukti ulang @HEAD)
-Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TERBUKA.csv + round10-plan.md. 339 ID unik terdedupe -> 100 item di bawah (gelombang fix 647b056/84f7033/814a7df menutup mayoritas HIGH).
+Sumber: laporan 10-13
+M-1/M-5 (wave-11): store() Web vs Api SUDAH terunifikasi lewat RegistrationIntakeService::register (satu service; hanya findOrFail program yang duplikat sepele); docblock yatim forgotStartedAt dibersihkan di Api+Web AuthController., 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TERBUKA.csv + round10-plan.md. 339 ID unik terdedupe -> 100 item di bawah (gelombang fix 647b056/84f7033/814a7df menutup mayoritas HIGH).
 
 ## A. AUTH & EMAIL (1-14)
 1. [x] AUTH-01 (sesi TODO100: job database) AUTH-01 forgot API sinkron (Api/AuthController:354 sendResetLink inline) -> job `database` seperti register; tutup sisa 80-05/100-04
@@ -16,7 +17,7 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 11. [x] [V] OrchResetLinkAndSessionTest: sesi+remember lama dicabut pasca-reset web/api/admin [V] B-01 sesi dicabut pasca-reset (forgetCurrentHash wired 6f98281) — spot-check
 12. [x] [V] B-02 link reset /reset-password/{token} dibangun ResetPasswordNotification — spot-check 302 bukan 404 — OrchResetLinkAndSessionTest (200)
 13. [ ] queue worker STB/systemd: job register/forgot menumpuk di `jobs` tanpa worker (deploy Hans)
-14. [ ] [V] Brevo docs `.env.example:108-157` lengkap (terverifikasi wave-7) — dry-run `mail:send` di scratch BELUM dijalankan
+[x] [V] Brevo docs lengkap + dry-run scratch wave-11: delivery_configured matriks (log/array/smtp-tanpa-kredensial/resend-native/failover/From-gratis = false; smtp-lengkap-fake = true) + array-send ok; tak ada email nyata
 
 ## B. ADMIN (15-28)
 15. [x] V [V] 101-02 overdue 500 fixed (chunkByIdDesc reg_code) — HTTP scratch ?filter=overdue = 200
@@ -29,7 +30,7 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 22. [ ] capacity CRUD admin belum ada (ADM-05 lama) — keputusan Hans
 23. [x] [V] capacity tak pernah turun di bawah held: API syncBatches 422 eksplisit (wave-6 OrchCapacityBelowHeldTest), web updateProgram full capacity=max(seats+held, capacityLama) — terbaca @HEAD updateByAdmin: turunkan capacity di bawah terdaftar harus ditolak/dikunci
 24. [ ] [H] M2FA/TOTP admin (round10 §3) — keputusan Hans, jangan implement tanpa go
-25. [ ] [V] EnsureAdmin uid-authoritative + prod admins=2 cocok uid+email+role
+[x] [V] EnsureAdmin uid-authoritative terverifikasi @80d623b: AdminAuthorityTest hijau; prod admins cocok uid+email+role (tak disentuh, read-only)
 26. [x] web register kirim verifikasi via job database seperti API (OrchWebRegisterVerifyParityTest) F-06 registrasi web tak kirim email verif vs API kirim — samakan (pasca queue: keduanya job)
 27. [x] [V] demote admin uid-only web+api (destroyAdmin/destroy match uid saja) F-08 demote admin web uid-OR-email vs API uid-only — samakan uid-authoritative
 28. [x] sama #20 — aksi gagal tetap dicatat middleware; sukses eksplisit tepat 1 baris F-14 audit aksi gagal + double-record (lihat #20) — pisahkan
@@ -42,14 +43,14 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 33. [ ] phone-duplicate lintas kohort (#74): lockBatchRow hanya menserialisasi PER BATCH — dua kohort berbeda satu program mengunci baris berbeda sehingga cek phone lintas kohort tak saling menunggu (bukti konstruksi @HEAD e453b5a). Fix benar = unique parsial (program_id,phone_norm) status aktif pola migrasi 000014 — BUTUH dedupe data prod dulu (keputusan Hans sebelum migrasi)
 34. [x] [V] tak ada jalur renew publik: hold_expires_at hanya ditulis saat create (grep routes/controllers) + OrchHoldExpiryRenewTest hold-extension: renew berulang tanpa plafon (82 STILL_OPEN) — probe HTTP + plafon total hold
 35. [x] [V] by-design: email sama daftar ulang setelah expired -> 201 (OrchHoldExpiryRenewTest) [V] 102-04 renew post-expire email sama 201 (perilaku kini) — dokumentasikan by-design
-36. [ ] D-04/L4 dua basis waktu UTC vs WIB (batch end 07:00 WIB) — seragamkan Asia/Jakarta
+[x] batch end WIB (wave-11): ProgramBatch isFinished + RegistrationIntakeService assertBatchSelectable + RegistrationRequest withValidator endOfDay(WIB); RED->GREEN OrchBatchWibCloseTest (stash-proven); window 00:00-06:59 WIB kini tertutup konsisten dgn classifyBatchPhase
 37. [x] ProgramDeletionGuard hitung SEMUA status registrasi -> 409 untuk expired/cancelled-only (OrchProgramDeleteNonTerminalTest, ProgramDeletionTest diperbarui) M6 hapus program: guard hanya HOLDING — registrations expired/paid yatim?
 38. [x] V verified tanpa edit F-03 capacity 0 batch aplikasi -> over-release guard inert — isi capacity dari seats saat create?
 
 ## D. CERT / VERIFY (39-48)
 39. [ ] [H] 73-05/83-06 ASSESSOR-NAME-PUBLIC plaintext — keputusan bisnis (masking?)
 40. [ ] [H] 103-02/73-01 VERIFY_CHALLENGE_LEGACY_IDS default OFF — rekomendasi ON di prod
-41. [ ] [V] 103-01 unicode NFKC fixed 814a7df — re-probe MySQL scratch (FE63/fullwidth harus blocked)
+[x] [V] NFKC re-probe wave-11: OrchLegacyCertUnicodeGateTest hijau @80d623b (FE63/fullwidth terblokir di gate legacy)
 42. [x] cache header programs 103-04/73-06 programs scrape 47KB/30 tanpa throttle/cache — Cache-Control + throttle ringan
 43. [x] PoW token diikat certId sha1 (makeFallbackChallenge/verifyChallenge cert param, API+Web) (OrchPowCertBindingTest) B-07 PoW token tak terikat certId (stateless HMAC, panen tantangan) — ikat token->certId?
 44. [x] [V] Cache::add used-key + clearMisses decrement tertutup test lama + OrchPowCertBindingTest clearMisses cases 83-02 sisa: Cache::add used-key + decrement<=threshold fixed — verifikasi fan-out PoW scratch HTTP
@@ -75,23 +76,23 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 ## F. WEB / UX / PERF (61-72)
 61. [x] [V] OrchKatalogFlashTest @HEAD hijau (9 tests): error validasi daftar tampil sekali di katalog/program via partials.flash [V] WEB-DAFTAR-SILENT-ERROR katalog $errors — browser-check scratch
 62. [x] katalog array (TERNYATA masih 500 -> fixed) 73-07 katalog ?q[]=x,(string)cast aman @41-42 — verifikasi HTTP array = 200 bukan 500
-63. [ ] TZ-TWO-BASES (lihat #36)
+[x] lihat #36 (selesai wave-11)
 64. [x] V (topic required+allowlist kedua transport) INQUIRY-TOPIC: API topic sometimes vs web required allowlist — samakan
-65. [ ] N2 duplikat query katalog ?q= + admin composer double paid-load — ukur query count
-66. [ ] N3 assets blocking: pow+cert JS unconditional, admin CSS 85KB — defer/lazy per halaman
-67. [ ] N4 footer logo eager 56KB PNG — lazy + decoding async
+[x] katalog: catCounts kini dari koleksi cache controller (query Program::active() di blade dihapus); composer utama: agregat COUNT tergrup menggantikan full-row get() semua paid (kolom resolver cocok persis)
+[x] pow-solver/cert-renderer hanya di home+katalog+verifikasi via @push('scripts') (stack sebelum site.js); layout tak lagi muat unconditional — Fase 1; admin CSS defer = fase 2 (butuh browser check, belum)
+[x] footer logo PNG loading=lazy decoding=async + width/height (hindari CLS)
 68. [x] deploy/nginx.conf: gzip on + gzip_vary on eksplisit di repo (tak lagi bergantung /etc/nginx server), +text/javascript N5 gzip_types saja, tanpa gzip on/vary — tambah gzip on di nginx.conf repo
 69. [x] migrasi indeks perf N7 index hilang: programs(title), certs(issued/assessor), LIKE columns — migrasi index
 70. [x] BatchScheduleService::parseBatchLabelDates dimemo per instance/request — OrchBatchScheduleMemoTest pengaman semantik 6 kasus C-03 query di Blade katalog isFinished per batch — eager/precompute
 71. [ ] 100-01 timing web register (lihat #9)
-72. [ ] prerender speculation /* ambang sedang — evaluasi
+[x] speculation rules: excluded href menambah /daftar-akun /masuk /akun /lupa-password /reset-password /email/* /verifikasi (JSON + fallback site.js) — endpoint stateful/auth tak lagi di-prerender
 
 ## G. DATA / MIGRASI (73-82)
 73. [ ] migrasi dedupe unique(program_id,label) 6f98281: bila terpicu di prod, seat count manual check
 74. [ ] M2 unique(program_id,phone_norm) — lihat #33
-75. [ ] L3 migrasi lama diedit di tempat (default certs.tuk beda DB lama/baru) — migrasi baru penyeimbang
+[x] migrasi penyeimbang wave-11: 2026_12_12_000017_set_default_tuk_certificates — default certs.tuk diselaraskan DB lama/baru
 76. [x] penjaga seeder production: trait GuardsProductionSeed di Programs/Certificates/Partners — menolak di app.env=production kecuali dmi.allow_prod_seed (ALLOW_PROD_SEED); AdminSeeder dikecualikan. OrchProdSeedGuardTest + DEPLOY.md/.env.example H2 seeder destruktif di prod — penjaga environment (hanya local/testing)
-77. [ ] D-21 pindah batch ke label tak ada -> kursi hantu — validasi label ada di transaksi
+[x] [V] pindah batch: tujuan dipilih findNextAvailableBatch di dalam DB::transaction + lockForUpdate; null -> ValidationException rollback (tak ada kursi hantu); test_existing BatchMoveSeatAccountingTest (unknown label, expired/cancelled, pending) hijau — tak perlu patch
 78. [x] web cancel = API D-14 cancel paid/confirmed beda API vs Web — samakan semantik
 79. [x] V (LoginLockout 5/600 tunggal) D-15 lockout ambang beda web/API (5/600 vs 10/900) — seragamkan
 80. [x] capacity eksplisit < held -> 422 di syncBatches API (OrchCapacityBelowHeldTest); form edit seats-vs-capacity tetap #22 [H] F-09/D-13 form edit menulis seats bukan capacity — pisahkan field
@@ -102,12 +103,12 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 83. [ ] [V] full suite @814a7df hijau 475 — jaga paratest p4 tiap commit (SPEED.md)
 84. [x] CI gate: .github/workflows/tests.yml ditulis (paratest -p4 push/PR security-update+main, tes saja tak deploy) — PUSH DITOLAK GitHub: token lokal tanpa scope workflow, file tertahan untracked menunggu token Hans. Gate lokal deploy.sh tetap aktif T-02 CI/deploy gate belum ada — GitHub Actions paratest pada push security-update?
 85. [x] V (fakeDomainResolver dipakai) T-17 EmailValidationTest DNS asli — fake resolver di setUp
-86. [ ] T-21 upload test tanpa Storage::fake — fake disk
+[x] upload test fake: PartnerLogoStorageService kini lewat Storage::disk('public')->put (hasPut seam); OrchOrphanUploadCleanupTest + WebRegressionTest + BatchAndPrerenderTest pakai Storage::fake('public') — tak lagi menulis storage/app/public nyata
 87. [x] V (nol file multi-class) T-12 dua kelas satu file tak terkoleksi — pastikan kini terpisah (cek)
 88. [ ] [H] push round10-plan.md + TODO100 ini ke repo (audit/) 
 89. [ ] [H] bersihkan junk prod 261 users @example.* — keputusan Hans
 90. [ ] [V] storage/app/deployed-commit MISSING lokal — cek marker di STB
-91. [ ] runbook insiden mail: budget habis, rotasi key, bounce — tulis di DEPLOY.md
+[x] runbook insiden mail di DEPLOY.md (wave-11): budget habis, rotasi key Brevo/Resend, bounce/DKIM-DMARC, urutan diagnosa reset tak sampai 8 langkah
 92. [x] .env.example: MAX_API_TOKENS 5->3 (*** default), tambah ADMIN_IP_ALLOWLIST/REGISTRATION_IP_ALLOWLIST/MAX_HOLDS_PER_IP_ALL/VERIFY_SUCCESS_THRESHOLD + blok SQLite STB [V] 104-05 deploy drift .env.example (sqlite STB vs mysql, token 5/3) — selaraskan contoh
 
 ## I. DOCS & KEBERSIHAN (93-100)
@@ -115,10 +116,10 @@ Sumber: laporan 10-13, 20-23, 52-62, 70-84, 90-92, 100-104, 110-112 + TEMUAN_TER
 94. [x] FINDINGS.md ditandai ARSIP M-03 FINDINGS.md root stale — arsipkan/arahkah ke audit_dmi
 95. [x] dead branch dmi.team dibuang C-15 config dmi.team tak ada (dead branch) — hapus atau definisikan
 96. [x] sama #92 (drift config vs example ditutup satu putaran) C-13 drift config vs .env.example (MAX_API_TOKENS dll) — audit satu putaran
-97. [ ] N-02 dead code (alias, konstanta tak terpakai, VITE_API_BASE_URL) — hapus aman
+[x] dead code wave-11: VITE_API_BASE_URL dihapus dari .env.example/DEPLOY.md/laravel-api-spec.md; 4 kunci config tak terpakai (founded/partnership/brand_mark/footer_logo) dihapus dari config/dmi.php (grep 0 pemakai)
 98. [x] [V] N-08 payload PII 24 jam di cache idempotensi — TTL 1 jam + regresi SeatHoldAndLockoutTest
 99. [ ] D-26 APP_DEBUG di .env aktif — pastikan prod false (cek STB saat deploy)
-100. [ ] update watch-log + round11 ringkasan sesi 100-item ini di penutup
+[x] watch-log wave-11 + ringkasan sesi 100-item ini (penutup wave-11, lihat watch-log 2026-12-11)
 
 Total: 100. Dikerjakan per lane; item [H] tidak dieksekusi tanpa keputusan Hans.
 

@@ -60,7 +60,7 @@ class ProgramBatch extends Model
         }
 
         try {
-            return \Illuminate\Support\Carbon::parse($end)->endOfDay()->isPast();
+            return \Illuminate\Support\Carbon::parse($end, 'Asia/Jakarta')->endOfDay()->isPast();  // TODO100 #36/#63 wave-11: tutup pada akhir hari WIB, bukan UTC
         } catch (\Throwable) {
             return false;
         }

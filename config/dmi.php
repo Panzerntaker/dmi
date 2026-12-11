@@ -17,11 +17,7 @@ return [
     'tagline' => 'Sahabat Kompetenmu',
     'headline' => 'Lembaga Pelatihan Kerja dan Tempat Uji Kompetensi BNSP.',
     'intro' => 'PT. Dharma Masagi Indonesia bergerak di bidang pelatihan vokasi, sertifikasi kompetensi BNSP berbasis SKKNI, dan penyediaan infrastruktur Computer Based Test (CBT). Didirikan pada tahun 2024 untuk memfasilitasi peningkatan kualifikasi dan pengakuan keahlian secara transparan, akurat, dan objektif.',
-    'founded' => '2024 · Kota Bekasi',
     'leader' => 'Yulianawati, SE., M.Pd., C.DMP., Gr.',
-    'partnership' => 'LSP TIBD',
-    'brand_mark' => '/images/dmi-brand-mark.png',
-    'footer_logo' => '/images/dmi-footer-logo.png',
 
     'contact' => [
         'email' => 'dharmamasagi@gmail.com',

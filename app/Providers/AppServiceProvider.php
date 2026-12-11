@@ -45,14 +45,19 @@ class AppServiceProvider extends ServiceProvider
                     /** @var BatchScheduleService $schedule */
                     $schedule = app(BatchScheduleService::class);
                     $todayIso = $schedule->todayIso();
-                    $paidRows = Registration::query()
+                    // TODO100 #65 (wave-11): agregat tergrup per batch+rentang tanggal
+                    // menggantikan full-row get() semua paid (skala besar = memori).
+                    // resolveRegistrationBatchDates hanya membaca kolom-kolom ini.
+                    $paidGroups = Registration::query()
                         ->where('status', Registration::STATUS_PAID)
-                        ->get(['reg_code', 'program_id', 'program_title', 'scheme', 'batch_label', 'batch_place', 'batch_start_date', 'batch_end_date', 'status']);
+                        ->selectRaw('program_id, program_title, scheme, batch_label, batch_place, batch_start_date, batch_end_date, COUNT(*) AS c')
+                        ->groupBy('program_id', 'program_title', 'scheme', 'batch_label', 'batch_place', 'batch_start_date', 'batch_end_date')
+                        ->get();
                     $activeEnrolled = 0;
-                    foreach ($paidRows as $row) {
+                    foreach ($paidGroups as $row) {
                         $phase = $schedule->classifyBatchPhase($schedule->resolveRegistrationBatchDates($row), $todayIso);
                         if ($phase === 'ongoing' || $phase === 'upcoming') {
-                            $activeEnrolled++;
+                            $activeEnrolled += (int) $row->c;
                         }
                     }
 

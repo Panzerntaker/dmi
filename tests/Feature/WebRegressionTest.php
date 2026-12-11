@@ -19,6 +19,8 @@ class WebRegressionTest extends TestCase
     {
         parent::setUp();
         $this->seedCatalog();
+        // TODO100 #86 (wave-11): cegat tulis logo ke disk fake, bukan disk nyata dev.
+        \Illuminate\Support\Facades\Storage::fake('public');
     }
 
     public function test_web_registration_on_full_batch_does_not_leave_orphan_row(): void

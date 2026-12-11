@@ -262,7 +262,7 @@ final class RegistrationIntakeService
         }
 
         try {
-            $ended = \Illuminate\Support\Carbon::parse((string) $endDate)->endOfDay();
+            $ended = \Illuminate\Support\Carbon::parse((string) $endDate, 'Asia/Jakarta')->endOfDay();  // TODO100 #36/#63 wave-11: WIB
         } catch (\Throwable) {
             return;
         }

@@ -78,12 +78,23 @@ class SiteController extends Controller
             $programs = $query->orderBy('cat')->orderBy('title')->get();
         }
 
+        // TODO100 #65 (wave-11): catCounts dihitung dari koleksi cache yang
+        // sudah dimuat — blade tidak lagi query Program::active()->get() sendiri.
+        $catCounts = [
+            'semua' => $allActive->count(),
+            'bnsp' => $allActive->where('scheme', 'bnsp')->count(),
+            'data' => $allActive->where('cat', 'data')->count(),
+            'rpl' => $allActive->where('cat', 'rpl')->count(),
+            'bisnis' => $allActive->where('cat', 'bisnis')->count(),
+        ];
+
         return view('site.katalog', [
             'programs' => $programs,
             'total' => $total,
             'q' => $q,
             'cat' => $cat,
             'categories' => $this->categories(),
+            'catCounts' => $catCounts,
         ]);
     }
 

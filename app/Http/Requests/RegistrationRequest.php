@@ -119,11 +119,12 @@ final class RegistrationRequest extends FormRequest
             }
 
             $batch = $batches->get($index);
-            $endDate = $batch?->end_date;
+            // TODO100 #36/#63 wave-11: pakai tanggal ter-resolve (label-aware + WIB), bukan kolom end_date mentah UTC.
+            $endDate = $batch !== null ? app(\App\Services\BatchScheduleService::class)->resolveBatchDates($batch)['endDate'] ?? null : null;
 
             if ($endDate !== null && $endDate !== '') {
                 try {
-                    $ended = Carbon::parse((string) $endDate)->endOfDay();
+                    $ended = Carbon::parse((string) $endDate, 'Asia/Jakarta')->endOfDay();
                 } catch (\Throwable) {
                     $ended = null;
                 }

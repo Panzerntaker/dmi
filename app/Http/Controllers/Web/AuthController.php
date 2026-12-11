@@ -38,9 +38,6 @@ use Illuminate\Validation\ValidationException;
  */
 class AuthController extends Controller
 {
-    /** @var float|null Waktu mulai forgot; dipakai pad terminate OPFOR80-05. */
-    private ?float $forgotStartedAt = null;
-
     public function create(Request $request, PasswordResetAvailability $resetAvailability): View
     {
         $tab = $request->query('tab') === 'register' ? 'register' : 'login';
@@ -348,7 +345,6 @@ class AuthController extends Controller
     public function sendResetLink(Request $request, PasswordResetAvailability $resetAvailability): RedirectResponse
     {
         $startedAt = microtime(true);
-        $this->forgotStartedAt = $startedAt;
         // Pad terminate berjalan SETELAH deferred SMTP (OPFOR80-05): di SAPI
         // tanpa fastcgi_finish_request terminate masih terlihat klien, jadi
         // lantai in-controller saja runtuh vs SMTP lambat. Urutan defer():

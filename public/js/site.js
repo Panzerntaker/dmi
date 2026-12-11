@@ -640,7 +640,7 @@
             try {
                 var resolved = new URL(anchor.href, window.location.origin);
                 if (resolved.origin !== window.location.origin) return;
-                if (/^\/(admin|keluar|daftar)/.test(resolved.pathname) || /ekspor/.test(resolved.pathname)) return;
+                if (/^\/(admin|keluar|daftar|masuk|akun|email|lupa-password|reset-password|verifikasi)/.test(resolved.pathname) || /ekspor/.test(resolved.pathname)) return;
                 var key = resolved.pathname + resolved.search;
                 if (key === (window.location.pathname + window.location.search) || prefetchedUrls[key]) return;
                 prefetchedUrls[key] = true;

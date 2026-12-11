@@ -5,14 +5,7 @@
 @section('content')
 @php
     $dmi ??= config('dmi');
-    $allPrograms = \App\Models\Program::query()->active()->get();
-    $catCounts = [
-        'semua' => $allPrograms->count(),
-        'bnsp' => $allPrograms->where('scheme', 'bnsp')->count(),
-        'data' => $allPrograms->where('cat', 'data')->count(),
-        'rpl' => $allPrograms->where('cat', 'rpl')->count(),
-        'bisnis' => $allPrograms->where('cat', 'bisnis')->count(),
-    ];
+    // TODO100 #65 (wave-11): $catCounts kini dari SiteController (tanpa query di blade).
     $filterLabels = [
         'semua' => 'Semua',
         'bnsp' => 'Sertifikasi BNSP',
@@ -94,3 +87,8 @@
 @include('partials.catalog-modals', ['programs' => $programs])
 @include('partials.verify-modal')
 @endsection
+
+@push('scripts')
+    <script src="{{ asset('js/pow-solver.js') }}?v={{ filemtime(public_path('js/pow-solver.js')) }}" defer></script>
+    <script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}" defer></script>
+@endpush
