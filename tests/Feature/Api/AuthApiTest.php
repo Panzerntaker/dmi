@@ -253,8 +253,10 @@ class AuthApiTest extends TestCase
      */
     public function test_dummy_hash_cost_matches_configured_cost(): void
     {
-        $reflection = new \ReflectionClass(AuthController::class);
-        $dummy = $reflection->getConstant('DUMMY_HASH');
+        // Wave-12 lane 2: DUMMY_HASH kini satu salinan terpusat di
+        // AuthFlowService (dulu dua salinan controller) — invarian biaya
+        // yang sama, lokasi dibaca dari service.
+        $dummy = \App\Services\AuthFlowService::DUMMY_HASH;
 
         $this->assertIsString($dummy);
         $this->assertStringStartsWith('$argon2id$', $dummy, 'DUMMY_HASH bukan argon2id.');

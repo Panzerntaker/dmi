@@ -3,31 +3,20 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
-use App\Models\Admin;
 use App\Models\Registration;
 use App\Models\User;
-use App\Rules\EmailDomainResolves;
-use App\Rules\NotDisposableEmail;
-use App\Rules\GmailAccountEmail;
-use App\Rules\NotReservedEmail;
+use App\Services\AuthFlowService;
 use App\Services\SeatQuotaService;
 use App\Support\LoginLockout;
 use App\Support\PasswordResetAvailability;
 use App\Support\ResponseFloor;
-use Illuminate\Auth\Events\Failed;
-use Illuminate\Auth\Events\Validated;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -35,9 +24,17 @@ use Illuminate\Validation\ValidationException;
  *
  * Admin diarahkan ke Panel Admin (/admin), sedangkan peserta diarahkan ke
  * Portal Akun & Pendaftaran (/akun).
+ *
+ * Logika bisnis bersama hidup di App\Services\AuthFlowService (wave-12
+ * lane 2); di sini hanya transport: session, limiter web, redirect/flash,
+ * pad waktu, dan pengakhiran sesi milik pemilik reset.
  */
 class AuthController extends Controller
 {
+    public function __construct(private readonly AuthFlowService $auth)
+    {
+    }
+
     public function create(Request $request, PasswordResetAvailability $resetAvailability): View
     {
         $tab = $request->query('tab') === 'register' ? 'register' : 'login';
@@ -66,88 +63,35 @@ class AuthController extends Controller
         $email = strtolower(trim((string) $credentials['email']));
         $throttleKey = 'login:'.$email.'|'.$request->ip();
 
-        // Kunci per akun (bukan hanya per IP): menutup brute force terdistribusi
-        // yang memakai banyak IP terhadap satu email admin.
-        //
-        // Diperiksa SEBELUM kredensial diverifikasi. Dulu `Auth::attempt()` jalan
-        // lebih dulu, sehingga selama jendela kunci setiap tebakan tetap
-        // dievaluasi: kata sandi salah dibalas 429, kata sandi benar dibalas
-        // 200+login. Itu meninggalkan oracle 200-vs-429 per tebakan dan membuat
-        // kunci praktis tidak menahan brute force — hanya mengganti pesannya.
-        // Kunci per akun dipakai BERSAMA API (App\Support\LoginLockout).
-        // Dulu web dan API punya kunci cache sendiri-sendiri dengan ambang
-        // berbeda, sehingga jatah tebakan efektif menjadi gabungan keduanya.
-        $isLocked = LoginLockout::isLocked($email);
-
+        // Urutan historis: limiter web diperiksa sebelum cabang terkunci
+        // dilempar (percobaan saat limiter penuh dibalas pesan limiter).
+        // tooManyAttempts tidak mengubah state.
         if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
             throw ValidationException::withMessages([
                 'email' => 'Terlalu banyak percobaan masuk. Coba lagi dalam '.RateLimiter::availableIn($throttleKey).' detik.',
             ]);
         }
 
-        if ($isLocked) {
-            // Biaya hash dijalankan tetap agar lama respons tidak membocorkan
-            // keberadaan akun, lalu kredensial TIDAK diperiksa.
-            $existing = User::query()->where('email', $email)->first();
-            Hash::check($credentials['password'], $existing?->password ?? self::DUMMY_HASH);
+        $result = $this->auth->attemptLogin($email, (string) $credentials['password'], $request->ip(), emitAuthEvents: true);
 
-            $minutes = LoginLockout::remainingMinutes($email);
-            Log::warning('auth.login_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'minutes' => $minutes]);
-
+        if ($result['status'] === 'locked') {
             throw ValidationException::withMessages([
-                'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$minutes} menit.",
+                'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$result['minutes']} menit.",
             ]);
         }
 
-        $user = User::query()->where('email', $email)->first();
-        $password = (string) $credentials['password'];
-
-        // Verifikasi MANUAL tanpa Timebox SessionGuard (OPFOR80-02).
-        //
-        // Dulu: dummy Hash::check untuk email asing berjalan DI LUAR
-        // Auth::attempt, sementara attempt sendiri di-Timebox 200 ms untuk
-        // kegagalan. Existing: satu hash di dalam timebox -> ~205 ms. Asing:
-        // hash dummy di luar + attempt ghost ditahan 200 ms -> ~247 ms.
-        // Dummy yang dimaksudkan menyamakan justru menambah biaya di luar
-        // jendela penyamar. Jalur API (Api/AuthController login) tidak memakai
-        // attempt/Timebox sehingga sudah setara (OPFOR80-03); pola itu
-        // ditiru persis di sini dan Auth::login() menggantikan attempt untuk
-        // sesi + remember-me + event Login.
-        if ($user === null) {
-            Hash::check($password, self::DUMMY_HASH);
-            event(new Failed('web', null, ['email' => $email, 'password' => $password]));
-            $ok = false;
-        } elseif (! Hash::check($password, (string) $user->password)) {
-            event(new Failed('web', $user, ['email' => $email, 'password' => $password]));
-            $ok = false;
-        } else {
-            event(new Validated('web', $user));
-
-            if (Hash::needsRehash((string) $user->password)) {
-                $user->forceFill(['password' => $password])->save();
-            }
-
-            Auth::login($user, $request->boolean('remember'));
-            $ok = true;
-        }
-
-        if (! $ok) {
+        if ($result['status'] !== 'authenticated') {
             RateLimiter::hit($throttleKey, 300);
-
-            $fails = LoginLockout::registerFailure($email);
-
-            if ($fails >= LoginLockout::MAX_FAILURES) {
-                Log::warning('auth.account_locked', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'failures' => $fails]);
-            } else {
-                Log::info('auth.login_failed', ['email_hash' => sha1($email), 'ip' => $request->ip(), 'failures' => $fails]);
-            }
 
             throw ValidationException::withMessages([
                 'email' => 'Email atau kata sandi tidak cocok.',
             ]);
         }
 
-        LoginLockout::clear($email);
+        /** @var User $user */
+        $user = $result['user'];
+
+        Auth::login($user, $request->boolean('remember'));
         RateLimiter::clear($throttleKey);
         $request->session()->regenerate();
 
@@ -165,7 +109,7 @@ class AuthController extends Controller
         // akan ditolak (lihat BindSessionToPassword).
         \App\Http\Middleware\BindSessionToPassword::stamp($request);
 
-        $listedAdmin = $this->syncAdminRole($user);
+        $listedAdmin = $this->auth->syncAdminRole($user);
 
         // Jejak audit untuk setiap login admin (siapa, dari IP mana).
         Log::info('auth.login_success', [
@@ -183,83 +127,25 @@ class AuthController extends Controller
 
     public function register(Request $request): RedirectResponse
     {
-        // Lantai respons register web (OPFOR120-02): sama seperti API —
-        // cabang baru membayar transaksi + INSERT + job verifikasi, cabang
-        // duplikat hanya exists + dummy hash; selisih terukur ~+33 ms.
+        // Lantai respons register web (OPFOR120-02): sama seperti API.
         $registerStartedAt = microtime(true);
 
         $data = $request->validate([
             'name' => ['required', 'string', 'min:3', 'max:120'],
             // Tanpa aturan `unique`: keberadaan email tidak boleh terungkap lewat
-            // pesan validasi. Pemeriksaan dilakukan manual di bawah.
+            // pesan validasi. Pemeriksaan dilakukan manual di service.
             'email' => [
                 'required', 'string', 'email:rfc', 'max:160',
-                new NotDisposableEmail,
-                new EmailDomainResolves,
-                new NotReservedEmail,
-                // Keputusan Hans: AKUN baru hanya @gmail.com. Pemeriksaan ini
-                // berjalan sebelum cek duplikat, jadi tidak bergantung pada
-                // ada/tidaknya akun -> bukan oracle enumerasi.
-                new GmailAccountEmail,
+                new \App\Rules\NotDisposableEmail,
+                new \App\Rules\EmailDomainResolves,
+                new \App\Rules\NotReservedEmail,
+                // Keputusan Hans: AKUN baru hanya @gmail.com.
+                new \App\Rules\GmailAccountEmail,
             ],
-            'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
+            'password' => ['required', 'string', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
         ]);
 
-        $email = Str::lower(trim((string) $data['email']));
-
-        $newUser = null;
-
-        // Respons identik untuk email baru maupun yang sudah terdaftar (anti-enumerasi).
-        if (! User::query()->where('email', $email)->exists()) {
-            $newUser = DB::transaction(function () use ($data, $email): User {
-                $user = User::create([
-                    'display_name' => trim((string) $data['name']),
-                    'email' => $email,
-                    'password' => $data['password'],
-                    'role' => User::ROLE_MEMBER,
-                    'photo_url' => '',
-                    'email_verified_at' => null,
-                ]);
-
-                // Peran tidak diberikan saat mendaftar: baris `admins` yang
-                // emailnya cocok belum tentu milik akun ini (uid dibuat server,
-                // jadi tidak mungkin sudah cocok sekarang). Promosi hanya lewat
-                // panel admin (uid) atau AdminSeeder.
-
-                return $user;
-            });
-
-            Log::info('auth.register_created', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
-        } else {
-            Log::info('auth.register_duplicate', ['email_hash' => sha1($email), 'ip' => $request->ip()]);
-
-            // Samakan biaya komputasi dengan jalur baru (satu argon2id),
-            // pola Api/AuthController::register (OPFOR80-01). Tanpa ini
-            // duplikat ~2,4 ms vs baru ~30,8 ms = oracle enumerasi.
-            Hash::make((string) $data['password']);
-        }
-
-        // Paritas API (TODO100 #26/F-06, OPFOR100-03): register web dulu tidak
-        // pernah mengirim tautan verifikasi — hanya jalur API yang mengirim.
-        // Kirim sebagai job `database` dengan MailBudget yang sama: push di
-        // dalam request hanya INSERT (ms), SMTP disentuh worker, sehingga
-        // cabang baru tidak membayar SMTP di request (tanpa ini respons baru
-        // vs duplikat menjadi oracle enumerasi/timing). Kegagalan push
-        // di-refund dan dilaporkan; respons generik tidak berubah.
-        if ($newUser !== null && (bool) config('mail.delivery_configured', false)) {
-            $budget = app(\App\Support\MailBudget::class);
-
-            if ($budget->reserve()) {
-                try {
-                    // Wave-12 lane 1: Job class (payload userId saja; closure+
-                    // objek MailBudget diserialisasi diganti SendVerificationEmailJob).
-                    dispatch(new \App\Jobs\SendVerificationEmailJob((int) $newUser->getKey()))->onConnection('database');
-                } catch (\Throwable $e) {
-                    report($e);
-                    $budget->refund();
-                }
-            }
-        }
+        $this->auth->register($data, $request->ip(), 'web');
 
         ResponseFloor::pad($registerStartedAt, (int) config('dmi.forgot_response_floor_ms', ResponseFloor::DEFAULT_FLOOR_MS));
 
@@ -272,7 +158,7 @@ class AuthController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $isListedAdmin = $this->syncAdminRole($user);
+        $isListedAdmin = $this->auth->syncAdminRole($user);
 
         $registrations = Registration::query()
             ->where('user_uid', $user->uid)
@@ -323,12 +209,6 @@ class AuthController extends Controller
         return back()->with('status', 'Pendaftaran '.$registration->reg_code.' telah dibatalkan dan kursi dikembalikan ke jadwal.');
     }
 
-    /**
-     * Hash argon2id umpan untuk menyamakan waktu respons saat email tidak
-     * terdaftar (anti-enumerasi berbasis timing).
-     */
-    private const DUMMY_HASH = '$argon2id$v=19$m=19456,t=2,p=1$MFA0TWNubzIvTk5WamdRRg$KgZGlaxkbleQzrPymXmkRdKj/d5IvaCsZXUziyjL/64';
-
     public function showForgotForm(PasswordResetAvailability $resetAvailability): View
     {
         return view('auth.forgot-password', [
@@ -337,14 +217,9 @@ class AuthController extends Controller
         ]);
     }
 
-    public function sendResetLink(Request $request, PasswordResetAvailability $resetAvailability): RedirectResponse
+    public function sendResetLink(Request $request): RedirectResponse
     {
         $startedAt = microtime(true);
-        // Pad terminate berjalan SETELAH deferred SMTP (OPFOR80-05): di SAPI
-        // tanpa fastcgi_finish_request terminate masih terlihat klien, jadi
-        // lantai in-controller saja runtuh vs SMTP lambat. Urutan defer():
-        // callback ini didaftarkan sebelum broker mengirim, sehingga ia jalan
-        // setelah pengiriman deferred selesai.
         defer(function () use ($startedAt): void {
             ResponseFloor::padTerminate(
                 $startedAt,
@@ -356,35 +231,7 @@ class AuthController extends Controller
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
         ]);
 
-        // Cek ketersediaan SEBELUM broker: bila email tidak mungkin berangkat
-        // atau tautan menunjuk host internal, jangan tulis baris
-        // `password_reset_tokens` yang tidak akan pernah terpakai.
-        // Flag ini konstan per instalasi, bukan per email.
-        // Anggaran email harian (App\Support\MailBudget), diperiksa TANPA
-        // memakannya. Dulu `consume()` dipanggil sebelum broker, sehingga email
-        // yang tidak terdaftar pun membakar kuota — penyerang anonim bisa
-        // menghabiskan 90/hari dalam hitungan menit dan pengguna sah ikut
-        // kehilangan reset.
-        $budget = app(\App\Support\MailBudget::class);
-        $reserved = $resetAvailability->isAvailable() && $budget->reserve();
-
-        if ($reserved) {
-            // Job broker antrean `database` (LANE AUTH #2, pola register
-            // 100-03): request hanya INSERT job; sendResetLink sinkron
-            // membuat jalur terdaftar membayar token+SMTP di request.
-            // Refund tetap satu titik (di dalam job / catch push).
-            $forgotEmail = Str::lower(trim((string) $data['email']));
-            try {
-                // Wave-12 lane 1: Job class — &$status/unset dibuang (tak pernah
-                // terbaca di proses request; refund tepat 1x di handle()).
-                dispatch(new \App\Jobs\SendPasswordResetLinkJob($forgotEmail))->onConnection('database');
-            } catch (\Throwable $e) {
-                report($e);
-                $budget->refund();
-            }
-        }
-
-        $withinBudget = $reserved;
+        $withinBudget = $this->auth->sendPasswordResetLink((string) $data['email'])['available'];
 
         // Pesan seragam: tidak membocorkan apakah email terdaftar. Waktu respons
         // juga disamakan (TEMUAN: TIMING-ENUM-FORGOT).
@@ -410,49 +257,29 @@ class AuthController extends Controller
         $data = $request->validate([
             'token' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
-            'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
+            'password' => ['required', 'string', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
         ]);
 
-        /** @var string|null $resettingUserId uid pemilik kata sandi yang direset */
-        $resettingUserId = null;
-
-        $status = Password::reset(
-            [
-                'token' => (string) $data['token'],
-                'email' => Str::lower(trim((string) $data['email'])),
-                'password' => (string) $data['password'],
-                'password_confirmation' => (string) $request->input('password_confirmation'),
-            ],
-            function (User $user, string $password) use (&$resettingUserId): void {
-                $user->forceFill([
-                    'password' => $password,
-                    'remember_token' => Str::random(60),
-                ])->save();
-
-                $user->tokens()->delete();
-
-                $resettingUserId = (string) $user->getKey();
-            }
-        );
+        $result = $this->auth->resetPassword([
+            'token' => (string) $data['token'],
+            'email' => (string) $data['email'],
+            'password' => (string) $data['password'],
+            'password_confirmation' => (string) $request->input('password_confirmation'),
+        ]);
 
         // Satu field + satu pesan untuk semua kegagalan (token salah, email
         // tidak ada, throttle): membedakannya membuat form ini oracle akun.
-        if ($status !== Password::PASSWORD_RESET) {
+        if ($result['status'] !== 'reset') {
             throw ValidationException::withMessages([
                 'email' => 'Tautan reset kata sandi tidak valid atau sudah kedaluwarsa. Mohon minta tautan baru.',
             ]);
         }
 
-        // Buka kunci login SETELAH reset benar-benar berhasil (di luar callback
-        // broker). Memanggilnya di dalam callback berarti rollback apa pun akan
-        // membuka kunci tanpa kata sandi berganti — akun terkunci jadi terbuka
-        // lewat jalur yang gagal.
-        LoginLockout::clear((string) $data['email']);
+        $resettingUserId = $result['userId'];
 
         // Kata sandi berubah di tengah request: buang memo hash middleware
         // supaya `storeIfAuthenticated()` sesudah respons membaca hash BARU
-        // dari DB, bukan memo lama. Bila user yang login == pemilik reset,
-        // sesi diakhiri paksa di bawah dan flush menimpa cap lama apa pun.
+        // dari DB, bukan memo lama.
         \App\Http\Middleware\BindSessionToPassword::forgetCurrentHash($request, $resettingUserId);
 
         Log::info('auth.password_reset', ['email_hash' => sha1(strtolower((string) $data['email'])), 'ip' => $request->ip()]);
@@ -490,18 +317,5 @@ class AuthController extends Controller
         $request->session()->regenerateToken();
 
         return redirect()->route('home');
-    }
-
-    private function syncAdminRole(User $user): bool
-    {
-        // uid saja: email tidak pernah membuktikan kepemilikan akun.
-        $isListedAdmin = Admin::query()->where('uid', $user->uid)->exists();
-        $expectedRole = $isListedAdmin ? User::ROLE_ADMIN : User::ROLE_MEMBER;
-
-        if ($user->role !== $expectedRole) {
-            $user->forceFill(['role' => $expectedRole])->save();
-        }
-
-        return $isListedAdmin;
     }
 }
