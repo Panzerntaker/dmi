@@ -37,20 +37,14 @@ return new class extends Migration
         }
 
         if (Schema::hasTable('registrations') && Schema::hasColumn('registrations', 'scheme')) {
-            Schema::table('registrations', function (Blueprint $table): void {
-                $table->string('scheme', 32)->change();
-            });
-
-            // PERBAIKAN wave-13 (000018): ->change() di SQLite me-rebuild
-            // tabel dan doctrine/dbal menulis ulang indeks parsial 000014
-            // sebagai unique penuh. Buat ulang definisi persis 000014.
-            if (DB::getDriverName() === 'sqlite') {
-                DB::statement('DROP INDEX IF EXISTS uniq_reg_active_email');
-                DB::statement(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uniq_reg_active_email"
-                    ." ON registrations (program_id, batch_label, LOWER(email))"
-                    ." WHERE status IN ('pending', 'confirmed', 'paid')"
-                );
+            // wave-15: sama seperti 000018 — ->change() registrations di
+            // SQLite me-rebuild tabel dan DBAL gagal membuat ulang indeks
+            // parsial sebagai unique penuh pada data nyata. Lebar varchar
+            // tidak ditegakkan SQLite; lewati di sana, jalankan di MariaDB.
+            if (DB::getDriverName() !== 'sqlite') {
+                Schema::table('registrations', function (Blueprint $table): void {
+                    $table->string('scheme', 32)->change();
+                });
             }
         }
     }

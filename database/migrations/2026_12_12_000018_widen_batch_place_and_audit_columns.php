@@ -21,21 +21,17 @@ return new class extends Migration
     public function up(): void
     {
         if (Schema::hasTable('registrations') && Schema::hasColumn('registrations', 'batch_place')) {
-            Schema::table('registrations', function (Blueprint $table): void {
-                $table->string('batch_place', 120)->change();
-            });
-
-            // PERBAIKAN wave-13: ->change() di SQLite me-rebuild tabel dan
-            // doctrine/dbal menulis ulang indeks parsial 000014 sebagai
-            // unique penuh (program_id,batch_label) — satu registrasi per
-            // batch, salah total. Buat ulang definisi persis 000014.
-            if (DB::getDriverName() === 'sqlite') {
-                DB::statement('DROP INDEX IF EXISTS uniq_reg_active_email');
-                DB::statement(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS uniq_reg_active_email"
-                    ." ON registrations (program_id, batch_label, LOWER(email))"
-                    ." WHERE status IN ('pending', 'confirmed', 'paid')"
-                );
+            // wave-15 (temuan deploy STB SQLite prod): ->change() di SQLite
+            // me-rebuild tabel; DBAL menulis ulang indeks parsial 000014
+            // sebagai unique penuh (program_id,batch_label) dan pembuatan
+            // indeks itu GAGAL (23000) bila ada >1 baris per batch — data
+            // nyata, bukan data uji. Lebar varchar tidak ditegakkan SQLite,
+            // jadi widen di SQLite tidak perlu; lewati change() di sana.
+            // Di MariaDB/MySQL change() tidak rebuild — tetap dijalankan.
+            if (DB::getDriverName() !== 'sqlite') {
+                Schema::table('registrations', function (Blueprint $table): void {
+                    $table->string('batch_place', 120)->change();
+                });
             }
         }
 
