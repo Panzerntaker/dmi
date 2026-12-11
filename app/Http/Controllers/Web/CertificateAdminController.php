@@ -284,13 +284,13 @@ class CertificateAdminController extends Controller
         }
 
         if ($q !== '') {
-            $needle = '%'.$q.'%';
+            $needle = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
             $query->where(function ($sub) use ($needle): void {
-                $sub->where('cert_id', 'like', $needle)
-                    ->orWhere('holder', 'like', $needle)
-                    ->orWhere('scheme', 'like', $needle)
-                    ->orWhere('batch_label', 'like', $needle)
-                    ->orWhere('registration_code', 'like', $needle);
+                $sub->whereRaw("cert_id LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("holder LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("scheme LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("batch_label LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("registration_code LIKE ? ESCAPE '!'", [$needle]);
             });
         }
 

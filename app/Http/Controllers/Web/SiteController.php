@@ -61,12 +61,12 @@ class SiteController extends Controller
             })->values();
         } else {
             $query = Program::query()->active()->with('batches');
-            $needle = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
+            $needle = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
             $query->where(function ($sub) use ($needle): void {
-                $sub->where('title', 'like', $needle)
-                    ->orWhere('scheme_code', 'like', $needle)
-                    ->orWhere('outcome', 'like', $needle)
-                    ->orWhere('units_json', 'like', $needle);
+                $sub->whereRaw("title LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("scheme_code LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("outcome LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("units_json LIKE ? ESCAPE '!'", [$needle]);
             });
 
             if ($cat === 'bnsp') {

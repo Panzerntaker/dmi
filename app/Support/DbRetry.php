@@ -28,7 +28,12 @@ final class DbRetry
         'database schema is locked',
         'SQLSTATE[HY000]: General error: 5',
         'SQLSTATE[HY000]: General error: 6',
+        'Deadlock found when trying to get lock',
+        'Lock wait timeout exceeded; try restarting transaction',
     ];
+
+    /** Kode driver MariaDB/MySQL InnoDB: 1213 deadlock victim, 1205 lock-wait timeout. */
+    private const MARIA_DB_DRIVER_CODES = [1213, 1205];
 
     /**
      * @template T
@@ -61,6 +66,15 @@ final class DbRetry
     {
         if (! $e instanceof QueryException) {
             return false;
+        }
+
+        $previous = $e->getPrevious();
+        $errorInfo = $e->errorInfo ?? ($previous instanceof \PDOException ? $previous->errorInfo : null);
+        $driverCode = isset($errorInfo[1]) ? (int) $errorInfo[1] : 0;
+        $sqlState = (string) ($errorInfo[0] ?? $e->getCode());
+
+        if (in_array($driverCode, self::MARIA_DB_DRIVER_CODES, true) || $sqlState === '40001') {
+            return true;
         }
 
         $message = $e->getMessage();

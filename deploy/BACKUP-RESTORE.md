@@ -100,3 +100,41 @@ scp root@100.79.26.53:/var/backups/dharmasagi/dmi-*.tar.gz.enc ./backup-offsite/
 
 Kunci enkripsi tetap diperlukan untuk membukanya, jadi simpan kunci terpisah
 dari arsip.
+
+## Jalur MariaDB (wave-14, pasca-cutover)
+
+Bila `DB_CONNECTION=mariadb|mysql` di `.env` server, `dmi-backup.sh` otomatis
+beralih jalur (tanpa mengubah timer/unit):
+
+- Dump memakai `mariadb-dump` (fallback `mysqldump`) dengan
+  `--single-transaction --routines --triggers --quick`.
+- Kredensial TIDAK pernah di argumen CLI: dibaca dari
+  `--defaults-extra-file=/etc/dmi-backup.my.cnf` (mode 600, dibuat sekali):
+
+  ```ini
+  [client]
+  user=dmi_backup
+  password=<password-backup>
+  host=127.0.0.1
+  port=3306
+  ```
+
+- Hasil dump dikompres gzip, dienkripsi sama seperti jalur SQLite
+  (AES-256-CBC + PBKDF2 200.000 iterasi), lalu diverifikasi dengan membuka
+  ulang arsip: dekripsi + header dump `MariaDB dump`/`MySQL dump` dan
+  `MANIFEST.txt` berisi row-count per tabel whitelist.
+- Bila file my.cnf hilang atau dump bin tidak ditemukan, skrip gagal
+  (exit non-zero) — backup malam tidak boleh diam-diam kosong.
+
+Restore MariaDB: dekripsi arsip ke direktori sementara, periksa header
+dump, lalu impor ke database target KOSONG:
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in dmi-YYYYmmdd-HHMMSS.tar.gz.enc \
+  -pass file:/root/.config/dmi/backup.key | tar -xzf - -C /tmp/restore
+head -5 /tmp/restore/*.sql
+mariadb dharmasagi_tuk < /tmp/restore/dump.sql
+```
+
+Arsip SQLite lama tetap dapat direstore dengan prosedur SQLite di atas —
+dua jalur hidup berdampingan selama masa transisi.

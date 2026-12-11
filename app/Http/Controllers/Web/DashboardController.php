@@ -42,11 +42,11 @@ class DashboardController extends Controller
 
         $logs = AuditLog::query()
             ->when($q !== '', function ($query) use ($q): void {
-                $needle = '%'.$q.'%';
+                $needle = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
                 $query->where(function ($sub) use ($needle): void {
-                    $sub->where('actor_email', 'like', $needle)
-                        ->orWhere('target_id', 'like', $needle)
-                        ->orWhere('action', 'like', $needle);
+                    $sub->whereRaw("actor_email LIKE ? ESCAPE '!'", [$needle])
+                        ->orWhereRaw("target_id LIKE ? ESCAPE '!'", [$needle])
+                        ->orWhereRaw("action LIKE ? ESCAPE '!'", [$needle]);
                 });
             })
             ->when($action !== '', fn ($query) => $query->where('action', $action))

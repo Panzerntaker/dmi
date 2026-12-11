@@ -105,13 +105,13 @@ class RegistrationAdminController extends Controller
         }
 
         if ($q !== '') {
-            $needle = '%'.$q.'%';
+            $needle = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q).'%';
             $query->where(function ($sub) use ($needle): void {
-                $sub->where('reg_code', 'like', $needle)
-                    ->orWhere('full_name', 'like', $needle)
-                    ->orWhere('email', 'like', $needle)
-                    ->orWhere('program_title', 'like', $needle)
-                    ->orWhere('batch_label', 'like', $needle);
+                $sub->whereRaw("reg_code LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("full_name LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("email LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("program_title LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("batch_label LIKE ? ESCAPE '!'", [$needle]);
             });
         }
 
@@ -334,8 +334,10 @@ class RegistrationAdminController extends Controller
             // dikembalikan scheduler — ikut mengklaim kursi batch baru dan
             // melepas kursi batch lama untuk kedua kalinya (kursi hantu).
             if (in_array($registration->status, Registration::HOLDING_STATUSES, true)) {
-                $this->seats->claimSeat($nextBatch);
+                // wave-14 Lane2 P3: release(old) SEBELUM claim(new) — urutan kanonik sama
+                // dengan Api/RegistrationController; arah berlawanan = deadlock 1213.
                 $this->seats->releaseSeats($registration->program_id, $oldLabel);
+                $this->seats->claimSeat($nextBatch);
             }
 
             $nextDates = $this->schedule->resolveBatchDates($nextBatch);
