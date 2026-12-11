@@ -35,8 +35,10 @@
                     value = '';
                 }
             }
+            if (btn.classList.contains('is-copied')) return;
             var label = btn.querySelector('[data-copy-label]');
-            var original = label ? label.textContent : btn.textContent;
+            var original = btn.dataset.copyOriginal || (label ? label.textContent : btn.textContent);
+            if (label) btn.dataset.copyOriginal = original;
             var done = function () {
                 btn.classList.add('is-copied');
                 if (label) label.textContent = 'Tersalin';
@@ -46,7 +48,8 @@
                 }, 1800);
             };
             if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(value).then(done, done);
+                // wave-17 H6: kegagalan clipboard tidak boleh tampil sukses.
+                navigator.clipboard.writeText(value).then(done, function () {});
             } else {
                 done();
             }
@@ -329,7 +332,7 @@
             if (!window.DmiCert) return;
             var certData = {};
             try { certData = JSON.parse(pageWebpPanel.getAttribute('data-page-cert') || '{}'); } catch (e) {}
-            window.DmiCert.renderToWebp(certData).then(function (webp) {
+            window.DmiCert.renderToWebp(certData).catch(function () { return null; }).then(function (webp) {
                 if (!webp) return;
                 pageWebpPanel.querySelector('[data-page-webp-img]').setAttribute('src', webp.dataUrl);
                 pageWebpPanel.querySelector('[data-page-webp-meta]').textContent = webp.mimeType + ' · ' + webp.sizeKb + ' KB';
@@ -431,6 +434,11 @@
         };
 
         var closeVerify = function () {
+            // wave-17 H6: bersihkan state agar buka ulang tidak menampilkan
+            // hasil verifikasi sertifikat sebelumnya.
+            vResult.innerHTML = '';
+            clearModalChallenge();
+            if (vInput) vInput.value = '';
             verifyModal.classList.remove('is-open');
             if (!lightbox || !lightbox.classList.contains('is-open')) document.body.style.overflow = '';
         };
@@ -482,7 +490,7 @@
                             if (data && data.turnstileRequired) {
                                 showModalChallenge(data);
                             }
-                            throw new Error('Not found');
+                            var nf = new Error('Not found'); nf.isNotFound = true; throw nf;
                         }
                         clearModalChallenge();
                         return data;
@@ -542,7 +550,15 @@
                         renderChallengePrompt(err.message);
                         return;
                     }
-                    renderNotFound(clean);
+                    if (err && err.isNotFound) {
+                        renderNotFound(clean);
+                        return;
+                    }
+                    // wave-17 H6: kegagalan jaringan/render bukan "tidak
+                    // terdaftar" — tampilkan error jujur yang bisa dicoba lagi.
+                    vResult.innerHTML =
+                        '<div class="alert alert--error" style="margin-bottom:0"><strong>Gagal memeriksa sertifikat</strong>' +
+                        '<p style="margin-top:4px;font-size:13px">Terjadi gangguan saat menghubungi server. Coba lagi beberapa saat.</p></div>';
                 })
                 .finally(function () {
                     if (vSubmit) { vSubmit.disabled = false; vSubmit.textContent = 'Verifikasi'; }

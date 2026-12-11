@@ -66,7 +66,7 @@ env_get() {
 }
 
 DB_CONNECTION="$(env_get DB_CONNECTION)"
-[ -n "$DB_CONNECTION" ] || DB_CONNECTION="sqlite"   # default Laravel: config/database.php
+[ -n "$DB_CONNECTION" ] || DB_CONNECTION="mariadb"   # wave-17 H8-T1: prod MariaDB; kosong = gagal keras di bawah, bukan jalur sqlite mati
 case "$DB_CONNECTION" in
     sqlite|mariadb|mysql) : ;;
     *) fail "DB_CONNECTION=${DB_CONNECTION} tidak didukung backup ini (hanya sqlite|mariadb|mysql)" ;;

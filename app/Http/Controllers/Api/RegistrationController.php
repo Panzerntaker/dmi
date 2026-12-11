@@ -57,13 +57,38 @@ class RegistrationController extends Controller
             }
         }
 
-        $registration = $this->intake->register(
-            program: $program,
-            batchIndex: $request->batchIndex(),
-            input: $request->intakePayload(),
-            user: $request->user(),
-            ip: $request->ip(),
-        );
+        // wave-17 H2-F1: serialisasi kunci+payload identik — tanpa lock,
+        // request kedua yang miss cache bersamaan masuk register() lalu
+        // ditolak 422 duplikat, melanggar kontrak retry idempotent.
+        $idemLock = $idempotencyKey !== null ? Cache::lock($idempotencyKey.':lock', 30) : null;
+        if ($idemLock !== null) {
+            try {
+                $idemLock->block(10);
+            } catch (\Throwable) {
+                $idemLock = null; // timeout: lanjut tanpa lock
+            }
+            if ($idemLock !== null) {
+                $cached = Cache::get($idempotencyKey);
+                if (is_array($cached)) {
+                    $idemLock->release();
+
+                    return response()->json($cached, 201);
+                }
+            }
+        }
+        try {
+            $registration = $this->intake->register(
+                program: $program,
+                batchIndex: $request->batchIndex(),
+                input: $request->intakePayload(),
+                user: $request->user(),
+                ip: $request->ip(),
+            );
+        } finally {
+            if ($idemLock !== null) {
+                $idemLock->release();
+            }
+        }
 
         $payload = (new RegistrationResource($registration))->resolve();
 
@@ -267,6 +292,12 @@ class RegistrationController extends Controller
 
             if (array_key_exists('batchStartDate', $data)) {
                 $locked->batch_start_date = $data['batchStartDate'];
+                // wave-17 H2-F2: start baru tanpa end eksplisit wajib ambil
+                // end dari batch tujuan — end lama bisa mendahului start baru.
+                if ($batchChanged && $newBatch !== null && ! array_key_exists('batchEndDate', $data)) {
+                    $dates = $this->schedule->resolveBatchDates($newBatch);
+                    $locked->batch_end_date = $dates['endDate'] ?? null;
+                }
             } elseif ($batchChanged && $newBatch !== null) {
                 $dates = $this->schedule->resolveBatchDates($newBatch);
                 $locked->batch_start_date = $dates['startDate'] ?? null;
@@ -274,6 +305,12 @@ class RegistrationController extends Controller
             }
             if (array_key_exists('batchEndDate', $data)) {
                 $locked->batch_end_date = $data['batchEndDate'];
+            }
+
+            // wave-17 H2-F4: pindah batch saat pending me-refresh hold —
+            // tanpa ini baris pindahan langsung kedaluwarsa dari hold lama.
+            if ($batchChanged && $locked->status === Registration::STATUS_PENDING) {
+                $locked->hold_expires_at = $this->seats->holdExpiryFromNow();
             }
 
             $locked->save();

@@ -34,9 +34,9 @@ class RegistrationAdminController extends Controller
 
     public function registrations(Request $request): View|RedirectResponse
     {
-        $rawFilter = trim((string) $request->query('filter', ''));
-        $legacyStatus = trim((string) $request->query('status', ''));
-        $q = trim((string) $request->query('q', ''));
+        $rawFilter = trim(is_string($request->query('filter')) ? (string) $request->query('filter') : '');
+        $legacyStatus = trim(is_string($request->query('status')) ? (string) $request->query('status') : '');
+        $q = trim(is_string($request->query('q')) ? (string) $request->query('q') : '');
 
         if ($rawFilter === '' && $legacyStatus !== '') {
             if ($legacyStatus === Registration::STATUS_PAID) {
@@ -190,10 +190,10 @@ class RegistrationAdminController extends Controller
 
     public function enrolled(Request $request): View
     {
-        $rawPhase = trim((string) $request->query('phase', 'all'));
+        $rawPhase = trim(is_string($request->query('phase')) ? (string) $request->query('phase') : 'all');
         $phase = in_array($rawPhase, ['all', 'active', 'ongoing', 'upcoming', 'past'], true) ? $rawPhase : 'all';
-        $programId = trim((string) $request->query('programId', 'all')) ?: 'all';
-        $q = trim((string) $request->query('q', ''));
+        $programId = trim(is_string($request->query('programId')) ? (string) $request->query('programId') : 'all') ?: 'all';
+        $q = trim(is_string($request->query('q')) ? (string) $request->query('q') : '');
 
         // Wave-12 lane 6: agregasi grup + paginasi + lookup sertifikat ter-scope
         // tinggal di EnrolledGroupService (verbatim, nol perubahan perilaku).
@@ -212,13 +212,13 @@ class RegistrationAdminController extends Controller
      */
     public function exportRegistrations(Request $request): StreamedResponse
     {
-        $scope = trim((string) $request->query('scope', ''));
-        $filter = trim((string) $request->query('filter', ''));
-        $status = trim((string) $request->query('status', ''));
-        $q = trim((string) $request->query('q', ''));
-        $phase = trim((string) $request->query('phase', 'all'));
-        $programId = trim((string) $request->query('programId', 'all'));
-        $batchKey = trim((string) $request->query('batchKey', ''));
+        $scope = trim(is_string($request->query('scope')) ? (string) $request->query('scope') : '');
+        $filter = trim(is_string($request->query('filter')) ? (string) $request->query('filter') : '');
+        $status = trim(is_string($request->query('status')) ? (string) $request->query('status') : '');
+        $q = trim(is_string($request->query('q')) ? (string) $request->query('q') : '');
+        $phase = trim(is_string($request->query('phase')) ? (string) $request->query('phase') : 'all');
+        $programId = trim(is_string($request->query('programId')) ? (string) $request->query('programId') : 'all');
+        $batchKey = trim(is_string($request->query('batchKey')) ? (string) $request->query('batchKey') : '');
 
         // Wave-12 lane 6: baris + penulisan CSV di RegistrationExportService.
         // Log & audit SENGAJA tetap di sini sebelum stream dimulai (test
@@ -351,7 +351,20 @@ class RegistrationAdminController extends Controller
             $registration->batch_place = $nextBatch->place;
             $registration->batch_start_date = $nextDates['startDate'] ?? null;
             $registration->batch_end_date = $nextDates['endDate'] ?? null;
+            // wave-17 H2-F3: kolom varchar(500) — potong dari kiri, pertahankan
+            // suffix reschedule terbaru; tanpa cap, save melempar 1406 di MariaDB.
+            if (mb_strlen($updatedNote) > 500) {
+                $updatedNote = mb_substr($updatedNote, -497).'...';
+                // jaga suffix terbaru tetap utuh bila kepotong:
+                if (! str_ends_with($updatedNote, $suffix)) {
+                    $updatedNote = mb_substr($suffix, -500);
+                }
+            }
             $registration->admin_note = $updatedNote;
+            // wave-17 H2-F4: pending yang dipindah mendapat hold baru.
+            if ($registration->status === Registration::STATUS_PENDING) {
+                $registration->hold_expires_at = $this->seats->holdExpiryFromNow();
+            }
             $registration->save();
 
             $movedToLabel = $nextBatch->label;

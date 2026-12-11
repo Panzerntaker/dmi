@@ -65,18 +65,34 @@ class AdminController extends Controller
             ]);
         }
 
-        $admin = DB::transaction(function () use ($data, $email, $uid, $request, $user): Admin {
-            $admin = Admin::create([
-                'uid' => $uid,
-                'email' => $email,
-                'label' => trim((string) ($data['label'] ?? '')),
-                'added_by' => (string) ($request->user()->email ?: $request->user()->uid),
-            ]);
+        // wave-17 H7-01: email allowlist selalu dari akun terpromosi,
+        // bukan body mentah — paritas web (lookup by-email) dan tidak
+        // bisa memblokir promosi sah berikutnya lewat email silang.
+        $email = strtolower(trim((string) $user->email));
 
-            $user->forceFill(['role' => User::ROLE_ADMIN])->save();
+        try {
+            $admin = DB::transaction(function () use ($data, $email, $uid, $request, $user): Admin {
+                $admin = Admin::create([
+                    'uid' => $uid,
+                    'email' => $email,
+                    'label' => trim((string) ($data['label'] ?? '')),
+                    'added_by' => (string) ($request->user()->email ?: $request->user()->uid),
+                ]);
 
-            return $admin;
-        });
+                $user->forceFill(['role' => User::ROLE_ADMIN])->save();
+
+                return $admin;
+            });
+        } catch (\Illuminate\Database\QueryException $e) {
+            // wave-17 H7-01: race exists()->create ditahan unique index;
+            // jawab 422 seperti cek awal, bukan 500.
+            if (str_contains($e->getMessage(), 'Duplicate entry') || str_contains($e->getMessage(), 'UNIQUE constraint')) {
+                throw ValidationException::withMessages([
+                    'uid' => 'UID ini sudah terdaftar sebagai admin.',
+                ]);
+            }
+            throw $e;
+        }
 
         return response()->json(new AdminResource($admin->refresh()), 201);
     }

@@ -347,7 +347,8 @@ class BindSessionToPassword
     private function logout(Request $request): never
     {
         $this->auth->guard()->logout();
-        $request->session()->flush();
+        // wave-17 H1-T4: invalidate() merotasi session ID (fixation defense).
+        $request->session()->invalidate();
 
         throw new AuthenticationException('Unauthenticated.', [$this->auth->getDefaultDriver()], '/masuk');
     }

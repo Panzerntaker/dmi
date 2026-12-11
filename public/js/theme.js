@@ -8,9 +8,22 @@
     }, true);
     document.addEventListener('submit', function (ev) {
         var form = ev.target;
+        // wave-17 H6: guard double-submit — submit pertama men-disable
+        // tombol kirim agar klik ganda tidak membuat dua POST. Form
+        // dengan data-confirm yang dibatalkan tetap bisa disubmit ulang.
+        if (form && form.method && String(form.method).toLowerCase() === 'post') {
+            form.dataset._submitted = '1';
+            var btn = form.querySelector('[type="submit"], button:not([type])');
+            if (btn) btn.disabled = true;
+        }
         var msg = form && form.getAttribute ? form.getAttribute('data-confirm') : null;
         if (msg && !window.confirm(msg)) {
             ev.preventDefault();
+            if (form) {
+                delete form.dataset._submitted;
+                var undo = form.querySelector('[type="submit"]:disabled, button:not([type]):disabled');
+                if (undo) undo.disabled = false;
+            }
         }
     }, true);
     document.addEventListener('error', function (ev) {

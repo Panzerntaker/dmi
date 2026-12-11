@@ -142,7 +142,7 @@ class AuthController extends Controller
                 // Keputusan Hans: AKUN baru hanya @gmail.com.
                 new \App\Rules\GmailAccountEmail,
             ],
-            'password' => ['required', 'string', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
+            'password' => ['required', 'string', 'max:200', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
         ]);
 
         $this->auth->register($data, $request->ip(), 'web');
@@ -271,7 +271,7 @@ class AuthController extends Controller
         $data = $request->validate([
             'token' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
-            'password' => ['required', 'string', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
+            'password' => ['required', 'string', 'max:200', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
         ]);
 
         $result = $this->auth->resetPassword([

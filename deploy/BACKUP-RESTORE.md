@@ -10,7 +10,7 @@ Backup otomatis harian, terenkripsi, dan terverifikasi untuk STB Armbian
 | Jadwal | Setiap hari **02:30 WIB** (`dmi-backup.timer`), `Persistent=true` |
 | Media | `/var/backups/dharmasagi/dmi-YYYYmmdd-HHMMSS.tar.gz.enc` |
 | Enkripsi | AES-256-CBC + PBKDF2 (200.000 iterasi), kunci `/root/.config/dmi/backup.key` |
-| Isi | `database.sqlite`, `storage/app/public`, `public/images/partners/uploaded`, `config/` (`.env`, nginx, fpm pool), `MANIFEST.txt` |
+| Isi | `database.sql` (dump MariaDB), `storage/app/public`, `public/images/partners/uploaded`, `config/` (`.env`, nginx, fpm pool), `MANIFEST.txt` — bagian sqlite di dokumen ini historis sejak wave-16 |
 | Retensi | 14 hari (`BACKUP_RETENTION_DAYS`) |
 | Verifikasi | `PRAGMA integrity_check` pada snapshot **dan** pada arsip hasil dekripsi |
 | Log | `journalctl -u dmi-backup.service` |
@@ -19,7 +19,7 @@ Backup **tidak** berisi `vendor/` (bisa di-`composer install`). Unggahan logo
 mitra ada di `storage/app/public/partners`, di luar cakupan skrip backup ini —
 sertakan manual bila logo hasil unggahan perlu ikut dipulihkan.
 
-## Kenapa `sqlite3 .backup`, bukan `cp`
+## Kenapa `sqlite3 .backup`, bukan `cp` (historis — jalur sqlite mati sejak wave-16, di bawah hanya untuk arsip lama)
 
 Menyalin `database.sqlite` dengan `cp` saat php-fpm sedang menulis bisa
 menghasilkan file dengan halaman setengah tertulis. `.backup` memakai API

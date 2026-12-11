@@ -313,7 +313,7 @@ php8.3 artisan dmi:migrate-sqlite-to-mariadb --verify-only
 systemctl daemon-reload
 ```
 
-Rollback instan (< 60 dtk): kembalikan `.env.pre-mariadb-*` (sqlite), clear
+Rollback (wave-17): jalur sqlite MATI di STB sejak purge wave-16 — restore dari backup MariaDB terenkripsi, clear
 config, `up`, cek `/up` 200 — lihat `DEPLOY.md`. Catatan backup §9: setelah
 flip, `dmi-backup.sh` otomatis memakai jalur `mariadb-dump`;
 `PRAGMA integrity_check` hanya berlaku jalur SQLite.

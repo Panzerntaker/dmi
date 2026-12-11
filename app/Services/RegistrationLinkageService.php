@@ -95,7 +95,17 @@ final class RegistrationLinkageService
             return 'failed';
         }
 
-        $registration->forceFill(['user_uid' => (string) $user->uid])->save();
+        // wave-17 H2-F6: UPDATE bersyarat — klaim konkuren kedua tidak
+        // boleh menimpa diam-diam (lost update) seperti pola claimForUser.
+        $affected = Registration::query()
+            ->whereRaw('UPPER(reg_code) = ?', [$code])
+            ->where('user_uid', '')
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->update(['user_uid' => (string) $user->uid, 'updated_at' => now()]);
+
+        if ($affected !== 1) {
+            return 'failed';
+        }
 
         $this->logClaim($user, $email, 1, 'reg-code');
 

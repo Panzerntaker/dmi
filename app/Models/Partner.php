@@ -149,7 +149,9 @@ class Partner extends Model
         }
 
         $nextSort = ((int) self::query()->max('sort_order')) + 1;
-        $nextNo = str_pad((string) (self::query()->count() + 1), 2, '0', STR_PAD_LEFT);
+        // wave-17 H4-H4: count()+1 menduplikasi `no` setelah delete;
+        // max+1 sejajar $nextSort di atas.
+        $nextNo = str_pad((string) (((int) self::query()->max('no')) + 1), 2, '0', STR_PAD_LEFT);
 
         return self::create([
             'id' => $id,

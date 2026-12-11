@@ -24,6 +24,19 @@ class LogWebTraffic
         'key',
         '_challenge_token',
         '_challenge_answer',
+        // wave-17 H5-F01: signed URL verifikasi email membawa
+        // signature+expires di query — keduanya kredensial sekali pakai.
+        'signature',
+        'expires',
+        'api_key',
+        'apikey',
+        'access_token',
+        'refresh_token',
+        'code',
+        'sig',
+        'auth',
+        'session',
+        'cookie',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -104,6 +117,8 @@ class LogWebTraffic
         // membiarkannya tertulis utuh di log trafik.
         $path = preg_replace('#^(/reset-password)/[^/]+#', '$1/[redacted]', $path) ?? $path;
         $path = preg_replace('#^(/api/auth/reset-password)/[^/]+#', '$1/[redacted]', $path) ?? $path;
+        // wave-17 H5-F01: hash verifikasi email di path (/email/verify/{id}/{hash}).
+        $path = preg_replace('#^(/email/verify/[^/]+)/[^/]+#', '$1/[redacted]', $path) ?? $path;
 
         $query = $request->query();
 

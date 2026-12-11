@@ -35,8 +35,8 @@ class CertificateAdminController extends Controller
 
     public function certificates(Request $request): View
     {
-        $q = trim((string) $request->query('q', ''));
-        $batchFilter = trim((string) $request->query('batch', 'all')) ?: 'all';
+        $q = trim(is_string($request->query('q')) ? (string) $request->query('q') : '');
+        $batchFilter = trim(is_string($request->query('batch')) ? (string) $request->query('batch') : 'all') ?: 'all';
         $programs = Program::query()->orderBy('title')->get();
         $programBatches = ProgramBatch::query()
             ->with('program:id,title')
@@ -44,15 +44,15 @@ class CertificateAdminController extends Controller
             ->orderBy('sort_order')
             ->get();
 
-        $prefillRegCode = strtoupper(trim((string) $request->query('regCode', '')));
+        $prefillRegCode = strtoupper(trim(is_string($request->query('regCode')) ? (string) $request->query('regCode') : ''));
         $matchedReg = $prefillRegCode !== ''
             ? Registration::query()->whereKey($prefillRegCode)->first()
             : null;
 
-        $prefillHolder = trim((string) $request->query('holder', $matchedReg?->full_name ?? ''));
-        $prefillScheme = trim((string) $request->query('scheme', $matchedReg?->program_title ?? ''));
-        $prefillUnitGroup = trim((string) $request->query('unitGroup', ''));
-        $prefillBatchLabel = trim((string) $request->query('batchLabel', $matchedReg?->batch_label ?? ''));
+        $prefillHolder = trim(is_string($request->query('holder')) ? (string) $request->query('holder') : ($matchedReg?->full_name ?? ''));
+        $prefillScheme = trim(is_string($request->query('scheme')) ? (string) $request->query('scheme') : ($matchedReg?->program_title ?? ''));
+        $prefillUnitGroup = trim(is_string($request->query('unitGroup')) ? (string) $request->query('unitGroup') : '');
+        $prefillBatchLabel = trim(is_string($request->query('batchLabel')) ? (string) $request->query('batchLabel') : ($matchedReg?->batch_label ?? ''));
         $prefillBatchId = $request->query('batchId') !== null
             ? (int) $request->query('batchId')
             : null;
@@ -122,8 +122,8 @@ class CertificateAdminController extends Controller
 
     public function exportCertificateBundle(Request $request): BinaryFileResponse
     {
-        $batchFilter = trim((string) $request->query('batch', 'all')) ?: 'all';
-        $q = trim((string) $request->query('q', ''));
+        $batchFilter = trim(is_string($request->query('batch')) ? (string) $request->query('batch') : 'all') ?: 'all';
+        $q = trim(is_string($request->query('q')) ? (string) $request->query('q') : '');
 
         $rows = $this->filteredCertificatesQuery($batchFilter, $q)
             ->orderByDesc('issued')
@@ -169,19 +169,22 @@ class CertificateAdminController extends Controller
             'holder' => ['required', 'string', 'max:160'],
             'scheme' => ['nullable', 'string', 'max:160'],
             'unitGroup' => ['nullable', 'string', 'max:64'],
-            'issued' => ['required', 'date'],
+            'issued' => ['required', 'date_format:Y-m-d'],
             'validLabel' => ['nullable', 'string', 'max:64'],
             'regBnsp' => ['nullable', 'string', 'max:64'],
             'status' => ['nullable', 'in:active,revoked'],
         ]);
 
+        // wave-17 H3-07: samakan dengan jalur store — trim semua field
+        // dan hitung valid_label di server dari issued (+3 tahun), bukan
+        // mempercayai label klien; kalau tidak, digest preview melenceng.
         $certificate = new Certificate([
-            'cert_id' => (string) $data['certId'],
-            'holder' => (string) $data['holder'],
-            'scheme' => (string) ($data['scheme'] ?? ''),
-            'unit_group' => (string) ($data['unitGroup'] ?? ''),
-            'valid_label' => (string) ($data['validLabel'] ?? ''),
-            'reg_bnsp' => (string) ($data['regBnsp'] ?? ''),
+            'cert_id' => strtoupper(trim((string) $data['certId'])),
+            'holder' => trim((string) $data['holder']),
+            'scheme' => trim((string) ($data['scheme'] ?? '')),
+            'unit_group' => trim((string) ($data['unitGroup'] ?? '')),
+            'valid_label' => $this->ids->formatIndonesianDate($this->ids->addYearsIso((string) $data['issued'], 3)),
+            'reg_bnsp' => trim((string) ($data['regBnsp'] ?? '')),
             'status' => (string) ($data['status'] ?? Certificate::STATUS_ACTIVE),
         ]);
         $certificate->issued = Carbon::parse((string) $data['issued'])->toDateString();

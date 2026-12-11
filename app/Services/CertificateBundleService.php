@@ -28,7 +28,10 @@ class CertificateBundleService
     {
         $text = (string) ($value ?? '');
 
-        if ($text !== '' && preg_match('/^(?:[\t\r\n]| *[=+\-@]|\r?\n *[=+\-@])/', $text) === 1) {
+        // wave-17 H3-03: BOM/VT/FF/NBSP/NUL sebelum formula juga bypass
+        // — spreadsheet membuang prefix kontrol itu lalu mengeksekusi
+        // sel = formula. Uji terhadap teks yang sudah dibersihkan.
+        if ($text !== '' && preg_match('/^(?:\xEF\xBB\xBF)?(?:[\x00-\x20\x0B\x0C\xC2\xA0]| )*[=+\-@]/', $text) === 1) {
             return "'".$text;
         }
 

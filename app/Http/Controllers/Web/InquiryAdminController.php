@@ -17,7 +17,7 @@ class InquiryAdminController extends Controller
 {
     public function inquiries(Request $request): View
     {
-        $status = trim((string) $request->query('status', ''));
+        $status = trim(is_string($request->query('status')) ? (string) $request->query('status') : '');
         $query = Inquiry::query();
 
         if (in_array($status, Inquiry::STATUSES, true)) {

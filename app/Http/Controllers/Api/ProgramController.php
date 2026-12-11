@@ -359,8 +359,11 @@ class ProgramController extends Controller
                 // (termasuk yang baru dibuat dalam iterasi ini) ditolak —
                 // sama seperti rename (W54-01). Tanpa cek ini, unique index
                 // (program_id,label) akan melempar SQLSTATE, bukan 422.
+                // wave-17 H4-H1: bandingkan case-insensitive — unique
+                // (program_id,label) di MariaDB_ci menolak varian kapital
+                // yang lolos === lalu melempar 500, bukan 422.
                 $duplicate = $existing->contains(
-                    fn ($b) => (string) $b->label === $label
+                    fn ($b) => strtolower(trim((string) $b->label)) === strtolower(trim($label))
                 );
 
                 if (! $duplicate) {

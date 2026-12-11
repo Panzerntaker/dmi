@@ -509,20 +509,18 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/up   # 200
 # login admin, satu pendaftaran uji sampai pending, verifikasi sertifikat publik
 ```
 
-### 5. Instant rollback (< 60 detik, sebelum/sesudah flip)
+### 5. Rollback — JALUR SQLITE SUDAH MATI (wave-16/17)
 
-`.env.pre-mariadb-*` dan `database.sqlite` TIDAK diubah selama cutover,
-jadi rollback = kembalikan pointer `.env`:
+SQLite production di-purge total dari STB pada wave-16 atas persetujuan
+Hans: `php8.3-sqlite3` dan CLI `sqlite3` dihapus, file `.sqlite` di
+`/var/www` dan `/var/backups` dihapus. Satu-satunya salinan sqlite
+pra-cutover ada di arsip off-box
+`/home/hansa/backups-stb-archive/pre-mariadb-frozen.sqlite` pada mesin
+server lokal (bukan di STB). Mengembalikan pointer `.env` ke sqlite
+TIDAK akan bekerja di STB.
 
-```bash
-cp .env.pre-mariadb-<stamp> .env   # DB_CONNECTION=sqlite + DB_DATABASE=...sqlite
-sudo -u www-data php8.3 artisan config:clear
-sudo -u www-data php8.3 artisan config:cache
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/up   # 200
-```
-
-Syarat jujur: rollback hanya bebas data-loss bila belum ada transaksi
-tulis berarti di MariaDB sejak flip. Setelah ada pendaftaran/transaksi
-baru di MariaDB, rollback = keputusan bisnis (data baru hilang), bukan
-operasi teknis. `database.sqlite` dipertahankan minimal 14 hari
-(selaras retensi backup) sebelum boleh dihapus — dengan keputusan Hans.
+Rollback kini berarti restore dari backup MariaDB terenkripsi
+(`dmi-backup.sh` -> restore per `deploy/BACKUP-RESTORE.md`), bukan
+flip `.env`. Syarat jujur tetap berlaku: restore mengembalikan data
+per arsip terakhir; tulisan setelah arsip itu hilang bila direstore
+ke titik lama.

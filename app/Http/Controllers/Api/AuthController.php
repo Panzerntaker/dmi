@@ -56,7 +56,7 @@ class AuthController extends Controller
                 // ada/tidaknya akun -> bukan oracle enumerasi.
                 new \App\Rules\GmailAccountEmail,
             ],
-            'password' => ['required', 'string', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
+            'password' => ['required', 'string', 'max:200', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
         ]);
 
         $result = $this->auth->register($data, $request->ip(), 'api');
@@ -76,7 +76,7 @@ class AuthController extends Controller
     {
         $data = $request->validate([
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
-            'password' => ['required', 'string'],
+            'password' => ['required', 'string', 'max:200'],
         ]);
 
         // Pembatasan laju login ada dua lapis:
@@ -181,7 +181,7 @@ class AuthController extends Controller
         $data = $request->validate([
             'token' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
-            'password' => ['required', 'string', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
+            'password' => ['required', 'string', 'max:200', 'confirmed', \Illuminate\Validation\Rules\Password::min(10)->letters()->numbers()],
         ]);
 
         $result = $this->auth->resetPassword([

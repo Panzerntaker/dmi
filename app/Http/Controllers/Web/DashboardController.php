@@ -37,8 +37,8 @@ class DashboardController extends Controller
 
     public function auditLog(Request $request): View
     {
-        $q = trim((string) $request->query('q', ''));
-        $action = trim((string) $request->query('action', ''));
+        $q = trim(is_string($request->query('q')) ? (string) $request->query('q') : '');
+        $action = trim(is_string($request->query('action')) ? (string) $request->query('action') : '');
 
         $logs = AuditLog::query()
             ->when($q !== '', function ($query) use ($q): void {

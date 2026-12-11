@@ -123,7 +123,7 @@ class AdminAccessController extends Controller
     {
         $data = $request->validate([
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
-            'password' => ['required', 'string', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
+            'password' => ['required', 'string', 'max:200', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
         ]);
 
         $email = strtolower(trim((string) $data['email']));

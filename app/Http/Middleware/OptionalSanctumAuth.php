@@ -46,8 +46,10 @@ class OptionalSanctumAuth
                 && $withinGlobalExpiry
                 && (! $token->expires_at || $token->expires_at->isFuture())
                 && $token->tokenable !== null) {
-                $request->setUserResolver(static fn () => $token->tokenable);
-                auth()->setUser($token->tokenable);
+                // wave-17 H1-T7: tempel token seperti Guard vendor agar
+                // currentAccessToken()/tokenCan() konsisten di handler.
+                $request->setUserResolver(static fn () => $token->tokenable->withAccessToken($token));
+                auth()->setUser($token->tokenable->withAccessToken($token));
             }
         }
 

@@ -60,8 +60,9 @@ class PartnerController extends Controller
     public function destroy(string $id): JsonResponse
     {
         $partner = Partner::query()->findOrFail($id);
-        $this->logoStorage->deleteManagedLogo($partner->logo_url);
+        // wave-17 H4-H5: hapus record dulu, lalu file logo.
         $partner->delete();
+        $this->logoStorage->deleteManagedLogo($partner->logo_url);
 
         return response()->json(null, 204);
     }

@@ -345,12 +345,20 @@ class VerificationSecurityService
                 return;
             }
 
-            Cache::put($key, $current - 1, now()->addMinutes($this->missTtlMinutes()));
+            // wave-17 H3-01: decrement atomik menggantikan get/put yang
+            // kehilangan update konkuren (terbukti di file & database store).
+            Cache::decrement($key, 1);
+            if ((int) Cache::get($key, 0) <= 0) {
+                Cache::forget($key);
+            }
 
             return;
         }
 
-        Cache::put($key, $current - $this->missThreshold(), now()->addMinutes($this->missTtlMinutes()));
+        Cache::decrement($key, $this->missThreshold());
+        if ((int) Cache::get($key, 0) <= 0) {
+            Cache::forget($key);
+        }
     }
 
     public function verifyChallenge(Request $request, ?string $certId = null): bool
@@ -397,14 +405,16 @@ class VerificationSecurityService
      */
     public function powBits(?string $ip = null): int
     {
-        $base = max(8, min(28, (int) config('services.turnstile.pow_bits', 18)));
+        // wave-17 H3-05/H3-06: cap 24 — pow-solver.js hanya sanggup ±2^26
+        // percobaan; difficulty 28 tidak terpecahkan klien (2/3 gagal).
+        $base = max(8, min(24, (int) config('services.turnstile.pow_bits', 18)));
 
         if ($ip === null || $ip === '') {
             return $base;
         }
 
         $lookups = $this->cumulativeLookups($ip);
-        $surge = max(0, (int) config('services.turnstile.pow_surge_threshold', 20));
+        $surge = max(1, (int) config('services.turnstile.pow_surge_threshold', 20));
 
         if ($lookups < $surge) {
             return $base;
@@ -413,7 +423,7 @@ class VerificationSecurityService
         // +1 bit per 10 pencarian di atas ambang, dibatasi 24 bit.
         $extra = intdiv($lookups - $surge, 10) + 1;
 
-        return max(8, min(24, $base + $extra));
+        return max($base, min(24, $base + $extra));
     }
 
     /**

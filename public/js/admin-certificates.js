@@ -212,6 +212,11 @@
             var lastRendered = null;
 
             function closeCertModal() {
+                // wave-17 H6: reset render terakhir agar unduh tidak memakai
+                // sertifikat lama setelah modal dibuka lagi.
+                lastRendered = null;
+                if (modalImg) { modalImg.removeAttribute('src'); modalImg.style.display = 'none'; }
+                if (modalLoading) modalLoading.style.display = 'none';
                 if (modal) modal.classList.remove('is-open');
             }
             if (modalClose) modalClose.addEventListener('click', closeCertModal);
@@ -240,6 +245,9 @@
                     btn.disabled = true;
                     window.DmiCert.renderToWebp(cert).then(function (res) {
                         return window.DmiCert.downloadPdf(cert.certId, res.dataUrl);
+                    }).catch(function () {
+                        // wave-17 H6: unduh gagal memberi feedback, bukan diam.
+                        btn.title = 'Gagal membuat PDF. Coba lagi.';
                     }).finally(function () {
                         btn.disabled = false;
                     });
@@ -257,7 +265,12 @@
                     modalDigest.textContent = '';
                     lastRendered = null;
 
-                    window.DmiCert.renderToWebp(cert).then(function (res) {
+                    window.DmiCert.renderToWebp(cert).catch(function () {
+                        modalLoading.style.display = 'none';
+                        modalDigest.textContent = 'Gagal merender sertifikat. Coba lagi.';
+                        return null;
+                    }).then(function (res) {
+                        if (!res) return;
                         lastRendered = { certId: cert.certId, dataUrl: res.dataUrl };
                         modalImg.src = res.dataUrl;
                         modalImg.style.display = 'block';

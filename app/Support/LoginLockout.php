@@ -107,6 +107,25 @@ final class LoginLockout
      */
     public static function registerFailure(string $email): int
     {
+        // wave-17 H1-T5: increment store file tidak atomik (read-modify-
+        // write) sehingga kegagalan konkuren hilang sebelum ambang.
+        // Bungkus dengan lock bila store mendukungnya; database store
+        // sudah atomik namun lock tetap aman (block pendek).
+        $lock = Cache::lock('lockout:'.sha1(strtolower(trim($email))), 5);
+        try {
+            $lock->block(3);
+        } catch (\Throwable) {
+            // Timeout lock: lanjut tanpa lock daripada menggagalkan login.
+        }
+        try {
+            return self::registerFailureLocked($email);
+        } finally {
+            try { $lock->release(); } catch (\Throwable) { }
+        }
+    }
+
+    private static function registerFailureLocked(string $email): int
+    {
         $failKey = self::failKey($email);
 
         Cache::add($failKey, 0, now()->addSeconds(self::WINDOW_SECONDS));

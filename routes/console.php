@@ -13,6 +13,10 @@ use Illuminate\Support\Facades\Schedule;
 // sampai TTL-nya habis, dan task ini berhenti total tanpa error apa pun
 // (terbukti: hold kedaluwarsa sejak 11:31 UTC tidak pernah dilepas).
 // Perintah ini selesai dalam ~20 ms, jadi jalankan inline.
+// wave-17 H7-07: cache database store menumpuk baris kedaluwarsa
+// (STB: cache=12 dengan 8 expired) tanpa prune terjadwal. Harian cukup.
+Schedule::command('cache:prune-stale-tags')->daily();
+
 Schedule::command('registrations:expire-holds')
     ->everyFiveMinutes()
     // TTL mutex pendek: kalau proses mati di tengah jalan, kunci hilang

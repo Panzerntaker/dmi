@@ -67,10 +67,17 @@ final class ReservedEmails
         }
 
         $local = substr($email, 0, $at);
-        $domain = substr($email, $at + 1);
+        // wave-17 H5-F07: trailing dot (user@dmi.co.id.) dan subdomain
+        // lembaga (mail.dmi.co.id) menunjuk host yang sama — normalisasi.
+        $domain = rtrim(substr($email, $at + 1), '.');
 
         if (in_array($domain, self::RESERVED_DOMAINS, true)) {
             return true;
+        }
+        foreach (self::RESERVED_DOMAINS as $reservedDomain) {
+            if (str_ends_with($domain, '.'.$reservedDomain)) {
+                return true;
+            }
         }
 
         return in_array($local, self::RESERVED_LOCAL_PARTS, true);

@@ -42,9 +42,13 @@ class EmailVerificationController extends Controller
             abort(403, 'Tautan verifikasi tidak valid.');
         }
 
+        // wave-17 H1-T1: user sudah login klik link -> route login (guest)
+        // mem-bounce ke home dan flash hilang. Tujuan kini /akun.
+        $target = $request->user() instanceof User ? 'account' : 'login';
+
         if ($user->hasVerifiedEmail()) {
             return redirect()
-                ->route('login')
+                ->route($target)
                 ->with('status', 'Email Anda sudah terverifikasi. Silakan masuk.');
         }
 
@@ -57,7 +61,7 @@ class EmailVerificationController extends Controller
         }
 
         return redirect()
-            ->route('login')
+            ->route($target)
             ->with('status', 'Email berhasil diverifikasi. Silakan masuk ke akun Anda.');
     }
 

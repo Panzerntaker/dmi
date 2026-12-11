@@ -57,8 +57,10 @@ class PartnerAdminController extends Controller
     {
         $partner = Partner::query()->findOrFail($id);
         $name = $partner->name;
-        $this->logoStorage->deleteManagedLogo($partner->logo_url);
+        // wave-17 H4-H5: hapus record dulu — gagal DB tidak boleh
+        // meninggalkan record yatim tanpa file logo.
         $partner->delete();
+        $this->logoStorage->deleteManagedLogo($partner->logo_url);
 
         return back()->with('status', 'Mitra "'.$name.'" dihapus dari daftar.');
     }
