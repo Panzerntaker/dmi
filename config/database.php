@@ -90,6 +90,44 @@ return [
             ]) : [],
         ],
 
+        // wave-15: koneksi khusus untuk dmi:migrate-sqlite-to-mariadb.
+        // Koneksi 'sqlite' dan 'mariadb' sama-sama membaca DB_DATABASE,
+        // jadi satu proses tidak bisa menunjuk dua database sekaligus
+        // lewat DB_* saja. Env terpisah: SQLITE_SOURCE_DATABASE dan
+        // MARIA_DB_* (host/port/database/username/password). Bila
+        // MARIA_DB_* kosong, jatuh ke DB_* (mode satu-database).
+        'sqlite_source' => [
+            'driver' => 'sqlite',
+            'url' => env('DB_URL'),
+            'database' => env('SQLITE_SOURCE_DATABASE', database_path('database.sqlite')),
+            'prefix' => '',
+            'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
+            'busy_timeout' => (int) env('DB_BUSY_TIMEOUT', 10000),
+            'journal_mode' => env('DB_JOURNAL_MODE', 'WAL'),
+            'synchronous' => env('DB_SYNCHRONOUS', 'NORMAL'),
+            'transaction_mode' => env('DB_TRANSACTION_MODE', 'IMMEDIATE'),
+        ],
+
+        'mariadb_target' => [
+            'driver' => 'mariadb',
+            'url' => env('MARIA_DB_URL', env('DB_URL')),
+            'host' => env('MARIA_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('MARIA_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('MARIA_DB_DATABASE', env('DB_DATABASE', 'laravel')),
+            'username' => env('MARIA_DB_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('MARIA_DB_PASSWORD', env('DB_PASSWORD', '')),
+            'unix_socket' => env('MARIA_DB_SOCKET', env('DB_SOCKET', '')),
+            'charset' => env('DB_CHARSET', 'utf8mb4'),
+            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => 'InnoDB',
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
         'pgsql' => [
             'driver' => 'pgsql',
             'url' => env('DB_URL'),
