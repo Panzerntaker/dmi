@@ -10,7 +10,8 @@ Restart=always
 RestartSec=5
 User=www-data
 Group=www-data
-AmbientCapabilities=CAP_NET_BIND_SERVICE
+# wave-13: quick tunnel hanya koneksi keluar ke 127.0.0.1:80 — tidak ada
+# socket privileged yang di-bind, jadi CAP_NET_BIND_SERVICE tidak perlu.
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

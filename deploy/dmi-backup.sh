@@ -49,7 +49,7 @@ chmod 700 "$BACKUP_DIR"
 log "mulai backup ${STAMP}"
 
 # 1. Snapshot konsisten SQLite.
-sqlite3 "$DB_FILE" ".backup '${WORK}/database.sqlite'" || fail "sqlite .backup gagal"
+sqlite3 "$DB_FILE" ".timeout 15000" ".backup '${WORK}/database.sqlite'" || fail "sqlite .backup gagal"
 
 # 2. Verifikasi snapshot sebelum diarsipkan.
 INTEGRITY="$(sqlite3 "${WORK}/database.sqlite" 'PRAGMA integrity_check;' || true)"
@@ -90,7 +90,7 @@ cp -a /etc/php/*/fpm/pool.d/dmi.conf "${WORK}/config/" 2>/dev/null || true
 tar -czf - -C "$WORK" . \
     | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
         -pass "file:${KEY_FILE}" \
-        -out "$ARCHIVE" || fail "enkripsi arsip gagal"
+        -out "$ARCHIVE" || { rm -f "$ARCHIVE"; fail "enkripsi arsip gagal"; }
 
 chmod 600 "$ARCHIVE"
 
@@ -115,6 +115,8 @@ log "sukses: ${ARCHIVE} (${BYTES} byte, sha256=${SHA:0:16}…)"
 
 # 8. Retensi.
 DELETED="$(find "$BACKUP_DIR" -maxdepth 1 -name 'dmi-*.tar.gz.enc' -type f -mtime "+${RETENTION_DAYS}" -print -delete | wc -l)"
-[ "$DELETED" -gt 0 ] && log "retensi: ${DELETED} arsip lama dihapus (>${RETENTION_DAYS} hari)"
+if [ "$DELETED" -gt 0 ]; then
+    log "retensi: ${DELETED} arsip lama dihapus (>${RETENTION_DAYS} hari)"
+fi
 
 exit 0

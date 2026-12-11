@@ -125,3 +125,16 @@ Total: 100. Dikerjakan per lane; item [H] tidak dieksekusi tanpa keputusan Hans.
 
 ## Wave-7 @d2edb15+ (swarm 120-OPFOR auth4)
 - 120-01 abilities (item 8 di atas), 120-02 timing register (item 9), 120-05 remember rotation: BindSessionToPassword memutar remember_token pada hop recaller + cookie baru (OrchRememberRotationTest). 120-03/04/06/07 GAGAL sebagai serangan (login/forgot timing setara, lockout varian habis, BindSession utuh, reset edges aman) — laporan `120-opfor-auth4.md`.
+
+## Wave-13 @a7e2e7f+ (8 subagent read-only, koordinator integrasi)
+- Lane1 FE: theme toggle delegation (head sync), cert payload admin lengkap (digest/validUntil/expired), copy-b64 selector, expired cert fail-closed (site.js+blade stamp), addslashes dibuang.
+- Lane2 Auth: limiter auth per-uid/IP (bukan global auth:invalid), /keluar di luar verified.if_enforced, EmailVerification send() gate delivery_configured, EnsureTokenAbility null-user 401 sebelum method_exists.
+- Lane3 Privilege/PoW/SVG: PoW generik ditolak untuk lookup sertifikat + SiteController tak terbitkan token tanpa cert; SVG image-set/cross/unclosed-url ditolak; inquiry strip_tags SEBELUM validasi (Web+API); web storeAdmin wajib akun ada + cek uid saja; setTemporaryPassword bootstrap ditolak.
+- Lane4 Concurrency: AuthFlow register race -> cabang duplikat; MailBudget refund kunci hari reservasi; ProgramDeletionGuard TOCTOU re-check dalam transaksi+lock; ExpireRegistrationHolds per-baris DbRetry.
+- Lane5 Admin: Enrolled LIKE escape ESCAPE '!' + cap jalur-search + chunk cert lookup; ekspor lazy streaming + LIKE escape; csvCell newline-formula; filter expired diizinkan; ProgramResource batches +id/capacity; POLICY CHANGE paid-cancel ditolak web+API (flash bohong diperbaiki; OrchTodo100RegressionTest dibalik sadar).
+- Lane6 Deploy: backup .timeout 15000, retensi if/fi, arsip parsial dibuang saat enkripsi gagal.
+- Lane7 Infra: nginx /api,/api/auth,/up direct fastcgi_pass (try_files bypass params mati); tunnel buang AmbientCapabilities.
+- Lane8 Migrasi/Seeder: 000012 down() urutan FK->indeks->kolom; 102843 dedupe tak pindah registrations + repair forward 000019; 000016 backfill max(seed,live); 000018 widen batch_place/audit + recreate partial-unique SQLite (change() mengikisnya); AdminSeeder env()+fallback, guard user-null, transaksi; Programs/Partners created_at insert-only.
+- Test sadar diubah: OrchBatchLabelUniqueMigrationTest (registrasi tetap di label dasar), OrchBootstrapAdminApiDeleteTest (seeder yatim via model), OrchTodo100RegressionTest (paid-cancel POLICY).
+- Gate: migrate:fresh sqlite exit 0; bash -n deploy OK; paratest lihat commit.
+- TIDAK disentuh: [H] #6/#22/#24/#33/#74/#39/#40/#88/#89, .github/, prod STB.
