@@ -43,8 +43,10 @@ class BatchRenameMigrationTest extends TestCase
 
     private function registration(ProgramBatch $batch, int $seatsTaken = 1): Registration
     {
+        // wave-14 Lane7: MAX(a,b) skalar hanya SQLite; MariaDB/MySQL = GREATEST.
+        $fn = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'sqlite' ? 'MAX' : 'GREATEST';
         ProgramBatch::query()->whereKey($batch->getKey())
-            ->update(['seats' => \Illuminate\Support\Facades\DB::raw('MAX(seats - '.$seatsTaken.', 0)')]);
+            ->update(['seats' => \Illuminate\Support\Facades\DB::raw("{$fn}(seats - {$seatsTaken}, 0)")]);
 
         return Registration::create([
             'reg_code' => 'DMI-REG-202612-BI-RENAME01',

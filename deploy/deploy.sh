@@ -67,6 +67,17 @@ command -v rsync >/dev/null || die "rsync tidak terpasang"
 command -v ssh   >/dev/null || die "ssh tidak terpasang"
 cd "$ROOT"
 
+# Gate pdo_mysql (preflight): bila .env di SERVER memakai MariaDB/MySQL,
+# ekstensi wajib ada di PHP server SEBELUM migrate di langkah 4. Baca .env
+# server lewat ssh -- .env repo-lokal di-exclude dari rsync dan boleh beda.
+REMOTE_DB_CONN="$(ssh "$TARGET" "sed -n 's/^DB_CONNECTION=//p' '$DEST/.env' 2>/dev/null | tail -1 | tr -d ' \t\r\"'" || true)"
+if [ "$REMOTE_DB_CONN" = "mariadb" ] || [ "$REMOTE_DB_CONN" = "mysql" ]; then
+    if ! ssh "$TARGET" "$PHP_BIN -m 2>/dev/null | grep -qi ^pdo_mysql$"; then
+        die "DB_CONNECTION=$REMOTE_DB_CONN di server ($DEST/.env) tetapi ekstensi pdo_mysql tidak ada pada '$PHP_BIN' server — pasang paket php-mysql (mis. php8.3-mysql) lalu ulangi deploy"
+    fi
+    note "pdo_mysql terdeteksi di server (DB_CONNECTION=$REMOTE_DB_CONN)"
+fi
+
 COMMIT="$(git rev-parse --short "$REF")"
 COMMIT_LONG="$(git rev-parse "$REF")"
 note "sumber : $ROOT"

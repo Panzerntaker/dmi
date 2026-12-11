@@ -1,0 +1,51 @@
+# deploy/mariadb-stb.cnf — MariaDB untuk STB 1,8 GB (Armbian)
+#
+# Pasang sebagai drop-in, JANGAN timpa 50-server.cnf bawaan paket:
+#   sudo install -m 644 deploy/mariadb-stb.cnf /etc/mysql/mariadb.conf.d/60-dmi-stb.cnf
+#   sudo systemctl restart mariadb
+# Nama berkas 60-* memastikan ia dibaca SETELAH 50-server.cnf (alfabetis);
+# untuk knob yang sama, nilai terakhir yang menang.
+#
+# Anggaran RAM (total 1,8 GB; lihat deploy/php-fpm-dmi.conf):
+#   php-fpm 24 anak ~900 MB puncak + opcache 192 MB + nginx ~30 MB
+#   + cloudflared ~50 MB + sistem ~250 MB -> MariaDB dibatasi ~200 MB.
+#   buffer pool 64M + key buffer 8M + log buffer 8M + buffer kecil per koneksi.
+#
+# Selaras config/database.php: utf8mb4/utf8mb4_unicode_ci, strict=true
+# (STRICT_TRANS_TABLES ditambah Laravel per koneksi).
+[mysqld]
+
+# --- jaringan: hanya loopback, tanpa resolusi nama ---
+bind-address = 127.0.0.1
+skip-name-resolve
+
+# --- charset/kolasi server = default aplikasi ---
+character-set-server = utf8mb4
+collation-server   = utf8mb4_unicode_ci
+
+# --- mode ketat di level server (minimum; Laravel menambah mode lain
+#     per koneksi lewat strict=true) ---
+sql_mode = STRICT_TRANS_TABLES
+
+# --- hemat RAM di 1,8 GB ---
+performance_schema           = OFF
+innodb_buffer_pool_size      = 64M
+innodb_buffer_pool_instances = 1
+innodb_log_file_size         = 32M
+innodb_log_buffer_size       = 8M
+key_buffer_size              = 8M
+table_open_cache             = 512
+tmp_table_size               = 16M
+max_heap_table_size          = 16M
+thread_cache_size            = 4
+max_connections              = 30
+
+# --- ketahanan & observabilitas ---
+innodb_flush_log_at_trx_commit = 1
+skip-log-bin
+slow_query_log      = ON
+slow_query_log_file = /var/log/mysql/slow.log
+long_query_time     = 1
+
+[client]
+default-character-set = utf8mb4

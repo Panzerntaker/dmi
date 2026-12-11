@@ -285,3 +285,35 @@ Arsip ditulis ke `/var/backups/dharmasagi/`, dienkripsi AES-256 dengan kunci
 `/root/.config/dmi/backup.key`, disimpan 14 hari, dan diverifikasi
 `PRAGMA integrity_check` setelah ditulis. Simpan salinan kunci di luar server —
 tanpa kunci, arsip tidak bisa dibuka.
+
+## 10. Cutover SQLite → MariaDB (wave-14)
+
+Detail lengkap ada di `DEPLOY.md` §"Cutover SQLite → MariaDB". Ringkas STB:
+
+```bash
+# 1) paket + tuning (sekali) — pdo_mysql WAJIB sebelum flip
+sudo apt install -y mariadb-server php8.3-mysql
+sudo install -m 644 deploy/mariadb-stb.cnf /etc/mysql/mariadb.conf.d/60-dmi-stb.cnf
+sudo systemctl restart mariadb
+
+# 2) backup pra-cutover + simpan salinan .env hidup
+cp .env .env.pre-mariadb-$(date +%Y%m%d%H%M%S)
+dmi-backup.sh   # jalur sqlite yang lama; arsip terverifikasi sebelum lanjut
+
+# 3) skema target + salin data (fail-closed; exit != 0 = STOP)
+sudo -u www-data php8.3 artisan down
+DB_CONNECTION=mariadb DB_DATABASE=dharmasagi_tuk DB_USERNAME=dmi_app \
+  php8.3 artisan migrate --force
+php8.3 artisan dmi:migrate-sqlite-to-mariadb --dry-run
+php8.3 artisan dmi:migrate-sqlite-to-mariadb
+php8.3 artisan dmi:migrate-sqlite-to-mariadb --verify-only
+
+# 4) unit systemd menunggu mariadb (sudah di repo wave-14):
+#    dmi-queue-worker / dmi-scheduler / dmi-backup kini After+Wants mariadb.service
+systemctl daemon-reload
+```
+
+Rollback instan (< 60 dtk): kembalikan `.env.pre-mariadb-*` (sqlite), clear
+config, `up`, cek `/up` 200 — lihat `DEPLOY.md`. Catatan backup §9: setelah
+flip, `dmi-backup.sh` otomatis memakai jalur `mariadb-dump`;
+`PRAGMA integrity_check` hanya berlaku jalur SQLite.

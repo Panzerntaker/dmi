@@ -435,3 +435,94 @@ find /var/backups -name 'dmi-*.sql.gz' -mtime +7 -delete
 | `503` saat seeding besar | RAM habis | naikkan sementara `pm.max_children`, atau seed program saja |
 | Admin tidak bisa masuk | `admins` kosong / role salah | `php artisan db:seed --class=AdminSeeder --force` |
 | Email verifikasi tak terkirim | `MAIL_MAILER=log` | isi SMTP; dengan `log` akun otomatis terverifikasi |
+
+## Cutover SQLite → MariaDB (TODO100 wave-14, STB Armbian)
+
+> Status 2026-12-11: **persiapan repo + verifikasi lokal LULUS; STB produksi
+> BELUM di-cutover.** Eksekusi cutover = keputusan + jendela maintenance Hans.
+
+Prasyarat (semuanya sudah ada di repo):
+- `deploy/mariadb-stb.cnf` — tuning STB 1,8 GB (buffer pool 64M, connections 30);
+- perintah `dmi:migrate-sqlite-to-mariadb` (chunked 500, FK-safe, fail-closed);
+- `deploy/dmi-backup.sh` dua jalur (mariadb-dump/mysqldump vs sqlite3 .backup);
+- suite penuh terverifikasi di MariaDB 10.11 nyata (`./deploy/verify-mysql.sh mariadb`).
+
+### 1. Pasang paket di STB (sekali)
+
+```bash
+sudo apt update && sudo apt install -y mariadb-server php8.3-mysql
+sudo install -m 644 deploy/mariadb-stb.cnf /etc/mysql/mariadb.conf.d/60-dmi-stb.cnf
+sudo systemctl restart mariadb
+ss -ltnp | grep 3306        # wajib 127.0.0.1:3306 saja (bind loopback di cnf)
+php8.3 -m | grep pdo_mysql  # wajib tercantum; bila kosong pasang php8.3-mysql
+```
+
+### 2. Database + user least-privilege
+
+Dua identitas terpisah: `dmi_app` (runtime aplikasi, tanpa DROP/CREATE/GRANT)
+dan `dmi_backup` (khusus dump; hanya SELECT + LOCK TABLES). Password tidak
+pernah ditulis di repo/chat — hanya di STB `.env` dan
+`/etc/dmi-backup.my.cnf` (mode 600).
+
+```sql
+CREATE DATABASE dharmasagi_tuk CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'dmi_app'@'127.0.0.1' IDENTIFIED BY '<password-app>';
+CREATE USER 'dmi_backup'@'127.0.0.1' IDENTIFIED BY '<password-backup>';
+GRANT SELECT, INSERT, UPDATE, DELETE ON dharmasagi_tuk.* TO 'dmi_app'@'127.0.0.1';
+GRANT SELECT, LOCK TABLES ON dharmasagi_tuk.* TO 'dmi_backup'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+### 3. Skema target + salin data (dalam maintenance)
+
+```bash
+cd /var/www/dharmasagi
+sudo -u www-data php8.3 artisan down
+# arahkan sesi perintah ini ke DB target kosong lalu migrasi:
+DB_CONNECTION=mariadb DB_HOST=127.0.0.1 DB_DATABASE=dharmasagi_tuk \
+  DB_USERNAME=dmi_app DB_PASSWORD='...' php8.3 artisan migrate --force
+php8.3 artisan dmi:migrate-sqlite-to-mariadb --dry-run
+php8.3 artisan dmi:migrate-sqlite-to-mariadb          # exit != 0 = STOP, jangan flip .env
+php8.3 artisan dmi:migrate-sqlite-to-mariadb --verify-only
+```
+
+Catatan: koneksi `sqlite` dan `mariadb` di `config/database.php` sama-sama
+membaca `DB_DATABASE` — untuk cutover satu-perintah tambahkan koneksi khusus
+`sqlite_source`/`mariadb_target` (env `MARIA_DB_*`, lihat docblock command)
+dan pakai `--source=sqlite_source --target=mariadb_target`.
+
+### 4. Flip `.env` aplikasi + smoke test
+
+```dotenv
+DB_CONNECTION=mariadb
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=dharmasagi_tuk
+DB_USERNAME=dmi_app
+DB_PASSWORD=<password-app>
+```
+
+```bash
+sudo -u www-data php8.3 artisan config:clear && sudo -u www-data php8.3 artisan config:cache
+sudo -u www-data php8.3 artisan up
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/up   # 200
+# login admin, satu pendaftaran uji sampai pending, verifikasi sertifikat publik
+```
+
+### 5. Instant rollback (< 60 detik, sebelum/sesudah flip)
+
+`.env.pre-mariadb-*` dan `database.sqlite` TIDAK diubah selama cutover,
+jadi rollback = kembalikan pointer `.env`:
+
+```bash
+cp .env.pre-mariadb-<stamp> .env   # DB_CONNECTION=sqlite + DB_DATABASE=...sqlite
+sudo -u www-data php8.3 artisan config:clear
+sudo -u www-data php8.3 artisan config:cache
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/up   # 200
+```
+
+Syarat jujur: rollback hanya bebas data-loss bila belum ada transaksi
+tulis berarti di MariaDB sejak flip. Setelah ada pendaftaran/transaksi
+baru di MariaDB, rollback = keputusan bisnis (data baru hilang), bukan
+operasi teknis. `database.sqlite` dipertahankan minimal 14 hari
+(selaras retensi backup) sebelum boleh dihapus — dengan keputusan Hans.

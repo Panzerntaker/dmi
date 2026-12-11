@@ -5,7 +5,8 @@
 # Menjalankan migrasi + seeder + SELURUH test suite terhadap dua mesin
 # sungguhan di Docker, tanpa menyentuh .env atau database lokal Anda:
 #   1. MySQL 8.0   (mode ketat: ONLY_FULL_GROUP_BY + STRICT_TRANS_TABLES)
-#   2. MariaDB 10.6
+#   2. MariaDB 10.11 (versi yang akan dipasang di STB; override via
+#      VERIFY_MARIADB_IMAGE=mariadb:10.6)
 #
 # Pemakaian:
 #   ./deploy/verify-mysql.sh              # kedua mesin
@@ -66,7 +67,7 @@ run_engine() {
                         -e "MARIADB_PASSWORD=$DB_PASS" -e "MYSQL_PASSWORD=$DB_PASS")
 
     docker run -d --name "$container" "${env_flags[@]}" "${create_flags[@]}" \
-        -p "${port}:3306" "$image" >/dev/null
+        -p "127.0.0.1:${port}:3306" "$image" >/dev/null
 
     if ! wait_ready "$container" "$client"; then
         echo "GAGAL: $label tidak siap dalam ~120 detik."
@@ -102,13 +103,13 @@ FAILED=0
 case "$WHICH" in
     both)
         run_engine "mysql8"  "mysql:8.0"     "$BASE_PORT"     "mysql"     || FAILED=1
-        run_engine "mariadb" "mariadb:10.6"  "$((BASE_PORT+1))" "mariadb" || FAILED=1
+        run_engine "mariadb" "${VERIFY_MARIADB_IMAGE:-mariadb:10.11}" "$((BASE_PORT+1))" "mariadb" || FAILED=1
         ;;
     mysql)
         run_engine "mysql8" "mysql:8.0" "$BASE_PORT" "mysql" || FAILED=1
         ;;
     mariadb)
-        run_engine "mariadb" "mariadb:10.6" "$BASE_PORT" "mariadb" || FAILED=1
+        run_engine "mariadb" "${VERIFY_MARIADB_IMAGE:-mariadb:10.11}" "$BASE_PORT" "mariadb" || FAILED=1
         ;;
     *)
         echo "Pemakaian: $0 [both|mysql|mariadb]"

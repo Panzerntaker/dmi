@@ -51,10 +51,12 @@ class BatchMoveSeatAccountingTest extends TestCase
         // menolak menambah kursi — perilaku yang benar, tetapi tidak menguji
         // pemindahan kursi.
         if (in_array($status, Registration::HOLDING_STATUSES, true)) {
+            // wave-14 Lane7: MAX(a,b) skalar hanya SQLite; MariaDB/MySQL = GREATEST.
+            $fn = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'sqlite' ? 'MAX' : 'GREATEST';
             ProgramBatch::query()
                 ->where('program_id', $programId)
                 ->where('label', $label)
-                ->update(['seats' => \Illuminate\Support\Facades\DB::raw('MAX(seats - 1, 0)')]);
+                ->update(['seats' => \Illuminate\Support\Facades\DB::raw("{$fn}(seats - 1, 0)")]);
         }
 
         return Registration::create([

@@ -115,7 +115,7 @@ class OrchEnrolledCertScopeTest extends TestCase
         // Baris cert yang benar-benar diambil dari DB untuk halaman ini.
         $certRowsLoaded = 0;
         foreach ($log as $entry) {
-            if (str_contains($entry['query'], '"certificates"') && str_contains(strtolower($entry['query']), 'select')) {
+            if (str_contains($entry['query'], 'certificates') && str_contains(strtolower($entry['query']), 'select')) {
                 $certRowsLoaded += 1; // jumlah statement; baris dibatasi via whereIn di bawah
             }
         }
