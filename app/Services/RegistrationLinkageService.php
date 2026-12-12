@@ -42,7 +42,7 @@ final class RegistrationLinkageService
 
         $claimed = Registration::query()
             ->where('user_uid', '')
-            ->whereRaw('LOWER(email) = ?', [$email])
+            ->where('email', $email) // MARIA-P2-12: kolasi ci
             ->update(['user_uid' => (string) $user->uid, 'updated_at' => now()]);
 
         $this->logClaim($user, $email, (int) $claimed, $reason);
@@ -74,7 +74,7 @@ final class RegistrationLinkageService
         }
 
         $registration = Registration::query()
-            ->whereRaw('UPPER(reg_code) = ?', [$code])
+            ->where('reg_code', $code) // MARIA-P2-12: kolasi ci
             ->first();
 
         // Seluruh kegagalan dijawab seragam. Membedakan "kode tidak ada" dari
@@ -98,9 +98,9 @@ final class RegistrationLinkageService
         // wave-17 H2-F6: UPDATE bersyarat — klaim konkuren kedua tidak
         // boleh menimpa diam-diam (lost update) seperti pola claimForUser.
         $affected = Registration::query()
-            ->whereRaw('UPPER(reg_code) = ?', [$code])
+            ->where('reg_code', $code) // MARIA-P2-12: kolasi ci
             ->where('user_uid', '')
-            ->whereRaw('LOWER(email) = ?', [$email])
+            ->where('email', $email) // MARIA-P2-12: kolasi ci
             ->update(['user_uid' => (string) $user->uid, 'updated_at' => now()]);
 
         if ($affected !== 1) {

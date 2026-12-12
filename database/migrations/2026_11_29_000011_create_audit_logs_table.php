@@ -23,7 +23,8 @@ return new class extends Migration
             $table->json('before')->nullable();
             $table->json('after')->nullable();
             $table->json('meta')->nullable();
-            $table->timestamp('created_at')->useCurrent()->index();
+            // MARIA-P1-1: tanpa useCurrent() — created_at ditulis PHP (UTC).
+            $table->timestamp('created_at')->nullable()->index();
         });
     }
 

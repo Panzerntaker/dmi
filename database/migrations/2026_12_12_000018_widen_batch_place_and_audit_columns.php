@@ -50,8 +50,22 @@ return new class extends Migration
 
     public function down(): void
     {
-        // PERINGATAN: mempersempit kolom indexed gagal di strict mode bila
-        // ada nilai melebihi lebar lama. Kosongkan/di-maintenance-window dulu.
+        // MARIA-P2-2: preflight sebelum mempersempit. Di strict mode satu
+        // baris > lebar lama = 1406 di tengah rollback, DDL autocommit
+        // membuat skema setengah jalan. Tolak DULU bila ada data sempit-mu.
+        if (DB::getDriverName() !== 'sqlite' && Schema::hasTable('registrations')) {
+            $over = DB::table('registrations')->whereRaw('CHAR_LENGTH(batch_place) > 100')->count();
+            if ($over > 0) {
+                throw new \RuntimeException("Rollback 000018 ditolak: {$over} registrations.batch_place melebihi 100 karakter; persempit akan gagal 1406 separuh jalan.");
+            }
+        }
+        if (DB::getDriverName() !== 'sqlite' && Schema::hasTable('audit_logs')) {
+            $overA = DB::table('audit_logs')->whereRaw('CHAR_LENGTH(actor_uid) > 64')->count();
+            $overT = DB::table('audit_logs')->whereRaw('CHAR_LENGTH(target_id) > 120')->count();
+            if ($overA > 0 || $overT > 0) {
+                throw new \RuntimeException("Rollback 000018 ditolak: audit_logs actor_uid>64 ({$overA}) / target_id>120 ({$overT}) melebihi lebar lama.");
+            }
+        }
         if (Schema::hasTable('registrations') && Schema::hasColumn('registrations', 'batch_place')) {
             Schema::table('registrations', function (Blueprint $table): void {
                 $table->string('batch_place', 100)->change();

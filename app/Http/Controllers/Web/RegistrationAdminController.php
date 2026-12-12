@@ -10,6 +10,7 @@ use App\Services\BatchScheduleService;
 use App\Services\EnrolledGroupService;
 use App\Services\RegistrationExportService;
 use App\Services\SeatQuotaService;
+use App\Support\DbRetry;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -279,7 +280,13 @@ class RegistrationAdminController extends Controller
 
         $previousStatus = '';
         $previousNote = '';
-        $registration = DB::transaction(function () use ($regCode, $data, &$previousStatus, &$previousNote): Registration {
+        // Closure biasa (bukan fn panah): fn menangkap &$previousStatus by-value
+        // sehingga nilai hilang — bug wave-20 awal, ditangkap AdminAuditTest.
+        $registration = DbRetry::run(function () use ($regCode, $data, &$previousStatus, &$previousNote): Registration {
+            return DB::transaction(function () use ($regCode, $data, &$previousStatus, &$previousNote): Registration {
+            // MARIA-P1-5: batch dulu (kanonik intake), baru registrasi.
+            $peek = Registration::query()->whereKey($regCode)->firstOrFail();
+            $this->seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
             $registration = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
             $previousStatus = $registration->status;
             $previousNote = (string) $registration->admin_note;
@@ -297,6 +304,7 @@ class RegistrationAdminController extends Controller
             );
 
             return $registration;
+            });
         });
 
         $this->audit->record(
@@ -328,7 +336,10 @@ class RegistrationAdminController extends Controller
         $movedToLabel = null;
         $participantName = '';
 
-        DB::transaction(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
+        DbRetry::run(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
+            DB::transaction(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
+            $reg0 = Registration::query()->whereKey($regCode)->firstOrFail();
+            $this->seats->lockBatchByLabel($reg0->program_id, $reg0->batch_label);
             $registration = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
             $participantName = $registration->full_name;
             $program = Program::query()->with('batches')->find($registration->program_id);
@@ -382,6 +393,7 @@ class RegistrationAdminController extends Controller
             $registration->save();
 
             $movedToLabel = $nextBatch->label;
+            });
         });
 
         return back()->with('status', $participantName.' dipindahkan ke batch '.$movedToLabel.'.');

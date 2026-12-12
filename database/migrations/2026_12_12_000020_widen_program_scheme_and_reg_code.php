@@ -51,6 +51,22 @@ return new class extends Migration
 
     public function down(): void
     {
+        // MARIA-P2-2: preflight CHAR_LENGTH sebelum mempersempit (lihat 000018).
+        if (DB::getDriverName() !== 'sqlite') {
+            if (Schema::hasTable('registrations') && Schema::hasColumn('registrations', 'scheme')) {
+                $over = DB::table('registrations')->whereRaw('CHAR_LENGTH(scheme) > 16')->count();
+                if ($over > 0) {
+                    throw new \RuntimeException("Rollback 000020 ditolak: {$over} registrations.scheme melebihi 16 karakter.");
+                }
+            }
+            if (Schema::hasTable('programs')) {
+                $overS = DB::table('programs')->whereRaw('CHAR_LENGTH(scheme) > 16')->count();
+                $overR = DB::table('programs')->whereRaw('CHAR_LENGTH(reg_code) > 6')->count();
+                if ($overS > 0 || $overR > 0) {
+                    throw new \RuntimeException("Rollback 000020 ditolak: programs.scheme>16 ({$overS}) / reg_code>6 ({$overR}).");
+                }
+            }
+        }
         if (Schema::hasTable('registrations') && Schema::hasColumn('registrations', 'scheme')) {
             Schema::table('registrations', function (Blueprint $table): void {
                 $table->string('scheme', 16)->change();

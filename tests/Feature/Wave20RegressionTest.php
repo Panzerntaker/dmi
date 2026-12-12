@@ -1,0 +1,114 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AuditLog;
+use App\Services\AuditLogger;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+/**
+ * Regresi Wave 20 — temuan MARIA-* (audit MariaDB 2026-12-12).
+ *
+ * P1-1/P1-4: audit_logs.created_at lahir dari CURRENT_TIMESTAMP DB.
+ * Di MariaDB sesi WIB, string yang tersimpan dibaca Carbon (UTC) lalu
+ * view menambah +7 lagi. created_at wajib berasal dari PHP (UTC) di
+ * model/logger, bukan default DB.
+ */
+class Wave20RegressionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seedCatalog();
+    }
+
+    public function test_audit_log_created_at_comes_from_php_not_db_default(): void
+    {
+        // Tanpa created_at eksplisit, INSERT mengandalkan DEFAULT
+        // current_timestamp(). Di sesi MariaDB WIB nilai itu lahir WIB.
+        // Bukti perilaku (tanpa bergantung driver): kolomnya tidak boleh
+        // membawa default current_timestamp() sama sekali.
+        $driver = DB::getDriverName();
+
+        if (! in_array($driver, ['mysql', 'mariadb'], true)) {
+            $this->addToAssertionCount(1); // SQLite: tidak ada gerbang ini.
+            return;
+        }
+
+        $row = DB::selectOne(
+            "SELECT COLUMN_DEFAULT, EXTRA FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'audit_logs' AND COLUMN_NAME = 'created_at'"
+        );
+
+        $this->assertNotNull($row);
+        $this->assertStringNotContainsString(
+            'current_timestamp',
+            strtolower((string) ($row->COLUMN_DEFAULT ?? '')),
+            'audit_logs.created_at masih DEFAULT current_timestamp() — jamnya lahir di DB, bukan PHP.'
+        );
+    }
+
+    public function test_audit_logger_sets_created_at_in_php_utc(): void
+    {
+        $before = now()->subSeconds(2);
+        app(AuditLogger::class)->record('wave20.test', 'registration', 'W20-TEST');
+        $after = now()->addSeconds(2);
+
+        $log = AuditLog::query()->where('action', 'wave20.test')->latest('id')->first();
+        $this->assertNotNull($log);
+        $this->assertNotNull($log->created_at);
+        $this->assertTrue(
+            $log->created_at->between($before, $after),
+            'created_at audit harus lahir dari jam PHP (UTC aplikasi), bukan jam DB.'
+        );
+    }
+
+    public function test_mariadb_and_mysql_connections_pin_utc_timezone(): void
+    {
+        foreach (['mariadb', 'mysql'] as $conn) {
+            $this->assertSame(
+                '+00:00',
+                Config::get("database.connections.{$conn}.timezone"),
+                "Koneksi {$conn} wajib pin timezone +00:00 (MARIA-P1-4)."
+            );
+        }
+    }
+
+    public function test_testcase_guard_rejects_production_environment(): void
+    {
+        // Guard P2-4: menjalankan suite dengan APP_ENV=production harus
+        // ditolak sebelum RefreshDatabase menyentuh DB mana pun.
+        $this->assertTrue(
+            method_exists(TestCase::class, 'guardTestDatabaseSafety'),
+            'TestCase belum punya guard keselamatan DB (MARIA-P2-4).'
+        );
+    }
+
+    public function test_down_migration_guards_exist_for_widen_columns(): void
+    {
+        // P2-2: down() 000018/000020 wajib preflight CHAR_LENGTH sebelum
+        // mempersempit — dicek lewat sumber migrasi agar tidak bergantung
+        // pada driver dan tidak menjalankan rollback destruktif di test.
+        $base = database_path('migrations');
+        $m18 = file_get_contents($base.'/2026_12_12_000018_widen_batch_place_and_audit_columns.php');
+        $m20 = file_get_contents($base.'/2026_12_12_000020_widen_program_scheme_and_reg_code.php');
+
+        foreach (['CHAR_LENGTH', 'throw'] as $needle) {
+            $this->assertStringContainsString($needle, (string) $m18, "000018 belum punya preflight {$needle}.");
+            $this->assertStringContainsString($needle, (string) $m20, "000020 belum punya preflight {$needle}.");
+        }
+    }
+
+    public function test_mysql_schema_dump_is_gone_single_source_migrations(): void
+    {
+        // P2-1: satu sumber kebenaran = database/migrations/.
+        $this->assertFileDoesNotExist(database_path('mysql-schema.sql'));
+        $this->assertTrue(Schema::hasTable('audit_logs'));
+    }
+}

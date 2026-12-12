@@ -5,7 +5,7 @@ Frontend memanggil API pada origin yang sama (`/api`) dari Blade + `public/js` (
 All requests send `Accept: application/json`, `Content-Type: application/json`, and `Authorization: Bearer <token>` (Sanctum / JWT) when signed in.
 
 ## Database Schema
-Import `database/mysql-schema.sql` into MySQL 8.0+ / MariaDB 10.6+ (or translate tables directly into Laravel migrations).
+Sumber kebenaran skema = `database/migrations/` — jalankan `php artisan migrate` (jangan import dump statis; MARIA-P2-1 dihapus).
 
 ## Endpoints
 

@@ -4,10 +4,6 @@ node_modules/
 vendor/
 .env
 .env.*
-database/database.sqlite
-database/database.sqlite-wal
-database/database.sqlite-shm
-database/database.sqlite-journal
 dsh-runs/
 FINDINGS.md
 tests/

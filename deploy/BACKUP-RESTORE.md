@@ -12,7 +12,7 @@ Backup otomatis harian, terenkripsi, dan terverifikasi untuk STB Armbian
 | Enkripsi | AES-256-CBC + PBKDF2 (200.000 iterasi), kunci `/root/.config/dmi/backup.key` |
 | Isi | `database.sql` (dump MariaDB), `storage/app/public`, `public/images/partners/uploaded`, `config/` (`.env`, nginx, fpm pool), `MANIFEST.txt` — bagian sqlite di dokumen ini historis sejak wave-16 |
 | Retensi | 14 hari (`BACKUP_RETENTION_DAYS`) |
-| Verifikasi | `PRAGMA integrity_check` pada snapshot **dan** pada arsip hasil dekripsi |
+| Verifikasi | Header dump MariaDB + hitung `CREATE TABLE` pada arsip terdekripsi (`dmi-backup.sh`) |
 | Log | `journalctl -u dmi-backup.service` |
 
 Backup **tidak** berisi `vendor/` (bisa di-`composer install`). Unggahan logo
@@ -132,8 +132,13 @@ dump, lalu impor ke database target KOSONG:
 ```bash
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in dmi-YYYYmmdd-HHMMSS.tar.gz.enc \
   -pass file:/root/.config/dmi/backup.key | tar -xzf - -C /tmp/restore
-head -5 /tmp/restore/*.sql
-mariadb dharmasagi_tuk < /tmp/restore/dump.sql
+head -5 /tmp/restore/database.sql
+# MARIA-P2-5: restore WAJIB dalam maintenance mode dan ke DB kosong —
+# tanpa DROP/CREATE, impor ke DB berisi gagal 1050 di tabel pertama.
+sudo -u www-data php8.3 /var/www/dharmasagi/artisan down --retry=60
+mariadb -e "DROP DATABASE IF EXISTS dharmasagi; CREATE DATABASE dharmasagi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mariadb dharmasagi < /tmp/restore/database.sql
+sudo -u www-data php8.3 /var/www/dharmasagi/artisan up
 ```
 
 Arsip SQLite lama tetap dapat direstore dengan prosedur SQLite di atas —

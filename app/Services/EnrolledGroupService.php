@@ -216,7 +216,7 @@ class EnrolledGroupService
             $queryBuilder = Registration::query()
                 ->where('status', Registration::STATUS_PAID)
                 ->where('program_id', $group['programId'])
-                ->whereRaw('LOWER(TRIM(batch_label)) = ?', [strtolower(trim($group['batchLabel']))])
+                ->whereRaw('TRIM(batch_label) = ?', [trim((string) $group['batchLabel'])]) // MARIA-P2-12: LOWER redundan di kolasi ci; TRIM() tetap untuk SQLite
                 ->orderByDesc('created_at')->orderByDesc('reg_code');
 
             if ($needle !== '' && ! $group['qGroupMatch']) {

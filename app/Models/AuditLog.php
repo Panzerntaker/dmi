@@ -56,6 +56,18 @@ class AuditLog extends Model
      * `$log->forceFill(['action' => 'x'])->save()` — dan itu yang terjadi pada
      * pengujian 2026-12-07.
      */
+    /**
+     * MARIA-P1-1: created_at SELALU dari jam PHP (UTC aplikasi), bukan
+     * DEFAULT current_timestamp() DB. Di MariaDB sesi WIB, nilai lahir-DB
+     * dibaca sebagai UTC lalu view menambah +7 lagi (tampil 7 jam depan).
+     */
+    protected static function booted(): void
+    {
+        static::creating(static function (AuditLog $log): void {
+            $log->created_at ??= now();
+        });
+    }
+
     public function save(array $options = []): bool
     {
         if ($this->exists) {

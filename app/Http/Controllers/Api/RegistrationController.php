@@ -10,6 +10,7 @@ use App\Models\Registration;
 use App\Services\BatchScheduleService;
 use App\Services\RegistrationIntakeService;
 use App\Services\SeatQuotaService;
+use App\Support\DbRetry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -182,7 +183,10 @@ class RegistrationController extends Controller
         // lockForUpdate(). Tanpa itu, dua request bersamaan sama-sama melihat
         // status 'pending' lalu sama-sama memanggil releaseSeats() -> kursi
         // kembali dua kali (lost update pada kuota batch).
-        DB::transaction(function () use ($registration): void {
+        DbRetry::run(fn () => DB::transaction(function () use ($registration): void {
+            // MARIA-P1-5: batch dulu, baru registrasi (kanonik intake).
+            $peek = Registration::query()->whereKey($registration->reg_code)->firstOrFail();
+            $this->seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
             $locked = Registration::query()
                 ->whereKey($registration->reg_code)
                 ->lockForUpdate()
@@ -206,7 +210,7 @@ class RegistrationController extends Controller
                 $previousStatus,
                 Registration::STATUS_CANCELLED,
             );
-        });
+        }));
 
         return response()->json(new RegistrationResource($registration->refresh()));
     }
@@ -243,7 +247,13 @@ class RegistrationController extends Controller
         // sama-sama melihat status lama dan sama-sama melepas/mengklaim kursi
         // (lost update pada kuota). Jalur cancel sudah seperti ini sejak
         // perbaikan CANCEL-EXPIRED-DOUBLE-RELEASE; jalur PATCH belum.
-        $registration = DB::transaction(function () use ($data, $regCode): Registration {
+        $registration = DbRetry::run(fn (): Registration => DB::transaction(function () use ($data, $regCode): Registration {
+            // MARIA-P1-5: batch dulu (batch lama + tujuan bila pindah), baru registrasi.
+            $peek = Registration::query()->whereKey($regCode)->firstOrFail();
+            $this->seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
+            if (array_key_exists('batchLabel', $data)) {
+                $this->seats->lockBatchByLabel($peek->program_id, trim((string) $data['batchLabel']));
+            }
             /** @var Registration $locked */
             $locked = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
 
@@ -346,7 +356,7 @@ class RegistrationController extends Controller
             }
 
             return $locked;
-        });
+        }));
 
         return response()->json(new RegistrationResource($registration->refresh()));
     }

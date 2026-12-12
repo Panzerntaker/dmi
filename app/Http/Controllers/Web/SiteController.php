@@ -151,7 +151,7 @@ class SiteController extends Controller
 
             if (! $blockedByChallenge) {
                 $certificate = Certificate::query()
-                    ->whereRaw('UPPER(cert_id) = ?', [$raw])
+                    ->where('cert_id', trim((string) $raw)) // MARIA-P2-12: kolasi ci
                     ->first();
 
                 // Dihitung untuk SETIAP pencarian, bukan hanya yang gagal:

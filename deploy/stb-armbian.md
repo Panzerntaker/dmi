@@ -17,7 +17,7 @@ keamanan sampai akhir 2027.
 
 ```bash
 apt-get update
-apt-get install -y nginx unzip git rsync sqlite3 curl ca-certificates gnupg
+apt-get install -y nginx unzip git rsync mariadb-server curl ca-certificates gnupg  # MARIA wave-20: JANGAN sqlite3 (sudah dipurge wave-16)
 
 # Repo PHP 8.3 (Sury) untuk Debian bookworm
 curl -fsSL https://packages.sury.org/php/apt.gpg \
@@ -26,7 +26,7 @@ chmod 644 /usr/share/keyrings/sury-php.gpg
 echo "deb [signed-by=/usr/share/keyrings/sury-php.gpg] https://packages.sury.org/php/ bookworm main" \
   > /etc/apt/sources.list.d/sury-php.list
 apt-get update
-apt-get install -y php8.3-fpm php8.3-cli php8.3-sqlite3 php8.3-mbstring \
+apt-get install -y php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring \  # MARIA wave-20: php8.3-mysql (pdo_mysql), BUKAN sqlite3
   php8.3-xml php8.3-curl php8.3-bcmath php8.3-zip php8.3-gd
 
 curl -sS https://getcomposer.org/installer -o /tmp/ci.php
@@ -47,14 +47,15 @@ cd /var/www/dharmasagi
 COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader
 ```
 
-`deploy/rsync-exclude.txt` menahan `node_modules`, `vendor`, `.env`, `database/database.sqlite`,
+`deploy/rsync-exclude.txt` menahan `node_modules`, `vendor`, `.env`,
 serta berkas mesin-pengembang (`tests/`, `phpunit.xml`, `dsh-runs/`).
 Server produksi hanya menerima kode yang benar-benar dijalankan.
 
-Jangan pernah menyalin `database/database.sqlite` dari mesin pengembang: berkas itu menimpa
-basis data server dengan salinan kosong.
+MARIA-P2-5 wave-20: STB produksi memakai **MariaDB** (`dharmasagi` di
+`127.0.0.1:3306`, user `dmi_app`). SQLite hanya untuk uji lokal di mesin
+pengembang. Jangan pasang `sqlite3`/`php8.3-sqlite3` di STB.
 
-## 3. Basis data (SQLite, hemat ~180 MB RAM vs MySQL)
+## 3. Basis data (MariaDB produksi — wave-20, BUKAN SQLite)
 
 `.env` produksi:
 
@@ -63,8 +64,12 @@ APP_ENV=production
 APP_DEBUG=false
 APP_URL=http://100.79.26.53
 APP_TIMEZONE=Asia/Jakarta
-DB_CONNECTION=sqlite
-DB_DATABASE=/var/www/dharmasagi/database/database.sqlite
+DB_CONNECTION=mariadb
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=dharmasagi
+DB_USERNAME=dmi_app
+DB_PASSWORD=<isi dari /root/.dmi-app-db-pass, jangan tulis di repo>
 SESSION_DRIVER=file
 SESSION_SECURE_COOKIE=false   # wajib false: node diakses lewat HTTP/Tailscale
 CACHE_STORE=database
@@ -76,7 +81,6 @@ ADMIN_LABEL="Super Admin Utama"
 ```
 
 ```bash
-touch database/database.sqlite
 php8.3 artisan key:generate --force
 php8.3 artisan migrate --force --seed      # AdminSeeder membaca $_ENV; jalankan sebelum config:cache
 ```
@@ -87,7 +91,7 @@ php8.3 artisan migrate --force --seed      # AdminSeeder membaca $_ENV; jalankan
 chown -R root:www-data /var/www/dharmasagi
 chmod -R g+rX /var/www/dharmasagi
 chmod 640 /var/www/dharmasagi/.env
-chown -R www-data:www-data storage bootstrap/cache database
+chown -R www-data:www-data storage bootstrap/cache  # MARIA-P2-6: database/ TIDAK disentuh
 ```
 
 Berkas `routes/api.php` di repo memakai mode `0600`; `chmod -R g+rX` di atas yang membuatnya
@@ -171,7 +175,7 @@ rsync -az --exclude-from=deploy/rsync-exclude.txt \
       -e ssh ./ root@100.79.26.53:/var/www/dharmasagi/
 ssh root@100.79.26.53 'cd /var/www/dharmasagi \
   && chown -R root:www-data . && chmod -R g+rX . \
-  && chown -R www-data:www-data storage bootstrap/cache database \
+  && chown -R www-data:www-data storage bootstrap/cache  # MARIA-P2-6: database/ TIDAK disentuh \
   && php8.3 artisan optimize:clear && php8.3 artisan config:cache && php8.3 artisan view:cache \
   && systemctl reload php8.3-fpm'
 ```

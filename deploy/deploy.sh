@@ -101,7 +101,7 @@ fi
 # utama masih 200.
 if [ "$RUN_TESTS" -eq 1 ]; then
     say "0b. Gate tes (php artisan test)"
-    if ! "$PHP_BIN" artisan test >/tmp/dmi-deploy-tests.log 2>&1; then
+    if ! TZ=Asia/Jakarta "$PHP_BIN" artisan test >/tmp/dmi-deploy-tests.log 2>&1; then # MARIA-P1-2: gate jalan di TZ OS WIB seperti STB
         tail -30 /tmp/dmi-deploy-tests.log >&2
         die "suite tes gagal — deploy dibatalkan (log: /tmp/dmi-deploy-tests.log)"
     fi
@@ -119,17 +119,13 @@ note "isi    : $(find "$WORK" -type f | wc -l) berkas"
 
 # Berkas yang dimiliki server, bukan repo: .env, unggahan pengguna, cache,
 # symlink storage. Dengan --prune pun semuanya harus selamat — termasuk
-# sidecar SQLite WAL (database.sqlite-wal/-shm/-journal): menghapus salah
-# satunya saat WAL aktif = data hilang/korup (TODO100 #55).
+# (MARIA-P2-6: exclude database.sqlite{,-wal,-shm,-journal} dihapus —
+# SQLite sudah dipurge dari STB wave-16; tidak ada berkas yang dilindungi.)
 EXCLUDES=(
     --exclude=/storage/
     --exclude=/bootstrap/cache/
     --exclude=/.env
     --exclude=/.env.*
-    --exclude=/database/database.sqlite
-    --exclude=/database/database.sqlite-wal
-    --exclude=/database/database.sqlite-shm
-    --exclude=/database/database.sqlite-journal
     --exclude=/public/storage
     --exclude=/vendor/
     --exclude=/node_modules/
@@ -160,24 +156,26 @@ note "prune: $([ "$PRUNE" -eq 1 ] && echo ya || echo tidak)"
 "${RSYNC[@]}" "$WORK/" "$TARGET:$DEST/"
 
 say "2. Normalisasi kepemilikan"
-# Direktori yang ditulis FPM: cache, log, sesi, unggahan, dan database SQLite.
+# Direktori yang ditulis FPM: cache, log, sesi, unggahan. (MARIA-P2-6:
+# `database/` dulu wajib www-data untuk SQLite; produksi MariaDB, direktori
+# itu HANYA kode migrasi — jangan beri proses web hak tulis di sana.)
 ssh "$TARGET" "set -e
     cd '$DEST'
     # Kode milik root (bukan uid 1000 yang tidak ada di server), 755 supaya
     # www-data bisa menembus direktori. Yang ditulis FPM diurus di bawah.
     chown -R root:root '$DEST'
     chmod 755 '$DEST'
-    mkdir -p storage/app/public/partners bootstrap/cache database
+    mkdir -p storage/app/public/partners bootstrap/cache
     # .env dibaca FPM, bukan ditulis: root pemiliknya, grup www-data yang baca.
     # Tanpa ini chown -R root:root di atas membuat 500 No application
     # encryption key has been specified di seluruh halaman HTML.
     if [ -f .env ]; then chown root:'$WEB_USER' .env; chmod 640 .env; fi
     if [ ! -e public/storage ]; then $PHP_BIN artisan storage:link >/dev/null; fi
-    chown -R '$WEB_USER':'$WEB_USER' storage bootstrap/cache database
-    find storage bootstrap/cache database -type d -exec chmod 775 {} +
-    find storage bootstrap/cache database -type f -exec chmod 664 {} +
+    chown -R '$WEB_USER':'$WEB_USER' storage bootstrap/cache
+    find storage bootstrap/cache -type d -exec chmod 775 {} +
+    find storage bootstrap/cache -type f -exec chmod 664 {} +
 "
-note "storage, bootstrap/cache, database -> $WEB_USER:$WEB_USER 775/664"
+note "storage, bootstrap/cache -> $WEB_USER:$WEB_USER 775/664 (database TIDAK disentuh, MARIA-P2-6)"
 
 # Repo tidak pernah mengirim tests/ maupun phpunit.xml (keduanya di-exclude),
 # jadi yang ada di server adalah sisa deploy lama. Artefak basi itu menyesatkan:
@@ -216,7 +214,31 @@ else
 fi
 
 
-say "4. Migrasi & bangun cache Laravel"
+say "4. Migrasi & bangun cache Laravel (MARIA-P1-3: backup+maintenance bila ada pending)"
+# Cek pending migration SEBELUM migrate di server tujuan. Bila tidak ada
+# pending, jalur lama dipertahankan — deploy kode saja tidak boleh
+# mengunci situs. Bila ADA pending, DDL MariaDB autocommit: wajib backup
+# penuh + artisan down dulu, dan trap SELALU mengembalikan aplikasi
+# (`up` + reload FPM) walau langkah di tengah gagal, supaya opcache
+# (validate_timestamps=0) tidak menyajikan kode lama di atas berkas baru.
+PENDING="$(ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan migrate:status 2>/dev/null | grep -c ' Pending' || true")"
+MAINTENANCE_ON=0
+recover_app() {
+    if [ "$MAINTENANCE_ON" = "1" ]; then
+        note "trap: mengembalikan aplikasi (artisan up + reload $FPM_SERVICE)"
+        ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan up >/dev/null 2>&1 || true; systemctl reload '$FPM_SERVICE' >/dev/null 2>&1 || true" || true
+        MAINTENANCE_ON=0
+    fi
+}
+trap recover_app EXIT
+if [ "${PENDING:-0}" != "0" ]; then
+    note "ada pending migration -> backup penuh + maintenance mode"
+    ssh "$TARGET" "/usr/local/bin/dmi-backup.sh" || die "backup pra-migrasi gagal — deploy dibatalkan sebelum migrate"
+    ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan down --retry=60"
+    MAINTENANCE_ON=1
+else
+    note "tidak ada pending migration; migrate --force tetap dijalankan (no-op aman) tanpa down"
+fi
 ssh "$TARGET" "set -e
     cd '$DEST'
     sudo -u '$WEB_USER' $PHP_BIN artisan migrate --force
@@ -234,6 +256,11 @@ note "config/route/view/event cache dibangun ulang"
 
 say "5. Reload $FPM_SERVICE (opcache.validate_timestamps=0)"
 ssh "$TARGET" "systemctl reload '$FPM_SERVICE' && systemctl is-active '$FPM_SERVICE'"
+
+if [ "$MAINTENANCE_ON" = "1" ]; then
+    ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan up"
+    MAINTENANCE_ON=0
+fi
 
 say "6. Smoke test"
 STATUS="$(ssh "$TARGET" "curl -s -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/")"

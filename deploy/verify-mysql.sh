@@ -78,8 +78,15 @@ run_engine() {
     echo "-> versi: $(docker exec "$container" "$client" -u"$DB_USER" -p"$DB_PASS" \
         -N -B -e 'SELECT VERSION()' 2>/dev/null)"
 
+    # MARIA-P1-2: uji dengan TZ OS Asia/Jakarta (WIB), sama seperti STB —
+    # drift TZ OS vs DB (+00:00) harus tertangkap di sini, bukan di produksi.
+    export TZ=Asia/Jakarta
+    # MARIA-P1-6: label "mariadb" memakai driver PRODUKSI 'mariadb' (bukan
+    # 'mysql'); label "mysql8" tetap driver 'mysql' untuk MySQL 8 sungguhan.
+    local drv=mysql
+    [ "$label" = "mariadb" ] && drv=mariadb
     # Env inline: phpunit.xml memakai <env> tanpa force, sehingga env shell menang.
-    export DB_CONNECTION=mysql DB_HOST=127.0.0.1 DB_PORT="$port"
+    export DB_CONNECTION="$drv" DB_HOST=127.0.0.1 DB_PORT="$port"
     export DB_DATABASE="$DB_NAME" DB_USERNAME="$DB_USER" DB_PASSWORD="$DB_PASS"
 
     echo "-> migrate:fresh"

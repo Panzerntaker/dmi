@@ -42,7 +42,7 @@ class ActiveEmailIndexTest extends TestCase
 
     public function test_mysql_uses_generated_column_for_partial_unique_semantics(): void
     {
-        if (DB::getDriverName() !== 'mysql') {
+        if (! in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
             $this->markTestSkipped('Kolom generated hanya dipakai di MySQL/MariaDB.');
         }
 
@@ -58,7 +58,7 @@ class ActiveEmailIndexTest extends TestCase
      */
     public function test_index_is_partial_semantics_on_mysql(): void
     {
-        if (DB::getDriverName() !== 'mysql') {
+        if (! in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
             $this->markTestSkipped('Semantik parsial MySQL diuji lewat generated column.');
         }
 
@@ -180,7 +180,8 @@ class ActiveEmailIndexTest extends TestCase
             return $row !== null;
         }
 
-        if ($driver === 'mysql') {
+        // MARIA-P1-6: produksi memakai driver 'mariadb' — cabang yang sama.
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
             $row = DB::selectOne(
                 'SELECT 1 AS ada FROM information_schema.statistics'
                 .' WHERE table_schema = ? AND table_name = ? AND index_name = ? LIMIT 1',

@@ -38,7 +38,15 @@ table_open_cache             = 512
 tmp_table_size               = 16M
 max_heap_table_size          = 16M
 thread_cache_size            = 4
-max_connections              = 30
+max_connections              = 40
+
+# MARIA-P1-4 Opsi B: pin sesi DB ke UTC end-to-end (app TZ=UTC).
+# Tanpa ini sesi SYSTEM=WIB menafsirkan literal PHP-UTC sebagai WIB.
+default-time-zone            = '+00:00'
+
+# MARIA-P2-3: 1205 harus datang SEBELUM request_terminate_timeout FPM 30s,
+# supaya DbRetry sempat menangani deadlock/lock-wait.
+innodb_lock_wait_timeout     = 20
 
 # --- ketahanan & observabilitas ---
 innodb_flush_log_at_trx_commit = 1

@@ -177,7 +177,7 @@ final class RegistrationIntakeService
         $duplicate = Registration::query()
             ->where('program_id', $program->id)
             ->where('batch_label', $batchLabel)
-            ->whereRaw('LOWER(email) = ?', [$email])
+            ->where('email', $email) // MARIA-P2-12: kolasi ci; LOWER() membatalkan index
             ->whereIn('status', Registration::HOLDING_STATUSES)
             ->exists();
 

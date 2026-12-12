@@ -59,6 +59,8 @@ class ExpireRegistrationHolds extends Command
             foreach ($batch as $row) {
                 $didExpire = \App\Support\DbRetry::run(function () use ($row, $seats, &$released): bool {
                     return DB::transaction(function () use ($row, $seats, &$released): bool {
+                    // MARIA-P1-5: batch dulu (kanonik), baru registrasi.
+                    $seats->lockBatchByLabel($row->program_id, $row->batch_label);
                     // Kunci baris supaya tidak balapan dengan pembayaran yang masuk
                     // pada detik yang sama: kalau status sudah berubah, jangan sentuh.
                     $locked = Registration::query()

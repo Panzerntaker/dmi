@@ -7,6 +7,7 @@ use App\Models\Registration;
 use App\Models\User;
 use App\Services\AuthFlowService;
 use App\Services\SeatQuotaService;
+use App\Support\DbRetry;
 use App\Support\LoginLockout;
 use App\Support\PasswordResetAvailability;
 use App\Support\ResponseFloor;
@@ -200,7 +201,9 @@ class AuthController extends Controller
         }
 
         if (in_array($registration->status, Registration::HOLDING_STATUSES, true)) {
-            DB::transaction(function () use ($registration, $seats): void {
+            DbRetry::run(fn () => DB::transaction(function () use ($registration, $seats): void {
+                $peek = Registration::query()->whereKey($registration->reg_code)->firstOrFail();
+                $seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
                 $locked = Registration::query()->whereKey($registration->reg_code)->lockForUpdate()->firstOrFail();
                 if (! in_array($locked->status, Registration::HOLDING_STATUSES, true)) {
                     return;
@@ -213,7 +216,7 @@ class AuthController extends Controller
                     $previousStatus,
                     Registration::STATUS_CANCELLED,
                 );
-            });
+            }));
         }
 
         if (! in_array($registration->status, Registration::HOLDING_STATUSES, true)) {

@@ -82,6 +82,28 @@ class SeatQuotaService
     }
 
     /**
+     * MARIA-P1-5: kunci baris batch berdasarkan label, untuk jalur yang
+     * semula registrasi->batch (admin update, cancel peserta, expire).
+     * Urutan kanonik SEMUA jalur tulis kursi = batch dulu, registrasi
+     * kemudian — sama persis dengan intake (lockBatchRow). Tanpa ini
+     * intake (batch->insert registrasi) vs admin (registrasi->batch)
+     * bisa deadlock 1213 di InnoDB.
+     *
+     * WAJIB di dalam transaksi pemanggil, sebelum lockForUpdate registrasi.
+     */
+    public function lockBatchByLabel(string $programId, string $batchLabel): void
+    {
+        if ($batchLabel === '') {
+            return;
+        }
+        ProgramBatch::query()
+            ->where('program_id', $programId)
+            ->where('label', $batchLabel)
+            ->lockForUpdate()
+            ->first();
+    }
+
+    /**
      * Klaim satu kursi. WAJIB dipanggil di dalam DB::transaction() milik pemanggil.
      */
     public function claimSeat(?ProgramBatch $batch): void

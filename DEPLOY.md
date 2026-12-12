@@ -59,7 +59,7 @@ git checkout feat/laravel-vps   # branch Laravel
 ## 3. Database
 
 ```bash
-sudo mysql -e "CREATE DATABASE dharmasagi_tuk CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+sudo mysql -e "CREATE DATABASE dharmasagi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 sudo mysql -e "CREATE USER 'dharmasagi'@'localhost' IDENTIFIED BY 'GANTI_PASSWORD_KUAT';"
 sudo mysql -e "GRANT ALL PRIVILEGES ON dharmasagi_tuk.* TO 'dharmasagi'@'localhost'; FLUSH PRIVILEGES;"
 ```
@@ -420,9 +420,9 @@ Pesan UI seragam secara desain (anti-enumerasi); diagnosa dari sinyal server, be
 ## Backup
 
 ```bash
-# Harian 02.00, retensi 7 hari (data kecil, hemat 10 GB disk)
-mysqldump --single-transaction dharmasagi_tuk | gzip > /var/backups/dmi-$(date +%F).sql.gz
-find /var/backups -name 'dmi-*.sql.gz' -mtime +7 -delete
+# Satu-satunya prosedur backup: skrip terenkripsi + MANIFEST (MARIA-P2-5).
+# Jadwal harian 02:30 WIB via dmi-backup.timer; retensi 14 hari.
+/usr/local/bin/dmi-backup.sh
 ```
 
 ## Troubleshooting
@@ -465,10 +465,10 @@ pernah ditulis di repo/chat — hanya di STB `.env` dan
 `/etc/dmi-backup.my.cnf` (mode 600).
 
 ```sql
-CREATE DATABASE dharmasagi_tuk CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE dharmasagi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'dmi_app'@'127.0.0.1' IDENTIFIED BY '<password-app>';
 CREATE USER 'dmi_backup'@'127.0.0.1' IDENTIFIED BY '<password-backup>';
-GRANT SELECT, INSERT, UPDATE, DELETE ON dharmasagi_tuk.* TO 'dmi_app'@'127.0.0.1';
+GRANT ALL PRIVILEGES ON dharmasagi.* TO 'dmi_app'@'127.0.0.1';  -- MARIA P2-5: termasuk DDL, wajib agar `artisan migrate` jalan (live diverifikasi ALL)
 GRANT SELECT, LOCK TABLES ON dharmasagi_tuk.* TO 'dmi_backup'@'127.0.0.1';
 FLUSH PRIVILEGES;
 ```

@@ -45,6 +45,7 @@ class AuditLogger
                 'before' => $before === [] ? null : $this->clean($before),
                 'after' => $after === [] ? null : $this->clean($after),
                 'meta' => $meta === [] ? null : $this->clean($meta),
+                'created_at' => now(),
             ]);
 
             // TODO100 #20/#28 (OPFOR121): tandai request ini sudah tercatat
