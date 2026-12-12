@@ -306,8 +306,16 @@ Detail lengkap ada di `DEPLOY.md` §"Cutover SQLite → MariaDB". Ringkas STB:
 ```bash
 # 1) paket + tuning (sekali) — pdo_mysql WAJIB sebelum flip
 sudo apt install -y mariadb-server php8.3-mysql
-sudo install -m 644 deploy/mariadb-stb.cnf /etc/mysql/mariadb.conf.d/60-dmi-stb.cnf
+# Satu nama kanonik: 99-dmi-stb.cnf (dibaca paling akhir -> menang).
+# Hapus nama lain supaya tidak ada dua berkas .cnf yang bertabrakan urutan
+# alfabet; STB lama memakai 99-dmi-stb.cnf berisi nilai usang
+# (max_connections=30, innodb_lock_wait_timeout=50).
+sudo rm -f /etc/mysql/mariadb.conf.d/60-dmi-stb.cnf
+sudo install -m 644 deploy/mariadb-stb.cnf /etc/mysql/mariadb.conf.d/99-dmi-stb.cnf
 sudo systemctl restart mariadb
+# Wajib: 40 | 20 | +00:00. Sesi lama tidak ikut berubah — klien yang sudah
+# terhubung membawa zona lamanya sampai reconnect.
+sudo mariadb -N -B -e 'SELECT @@max_connections, @@innodb_lock_wait_timeout, @@time_zone'
 
 # 2) backup pra-cutover + simpan salinan .env hidup
 cp .env .env.pre-mariadb-$(date +%Y%m%d%H%M%S)
