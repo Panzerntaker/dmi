@@ -218,9 +218,10 @@ say "4. Migrasi & bangun cache Laravel (MARIA-P1-3: backup+maintenance bila ada 
 # Cek pending migration SEBELUM migrate di server tujuan. Bila tidak ada
 # pending, jalur lama dipertahankan — deploy kode saja tidak boleh
 # mengunci situs. Bila ADA pending, DDL MariaDB autocommit: wajib backup
-# penuh + artisan down dulu, dan trap SELALU mengembalikan aplikasi
-# (`up` + reload FPM) walau langkah di tengah gagal, supaya opcache
-# (validate_timestamps=0) tidak menyajikan kode lama di atas berkas baru.
+# penuh + artisan down dulu. Trap EXIT mengembalikan aplikasi (`up` +
+# reload FPM) HANYA bila migrasi + cache sudah selesai; kalau tidak, situs
+# dibiarkan down supaya opcache (validate_timestamps=0) tidak menyajikan
+# kode baru di atas skema setengah jalan.
 # W20-P2-PENDING-GREP-DETECTION: `--pending=1` keluar 1 bila ADA pending
 # (StatusCommand.php:87 `return $this->option('pending')`). Opsi ini
 # VALUE_OPTIONAL, jadi `--pending` TANPA nilai = null -> exit 0 (tidak
@@ -264,7 +265,16 @@ if [ "$PENDING" = "1" ]; then
     note "ada pending migration -> backup penuh + maintenance mode"
     ssh "$TARGET" "/usr/local/bin/dmi-backup.sh" || die "backup pra-migrasi gagal — deploy dibatalkan sebelum migrate"
     DOWN_ATTEMPTED=1
-    ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan down --retry=60" || die "artisan down gagal — deploy dibatalkan, aplikasi tidak disentuh"
+    if ! ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan down --retry=60"; then
+        # Bedakan dua kasus: 'down' gagal sebelum menulis penanda (situs masih
+        # hidup, aman) vs ssh putus setelah penanda tertulis (situs bisa saja
+        # sudah maintenance). Hanya yang kedua diserahkan ke trap.
+        if ssh "$TARGET" "test -f '$DEST/storage/framework/down'"; then
+            die "artisan down gagal setelah penanda maintenance tertulis — deploy dihentikan, situs dibiarkan down (lihat instruksi trap)"
+        fi
+        DOWN_ATTEMPTED=0
+        die "artisan down gagal — deploy dibatalkan sebelum menyentuh skema"
+    fi
 else
     note "tidak ada pending migration; migrate --force tetap dijalankan (no-op aman) tanpa down"
 fi
