@@ -340,6 +340,11 @@ class RegistrationAdminController extends Controller
             DB::transaction(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
             $reg0 = Registration::query()->whereKey($regCode)->firstOrFail();
             $this->seats->lockBatchByLabel($reg0->program_id, $reg0->batch_label);
+            $programPeek = Program::query()->with('batches')->find($reg0->program_id);
+            $nextPeek = $this->schedule->findNextAvailableBatch($programPeek, (string) $reg0->batch_label, $todayIso);
+            if ($nextPeek !== null) {
+                $this->seats->lockBatchByLabel($reg0->program_id, $nextBatchLabel = $nextPeek->label);
+            }
             $registration = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
             $participantName = $registration->full_name;
             $program = Program::query()->with('batches')->find($registration->program_id);
@@ -366,7 +371,8 @@ class RegistrationAdminController extends Controller
             }
 
             $nextDates = $this->schedule->resolveBatchDates($nextBatch);
-            $existingNote = trim((string) ($request->input('admin_note') ?? $registration->admin_note));
+            $noteInput = $request->input('admin_note');
+            $existingNote = trim(is_string($noteInput) ? $noteInput : (string) $registration->admin_note);
             $suffix = 'Reschedule dari '.$oldLabel.' ke '.$nextBatch->label;
             $updatedNote = $existingNote !== ''
                 ? (str_contains($existingNote, $suffix) ? $existingNote : $existingNote.' | '.$suffix)

@@ -8,6 +8,7 @@ use App\Models\Program;
 use App\Models\ProgramBatch;
 use App\Models\Registration;
 use App\Services\AuditLogger;
+use App\Support\DbRetry;
 use App\Services\CertificateBundleService;
 use App\Services\IdentifierService;
 use Illuminate\Contracts\View\View;
@@ -235,8 +236,6 @@ class CertificateAdminController extends Controller
             $data['registrationCode'] ?? null,
         );
 
-        $existing = Certificate::query()->find($certId);
-
         $payload = [
             'holder' => trim($data['holder']),
             'scheme' => trim($data['scheme']),
@@ -250,17 +249,27 @@ class CertificateAdminController extends Controller
             'lsp' => Certificate::DEFAULT_LSP,
         ] + $meta;
 
-        if ($existing !== null) {
-            $existing->fill($payload)->save();
+        $isUpdate = DbRetry::run(fn (): bool => DB::transaction(function () use ($certId, $payload, $request): bool {
+            $existing = Certificate::query()->whereKey($certId)->lockForUpdate()->first();
 
+            if ($existing !== null) {
+                $existing->fill($payload)->save();
+
+                return true;
+            }
+
+            Certificate::create($payload + [
+                'cert_id' => $certId,
+                'status' => Certificate::STATUS_ACTIVE,
+                'issued_by_uid' => (string) ($request->user()?->uid ?? ''),
+            ]);
+
+            return false;
+        }));
+
+        if ($isUpdate) {
             return back()->with('status', 'Sertifikat '.$certId.' diperbarui.');
         }
-
-        Certificate::create($payload + [
-            'cert_id' => $certId,
-            'status' => Certificate::STATUS_ACTIVE,
-            'issued_by_uid' => (string) $request->user()?->uid,
-        ]);
 
         return back()->with('status', 'Sertifikat '.$certId.' diterbitkan.');
     }
