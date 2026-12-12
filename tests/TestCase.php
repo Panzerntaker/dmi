@@ -17,10 +17,20 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
  */
 abstract class TestCase extends BaseTestCase
 {
-    protected function setUp(): void
+    /**
+     * W20-P1-TESTGUARD-RUNS-AFTER-MIGRATE: guard HARUS jalan sebelum
+     * RefreshDatabase menyentuh DB. `setUp()` milik framework memanggil
+     * setUpTheTestEnvironment() -> setUpTraits() -> refreshDatabase() ->
+     * migrate:fresh (InteractsWithTestCaseLifecycle.php:241), jadi memeriksa
+     * di setUp() setelah parent::setUp() berarti database tujuan sudah
+     * dihapus lebih dulu. Hook inilah titik paling awal yang masih punya
+     * app ter-boot (config() sudah terisi) tetapi belum migrasi.
+     */
+    protected function setUpTraits()
     {
-        parent::setUp();
         self::guardTestDatabaseSafety();
+
+        parent::setUpTraits();
     }
 
     /**

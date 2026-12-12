@@ -80,13 +80,40 @@ class Wave20RegressionTest extends TestCase
         }
     }
 
-    public function test_testcase_guard_rejects_production_environment(): void
+    public function test_testcase_guard_rejects_a_production_database(): void
     {
-        // Guard P2-4: menjalankan suite dengan APP_ENV=production harus
-        // ditolak sebelum RefreshDatabase menyentuh DB mana pun.
-        $this->assertTrue(
-            method_exists(TestCase::class, 'guardTestDatabaseSafety'),
-            'TestCase belum punya guard keselamatan DB (MARIA-P2-4).'
+        // W20-P1-TESTGUARD: guard harus benar-benar menolak, bukan sekadar ada.
+        $origDefault = Config::get('database.default');
+        $origName = Config::get('database.connections.mariadb.database');
+
+        Config::set('database.default', 'mariadb');
+        Config::set('database.connections.mariadb.database', 'dharmasagi');
+
+        try {
+            $this->expectException(\RuntimeException::class);
+            self::guardTestDatabaseSafety();
+        } finally {
+            Config::set('database.default', $origDefault);
+            Config::set('database.connections.mariadb.database', $origName);
+        }
+    }
+
+    public function test_guard_runs_before_refresh_database(): void
+    {
+        // Framework memanggil parent::setUp() -> setUpTheTestEnvironment() ->
+        // setUpTraits() -> refreshDatabase() -> migrate:fresh. Guard yang
+        // dipanggil dari setUp() karena itu berjalan SETELAH database dihapus.
+        $src = (string) file_get_contents((string) (new \ReflectionClass(TestCase::class))->getFileName());
+
+        $this->assertMatchesRegularExpression(
+            '/function setUpTraits\(\)\s*\{[^}]*guardTestDatabaseSafety\(\)/s',
+            $src,
+            'Guard wajib dipanggil dari setUpTraits() supaya berjalan sebelum RefreshDatabase migrate:fresh.'
+        );
+        $this->assertStringNotContainsString(
+            'protected function setUp(',
+            $src,
+            'TestCase tidak boleh memakai setUp() untuk guard: parent::setUp() sudah menjalankan migrate:fresh.'
         );
     }
 
