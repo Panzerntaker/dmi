@@ -221,21 +221,50 @@ say "4. Migrasi & bangun cache Laravel (MARIA-P1-3: backup+maintenance bila ada 
 # penuh + artisan down dulu, dan trap SELALU mengembalikan aplikasi
 # (`up` + reload FPM) walau langkah di tengah gagal, supaya opcache
 # (validate_timestamps=0) tidak menyajikan kode lama di atas berkas baru.
-PENDING="$(ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan migrate:status 2>/dev/null | grep -c ' Pending' || true")"
-MAINTENANCE_ON=0
+# W20-P2-PENDING-GREP-DETECTION: `--pending=1` keluar 1 bila ADA pending
+# (StatusCommand.php:87 `return $this->option('pending')`). Opsi ini
+# VALUE_OPTIONAL, jadi `--pending` TANPA nilai = null -> exit 0 (tidak
+# berguna; diverifikasi lewat ArgvInput). Kegagalan lain = berhenti, jangan
+# pernah dianggap "tidak ada pending".
+if ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan migrate:status --pending=1 >/dev/null 2>&1"; then
+    PENDING=0
+else
+    RC_PENDING=$?
+    if [ "$RC_PENDING" -eq 1 ]; then
+        PENDING=1
+    else
+        die "migrate:status gagal (exit $RC_PENDING) — deploy dihentikan sebelum menyentuh skema"
+    fi
+fi
+
+# W20-P2-DEPLOY-TRAP-ORDER: flag dinyalakan SEBELUM `artisan down`, supaya
+# ssh yang putus setelah berkas maintenance tertulis tidak meninggalkan situs
+# dalam mode maintenance tanpa jejak.
+DOWN_ATTEMPTED=0
+# W20-P2-DEPLOY-TRAP-UPS-HALF-MIGRATED: pisahkan "migrasi belum selesai" dari
+# "migrasi selesai, langkah berikutnya gagal". Trap hanya menyalakan aplikasi
+# kalau skema sudah final — DDL MariaDB autocommit bisa berhenti di tengah.
+MIGRATE_OK=0
 recover_app() {
-    if [ "$MAINTENANCE_ON" = "1" ]; then
+    local rc=$?
+    if [ "$DOWN_ATTEMPTED" = "1" ] && [ "$MIGRATE_OK" = "1" ]; then
         note "trap: mengembalikan aplikasi (artisan up + reload $FPM_SERVICE)"
         ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan up >/dev/null 2>&1 || true; systemctl reload '$FPM_SERVICE' >/dev/null 2>&1 || true" || true
-        MAINTENANCE_ON=0
+        DOWN_ATTEMPTED=0
+    elif [ "$DOWN_ATTEMPTED" = "1" ]; then
+        note "trap: migrasi BELUM selesai — aplikasi DIBIARKAN dalam maintenance mode"
+        note "      skema mungkin setengah jalan. Pulihkan:"
+        note "      ssh $TARGET \"cd $DEST && sudo -u $WEB_USER $PHP_BIN artisan migrate --force && sudo -u $WEB_USER $PHP_BIN artisan up\""
+        note "      atau restore arsip dmi-backup terakhir (deploy/BACKUP-RESTORE.md)."
     fi
+    exit "$rc"
 }
 trap recover_app EXIT
-if [ "${PENDING:-0}" != "0" ]; then
+if [ "$PENDING" = "1" ]; then
     note "ada pending migration -> backup penuh + maintenance mode"
     ssh "$TARGET" "/usr/local/bin/dmi-backup.sh" || die "backup pra-migrasi gagal — deploy dibatalkan sebelum migrate"
-    ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan down --retry=60"
-    MAINTENANCE_ON=1
+    DOWN_ATTEMPTED=1
+    ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan down --retry=60" || die "artisan down gagal — deploy dibatalkan, aplikasi tidak disentuh"
 else
     note "tidak ada pending migration; migrate --force tetap dijalankan (no-op aman) tanpa down"
 fi
@@ -252,14 +281,17 @@ ssh "$TARGET" "set -e
     sudo -u '$WEB_USER' $PHP_BIN artisan view:cache
     sudo -u '$WEB_USER' $PHP_BIN artisan event:cache
 "
+# Skema final + seluruh cache terbangun: mulai titik ini aman menyalakan
+# aplikasi lagi walau langkah setelahnya gagal.
+MIGRATE_OK=1
 note "config/route/view/event cache dibangun ulang"
 
 say "5. Reload $FPM_SERVICE (opcache.validate_timestamps=0)"
 ssh "$TARGET" "systemctl reload '$FPM_SERVICE' && systemctl is-active '$FPM_SERVICE'"
 
-if [ "$MAINTENANCE_ON" = "1" ]; then
+if [ "$DOWN_ATTEMPTED" = "1" ]; then
     ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan up"
-    MAINTENANCE_ON=0
+    DOWN_ATTEMPTED=0
 fi
 
 say "6. Smoke test"
