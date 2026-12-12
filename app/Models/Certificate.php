@@ -68,12 +68,16 @@ class Certificate extends Model
         return $this->issued?->copy()->addYears(3);
     }
 
-    /** Sertifikat dianggap kedaluwarsa bila masa berlakunya sudah lewat. */
+    /** Sertifikat dianggap kedaluwarsa bila masa berlakunya sudah lewat (akhir hari WIB, pola TODO100 #36). */
     public function isExpired(): bool
     {
         $until = $this->validUntilDate();
 
-        return $until !== null && $until->endOfDay()->isPast();
+        if ($until === null) {
+            return false;
+        }
+
+        return \Illuminate\Support\Carbon::parse($until->format('Y-m-d'), 'Asia/Jakarta')->endOfDay()->isPast();
     }
 
     public const STATUS_ACTIVE = 'active';

@@ -7,6 +7,7 @@ use App\Models\Admin;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Support\DbRetry;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -52,18 +53,27 @@ class AdminAccessController extends Controller
             ]);
         }
 
-        DbRetry::run(fn () => DB::transaction(function () use ($uid, $email, $data, $request, $user): void {
-            Admin::create([
-                'uid' => $uid,
-                'email' => $email,
-                'label' => trim((string) $data['label']),
-                'added_by' => (string) ($request->user()?->email ?: $request->user()?->uid),
-            ]);
+        try {
+            DbRetry::run(fn () => DB::transaction(function () use ($uid, $email, $data, $request, $user): void {
+                Admin::create([
+                    'uid' => $uid,
+                    'email' => $email,
+                    'label' => trim((string) $data['label']),
+                    'added_by' => (string) ($request->user()?->email ?: $request->user()?->uid),
+                ]);
 
-            if ($user !== null) {
-                $user->forceFill(['role' => User::ROLE_ADMIN])->save();
+                if ($user !== null) {
+                    $user->forceFill(['role' => User::ROLE_ADMIN])->save();
+                }
+            }));
+        } catch (QueryException $e) {
+            if (str_contains($e->getMessage(), 'Duplicate entry') || str_contains($e->getMessage(), 'UNIQUE constraint')) {
+                throw ValidationException::withMessages([
+                    'email' => 'Akun ini sudah terdaftar dalam allowlist administrator.',
+                ]);
             }
-        }));
+            throw $e;
+        }
 
         $this->audit->record('admin.granted', 'admin', $email, [], [
             'uid' => $uid,
