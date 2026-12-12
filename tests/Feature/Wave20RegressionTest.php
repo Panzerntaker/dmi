@@ -79,17 +79,31 @@ class Wave20RegressionTest extends TestCase
         $this->assertStringContainsString('terkunci', (string) session('errors')->first('email'));
     }
 
-    public function test_connections_do_not_pin_timezone_without_backfill(): void
+    public function test_connections_pin_timezone_with_backfill(): void
     {
-        // W20-P1-TZ-PIN-NO-BACKFILL: pin '+00:00' hanya boleh dinyalakan
-        // bersama migrasi backfill, karena setiap TIMESTAMP kelas-P yang
-        // sudah ada tersimpan epoch T-7j dan akan terbaca 7 jam lebih awal.
+        // PERUBAHAN SEMANTIK SADAR (Hans rule — jangan diam-diam):
+        // Test ini sebelumnya bernama
+        // test_connections_do_not_pin_timezone_without_backfill dan
+        // MENOLAK pin (assertNull) dengan alasan W20-P1-TZ-PIN-NO-BACKFILL:
+        // pin '+00:00' tanpa backfill menggeser mundur 7 jam semua TIMESTAMP
+        // kelas-P lama (commit 670fe02 mencabut pin karena alasan itu).
+        // MARIA-P1-4 Opsi B (AUDIT-MARIADB.md §4) kini memutuskan arah
+        // sebaliknya — pin UTC end-to-end — DENGAN syarat backfill-nya ikut
+        // satu paket. Jadi assertion dibalik maknanya, bukan dihapus:
+        // pin WAJIB '+00:00' DAN migrasi backfill 000021 WAJIB ada; pin tanpa
+        // backfill tetap gagal di test ini.
         foreach (['mariadb', 'mysql'] as $conn) {
-            $this->assertNull(
+            $this->assertSame(
+                '+00:00',
                 Config::get("database.connections.{$conn}.timezone"),
-                "Koneksi {$conn} mem-pin time_zone tanpa migrasi backfill — semua TIMESTAMP lama bergeser 7 jam."
+                "Koneksi {$conn} wajib mem-pin time_zone '+00:00' (MARIA-P1-4 Opsi B)."
             );
         }
+
+        $this->assertFileExists(
+            database_path('migrations/2026_12_12_000021_backfill_timestamp_utc_basis.php'),
+            'Pin timezone hanya sah bersama migrasi backfill 000021 (W20 pin-tanpa-backfill dilarang).'
+        );
     }
 
     public function test_testcase_guard_rejects_a_production_database(): void

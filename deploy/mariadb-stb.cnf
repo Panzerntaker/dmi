@@ -40,9 +40,15 @@ max_heap_table_size          = 16M
 thread_cache_size            = 4
 max_connections              = 40
 
-# W20-P1-TZ-PIN-NO-BACKFILL: default-time-zone SENGAJA tidak dipin.
-# Pin '+00:00' menggeser mundur 7 jam semua baris TIMESTAMP yang sudah ditulis
-# di sesi SYSTEM=WIB. Nyalakan hanya bersama migrasi backfill (maintenance window).
+# MARIA-P1-4 Opsi B (AUDIT-MARIADB.md §4): default-time-zone DIPIN '+00:00'
+# agar sesi yang tidak lewat PHP (CLI, mysqldump, backup) memakai basis UTC
+# yang sama dengan sesi aplikasi (config/database.php 'timezone' => '+00:00').
+# Pin server ini WAJIB hidup bersama migrasi backfill
+# 2026_12_12_000021_backfill_timestamp_utc_basis: data kelas-P lama tersimpan
+# dengan epoch T-7j (literal UTC ditulis di sesi SYSTEM=WIB), dan migrasi itu
+# menggesernya +7 jam ke basis UTC dalam maintenance window yang sama.
+# Pin tanpa backfill menggeser mundur 7 jam semua TIMESTAMP kelas-P.
+default-time-zone = '+00:00'
 
 # MARIA-P2-3: 1205 harus datang SEBELUM request_terminate_timeout FPM 30s,
 # supaya DbRetry sempat menangani deadlock/lock-wait.

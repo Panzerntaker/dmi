@@ -64,6 +64,11 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'strict' => true,
+            // MARIA-P1-4 Opsi B: pin sesi UTC — sama seperti koneksi mariadb
+            // di bawah. UTC end-to-end (PHP app TZ=UTC, sesi DB +00:00), bukan
+            // lagi "round-trip verbatim" WIB yang rapuh terhadap perubahan
+            // /etc/localtime atau nilai lahir-DB (current_timestamp()).
+            'timezone' => '+00:00',
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
@@ -84,13 +89,17 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'strict' => true,
-            // W20-P1-TZ-PIN-NO-BACKFILL: time_zone TIDAK dipin. Sesi SYSTEM=WIB
-            // + literal UTC dari PHP saling meniadakan (round-trip verbatim),
-            // sehingga jam aplikasi sudah benar; lihat AuditLogger/AuditLog yang
-            // mengisi created_at dari PHP. Mem-pin '+00:00' tanpa migrasi
-            // backfill menggeser mundur 7 jam SEMUA TIMESTAMP kelas-P yang sudah
-            // ada (users, registrations, program_batches, certificates, dst).
-            // Nyalakan lagi HANYA bersama migrasi backfill + maintenance window.
+            // MARIA-P1-4 Opsi B (AUDIT-MARIADB.md §4): time_zone DIPIN '+00:00',
+            // UTC end-to-end. Pin ini SHIPPED BERSAMA migrasi backfill
+            // 2026_12_12_000021_backfill_timestamp_utc_basis, yang menggeser
+            // +7 jam kolom kelas-P yang tersimpan dengan epoch T-7j selama
+            // sesi SYSTEM=WIB. Pin tanpa backfill (= regresi W20 yang ditolak
+            // commit 670fe02) tidak boleh kembali: pin hanya sah bila migrasi
+            // 000021 sudah Ran — urutan deploy: backup -> artisan down ->
+            // migrate (backfill + pin) -> up + verifikasi recount. Kolom
+            // kelas-D (audit_logs.created_at DEFAULT DB lama,
+            // failed_jobs.failed_at) TIDAK digeser migrasi itu.
+            'timezone' => '+00:00',
             'engine' => 'InnoDB',
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),

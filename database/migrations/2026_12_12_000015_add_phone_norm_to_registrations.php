@@ -18,9 +18,15 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('registrations', function (Blueprint $table): void {
-            $table->string('phone_norm', 20)->default('')->after('phone');
-        });
+        // Guard hasColumn/hasIndex (P2-7): ADD COLUMN MariaDB autocommit —
+        // gagal di tengah chunk = migrasi belum tercatat dan rerun tanpa guard
+        // melempar 1060 Duplicate column sebelum backfill sempat lanjut.
+        // Backfill di bawah idempoten (dihitung ulang dari phone), aman diulang.
+        if (Schema::hasTable('registrations') && ! Schema::hasColumn('registrations', 'phone_norm')) {
+            Schema::table('registrations', function (Blueprint $table): void {
+                $table->string('phone_norm', 20)->default('')->after('phone');
+            });
+        }
 
         DB::table('registrations')
             ->select(['reg_code', 'phone'])
@@ -33,16 +39,25 @@ return new class extends Migration
                 }
             });
 
-        Schema::table('registrations', function (Blueprint $table): void {
-            $table->index(['program_id', 'phone_norm'], 'idx_reg_phone_norm');
-        });
+        if (Schema::hasTable('registrations') && ! Schema::hasIndex('registrations', 'idx_reg_phone_norm')) {
+            Schema::table('registrations', function (Blueprint $table): void {
+                $table->index(['program_id', 'phone_norm'], 'idx_reg_phone_norm');
+            });
+        }
     }
 
     public function down(): void
     {
-        Schema::table('registrations', function (Blueprint $table): void {
-            $table->dropIndex('idx_reg_phone_norm');
-            $table->dropColumn('phone_norm');
-        });
+        if (Schema::hasIndex('registrations', 'idx_reg_phone_norm')) {
+            Schema::table('registrations', function (Blueprint $table): void {
+                $table->dropIndex('idx_reg_phone_norm');
+            });
+        }
+
+        if (Schema::hasColumn('registrations', 'phone_norm')) {
+            Schema::table('registrations', function (Blueprint $table): void {
+                $table->dropColumn('phone_norm');
+            });
+        }
     }
 };

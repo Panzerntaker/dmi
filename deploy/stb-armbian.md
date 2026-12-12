@@ -30,7 +30,11 @@ apt-get update
 # Jangan taruh komentar setelah backslash lanjutan: backslash meng-escape
 # spasi, sehingga baris berikutnya dijalankan sebagai perintah terpisah.
 apt-get install -y php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring \
-  php8.3-xml php8.3-curl php8.3-bcmath php8.3-zip php8.3-gd
+  php8.3-xml php8.3-curl php8.3-bcmath php8.3-zip php8.3-gd php8.3-intl
+# php8.3-intl: defense in depth untuk Normalizer/Transliterator di
+# LoginLockout::normalizeEmail (pelipatan aksen kunci lockout). Kode TIDAK
+# bergantung padanya — fallback iconv, lalu tabel PHP murni, sudah ada —
+# tapi pasang agar jalur utama aktif dan konsisten dengan host ber-intl.
 
 curl -sS https://getcomposer.org/installer -o /tmp/ci.php
 php8.3 /tmp/ci.php --install-dir=/usr/local/bin --filename=composer

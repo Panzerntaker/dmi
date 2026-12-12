@@ -41,7 +41,11 @@ Hampir seluruhnya overhead tetap — database aplikasi ini hanya ~2,5 MB.
 sudo apt update
 sudo apt install -y nginx mysql-server unzip curl git \
   php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring php8.3-xml \
-  php8.3-curl php8.3-bcmath php8.3-zip php8.3-gd
+  php8.3-curl php8.3-bcmath php8.3-zip php8.3-gd php8.3-intl
+# php8.3-intl: defense in depth untuk Normalizer/Transliterator di
+# LoginLockout::normalizeEmail (pelipatan aksen kunci lockout). Kode TIDAK
+# bergantung padanya — fallback iconv, lalu tabel PHP murni, sudah ada —
+# tapi pasang agar jalur utama aktif dan konsisten di semua host.
 # Node 20 (untuk build frontend)
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt install -y nodejs

@@ -20,52 +20,53 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('program_batches', function (Blueprint $table): void {
-            $table->unsignedInteger('capacity')->default(0)->after('seats');
-        });
+        // Guard hasColumn (P2-9): rerun setelah kegagalan parsial tanpa guard
+        // melempar 1060 Duplicate column 'capacity' (ADD COLUMN autocommit).
+        // Backfill di bawah idempoten dan hanya menulis capacity.
+        if (Schema::hasTable('program_batches') && ! Schema::hasColumn('program_batches', 'capacity')) {
+            Schema::table('program_batches', function (Blueprint $table): void {
+                $table->unsignedInteger('capacity')->default(0)->after('seats');
+            });
+        }
 
-        // Kapasitas asli dibaca dari seed (label -> seats awal). Batch buatan
-        // admin (tidak ada di seed) memakai seats + pendaftaran aktif.
-        $capacities = [];
-        $path = database_path('seed-data/seed-programs.json');
-
-        if (is_file($path)) {
-            $programs = json_decode((string) file_get_contents($path), true) ?: [];
-
-            foreach ($programs as $program) {
-                foreach ($program['batches'] ?? [] as $batch) {
-                    $capacities[$program['id'].'|'.($batch['label'] ?? '')] = (int) ($batch['seats'] ?? 0);
-                }
-            }
+        // P2-9 (SEMANTIC): kapasitas dihitung dari state DB (seats + aktif),
+        // BUKAN dari seed JSON di disk. Versi lama membaca
+        // database/seed-data/seed-programs.json saat migrasi jalan, sehingga
+        // hasil backfill bergantung isi repo (bukan DB): batch yang seats-nya
+        // sudah diubah admin dilompatkan ke max(seed, live) dan seats ditulis
+        // ulang capacity-active (mis. seats=3 aktif=2 seed=11 -> seats=9).
+        // seats adalah sisa kursi live per definisi (SeatQuotaService) dan
+        // TIDAK disentuh di sini; capacity = seats + active menjamin
+        // invariant seats <= capacity tanpa mengarang kursi baru.
+        if (! Schema::hasTable('program_batches')) {
+            return;
         }
 
         $rows = DB::table('program_batches')->select(['id', 'program_id', 'label', 'seats'])->get();
 
         foreach ($rows as $row) {
-            $active = DB::table('registrations')
-                ->where('program_id', $row->program_id)
-                ->where('batch_label', $row->label)
-                ->whereIn('status', Registration::HOLDING_STATUSES)
-                ->count();
+            $active = Schema::hasTable('registrations')
+                ? DB::table('registrations')
+                    ->where('program_id', $row->program_id)
+                    ->where('batch_label', $row->label)
+                    ->whereIn('status', Registration::HOLDING_STATUSES)
+                    ->count()
+                : 0;
 
-            $capacity = $capacities[$row->program_id.'|'.$row->label] ?? ((int) $row->seats + $active);
-            $live = (int) $row->seats + $active;
-            $seed = $capacities[$row->program_id.'|'.$row->label] ?? null;
-            // max(): backfill tidak boleh menyusutkan kapasitas yang sudah
-            // dinaikkan admin (seats+active > seed). seats tidak pernah turun.
-            $capacity = $seed !== null ? max($seed, $live) : $live;
+            $capacity = max(0, (int) $row->seats + $active);
 
             DB::table('program_batches')->where('id', $row->id)->update([
-                'capacity' => max(0, $capacity),
-                'seats' => max(0, $capacity - $active),
+                'capacity' => $capacity,
             ]);
         }
     }
 
     public function down(): void
     {
-        Schema::table('program_batches', function (Blueprint $table): void {
-            $table->dropColumn('capacity');
-        });
+        if (Schema::hasColumn('program_batches', 'capacity')) {
+            Schema::table('program_batches', function (Blueprint $table): void {
+                $table->dropColumn('capacity');
+            });
+        }
     }
 };
