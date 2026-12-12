@@ -38,6 +38,10 @@ class MigrateSqliteToMariaDbTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (! isset($this->dir)) {
+            parent::tearDown();
+            return;
+        }
         foreach ([$this->source, $this->target] as $n) {
             DB::disconnect($n); DB::purge($n);
             @unlink("{$this->dir}/".basename(DB::connection($n)->getConfig('database') ?: 'x'));
