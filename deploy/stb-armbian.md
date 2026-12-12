@@ -26,7 +26,10 @@ chmod 644 /usr/share/keyrings/sury-php.gpg
 echo "deb [signed-by=/usr/share/keyrings/sury-php.gpg] https://packages.sury.org/php/ bookworm main" \
   > /etc/apt/sources.list.d/sury-php.list
 apt-get update
-apt-get install -y php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring \  # MARIA wave-20: php8.3-mysql (pdo_mysql), BUKAN sqlite3
+# MARIA wave-20: php8.3-mysql (pdo_mysql), BUKAN php8.3-sqlite3.
+# Jangan taruh komentar setelah backslash lanjutan: backslash meng-escape
+# spasi, sehingga baris berikutnya dijalankan sebagai perintah terpisah.
+apt-get install -y php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring \
   php8.3-xml php8.3-curl php8.3-bcmath php8.3-zip php8.3-gd
 
 curl -sS https://getcomposer.org/installer -o /tmp/ci.php
@@ -173,9 +176,11 @@ banyak worker FPM. Sesi tetap `file` (§5a di atas).
 ```bash
 rsync -az --exclude-from=deploy/rsync-exclude.txt \
       -e ssh ./ root@100.79.26.53:/var/www/dharmasagi/
+# MARIA-P2-6: `database/` TIDAK diberi hak tulis www-data — di produksi
+# MariaDB direktori itu hanya berisi kode migrasi.
 ssh root@100.79.26.53 'cd /var/www/dharmasagi \
   && chown -R root:www-data . && chmod -R g+rX . \
-  && chown -R www-data:www-data storage bootstrap/cache  # MARIA-P2-6: database/ TIDAK disentuh \
+  && chown -R www-data:www-data storage bootstrap/cache \
   && php8.3 artisan optimize:clear && php8.3 artisan config:cache && php8.3 artisan view:cache \
   && systemctl reload php8.3-fpm'
 ```
@@ -306,7 +311,7 @@ dmi-backup.sh   # jalur sqlite yang lama; arsip terverifikasi sebelum lanjut
 
 # 3) skema target + salin data (fail-closed; exit != 0 = STOP)
 sudo -u www-data php8.3 artisan down
-DB_CONNECTION=mariadb DB_DATABASE=dharmasagi_tuk DB_USERNAME=dmi_app \
+DB_CONNECTION=mariadb DB_DATABASE=dharmasagi DB_USERNAME=dmi_app \
   php8.3 artisan migrate --force
 php8.3 artisan dmi:migrate-sqlite-to-mariadb --dry-run
 php8.3 artisan dmi:migrate-sqlite-to-mariadb

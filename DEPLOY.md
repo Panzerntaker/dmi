@@ -60,8 +60,8 @@ git checkout feat/laravel-vps   # branch Laravel
 
 ```bash
 sudo mysql -e "CREATE DATABASE dharmasagi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-sudo mysql -e "CREATE USER 'dharmasagi'@'localhost' IDENTIFIED BY 'GANTI_PASSWORD_KUAT';"
-sudo mysql -e "GRANT ALL PRIVILEGES ON dharmasagi_tuk.* TO 'dharmasagi'@'localhost'; FLUSH PRIVILEGES;"
+sudo mysql -e "CREATE USER 'dmi_app'@'127.0.0.1' IDENTIFIED BY 'GANTI_PASSWORD_KUAT';"
+sudo mysql -e "GRANT ALL PRIVILEGES ON dharmasagi.* TO 'dmi_app'@'127.0.0.1'; FLUSH PRIVILEGES;""
 ```
 
 ### Tuning MySQL/MariaDB untuk 1-2 GB RAM
@@ -107,8 +107,8 @@ Isi wajib:
 APP_ENV=production
 APP_DEBUG=false
 APP_URL=https://dharmasagi.example.com
-DB_DATABASE=dharmasagi_tuk
-DB_USERNAME=dharmasagi
+DB_DATABASE=dharmasagi
+DB_USERNAME=dmi_app
 DB_PASSWORD=GANTI_PASSWORD_KUAT
 ADMIN_EMAIL=admin@domain-anda.id
 ADMIN_PASSWORD=Minimal8Karakter!
@@ -469,7 +469,7 @@ CREATE DATABASE dharmasagi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'dmi_app'@'127.0.0.1' IDENTIFIED BY '<password-app>';
 CREATE USER 'dmi_backup'@'127.0.0.1' IDENTIFIED BY '<password-backup>';
 GRANT ALL PRIVILEGES ON dharmasagi.* TO 'dmi_app'@'127.0.0.1';  -- MARIA P2-5: termasuk DDL, wajib agar `artisan migrate` jalan (live diverifikasi ALL)
-GRANT SELECT, LOCK TABLES ON dharmasagi_tuk.* TO 'dmi_backup'@'127.0.0.1';
+GRANT SELECT, LOCK TABLES ON dharmasagi.* TO 'dmi_backup'@'127.0.0.1';
 FLUSH PRIVILEGES;
 ```
 
@@ -479,7 +479,7 @@ FLUSH PRIVILEGES;
 cd /var/www/dharmasagi
 sudo -u www-data php8.3 artisan down
 # arahkan sesi perintah ini ke DB target kosong lalu migrasi:
-DB_CONNECTION=mariadb DB_HOST=127.0.0.1 DB_DATABASE=dharmasagi_tuk \
+DB_CONNECTION=mariadb DB_HOST=127.0.0.1 DB_DATABASE=dharmasagi \
   DB_USERNAME=dmi_app DB_PASSWORD='...' php8.3 artisan migrate --force
 php8.3 artisan dmi:migrate-sqlite-to-mariadb --dry-run
 php8.3 artisan dmi:migrate-sqlite-to-mariadb          # exit != 0 = STOP, jangan flip .env
@@ -497,7 +497,7 @@ dan pakai `--source=sqlite_source --target=mariadb_target`.
 DB_CONNECTION=mariadb
 DB_HOST=127.0.0.1
 DB_PORT=3306
-DB_DATABASE=dharmasagi_tuk
+DB_DATABASE=dharmasagi
 DB_USERNAME=dmi_app
 DB_PASSWORD=<password-app>
 ```
