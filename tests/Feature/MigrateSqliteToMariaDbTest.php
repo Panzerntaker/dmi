@@ -17,6 +17,9 @@ class MigrateSqliteToMariaDbTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        if (! extension_loaded('pdo_sqlite')) {
+            $this->markTestSkipped('pdo_sqlite tidak terpasang (expected di STB MariaDB-only)');
+        }
         $this->dir = sys_get_temp_dir().'/dmi-mig-'.bin2hex(random_bytes(4));
         mkdir($this->dir, 0777, true);
         foreach (['source', 'target'] as $n) {
