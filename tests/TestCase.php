@@ -46,24 +46,40 @@ abstract class TestCase extends BaseTestCase
      */
     protected static function guardTestDatabaseSafety(): void
     {
-        if (app()->environment('production')) {
+        if (strtolower((string) app()->environment()) === 'production') {
             throw new \RuntimeException(
                 'TestCase menolak jalan di APP_ENV=production — RefreshDatabase akan migrate:fresh database produksi.'
             );
         }
 
         $conn = (string) config('database.default');
-        $name = (string) config("database.connections.{$conn}.database");
+        $resolvedName = self::resolvedDatabaseName($conn, config("database.connections.{$conn}"));
 
         $allowedConn = in_array($conn, ['sqlite', 'mysql', 'mariadb', 'sqlite_source'], true);
-        $isMemory = $conn === 'sqlite' && ($name === ':memory:' || str_ends_with($name, '.sqlite'));
-        $looksLikeTest = $name === '' || str_contains(strtolower($name), 'test') || str_contains(strtolower($name), 'verify');
+        $isMemory = $conn === 'sqlite' && $resolvedName === ':memory:';
+        $looksLikeTest = (bool) preg_match('/(?:^|_)(?:test|verify)$|_(?:test|verify)_\d+$/', strtolower($resolvedName));
 
         if (! $allowedConn || (! $isMemory && ! $looksLikeTest)) {
             throw new \RuntimeException(
-                "TestCase menolak koneksi {$conn} database '{$name}': suite hanya boleh jalan di sqlite/memori atau database *test*/*verify* terisolasi."
+                "TestCase menolak koneksi {$conn} database '{$resolvedName}': suite hanya boleh jalan di sqlite :memory: atau database *_test/*_verify terisolasi."
             );
         }
+    }
+
+    private static function resolvedDatabaseName(string $conn, mixed $connection): string
+    {
+        $rawName = is_array($connection) ? (string) ($connection['database'] ?? '') : '';
+
+        if (! is_array($connection) || empty($connection['url'] ?? null)) {
+            return $rawName;
+        }
+
+        $parsed = (new \Illuminate\Database\ConfigurationUrlParser)->parseConfiguration([
+            'url' => (string) $connection['url'],
+            'database' => $rawName,
+        ]);
+
+        return (string) ($parsed['database'] ?? '');
     }
 
     /**

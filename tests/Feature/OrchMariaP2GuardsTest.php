@@ -45,6 +45,11 @@ class OrchMariaP2GuardsTest extends TestCase
             ['mariadb', 'dharmasagi'],
             ['mysql', 'dharmasagi'],
             ['mariadb', 'dmi_prod'],
+            ['mariadb', 'dharmasagi_latest'],
+            ['mariadb', 'dharmasagi_contest'],
+            ['mariadb', ''],
+            ['sqlite', '/var/www/html/dharmasagi/database/database.sqlite'],
+            ['sqlite_source', 'database.sqlite'],
         ] as [$conn, $name]) {
             $this->withDatabaseConfig($conn, $name, function () use ($conn, $name): void {
                 try {
@@ -55,6 +60,57 @@ class OrchMariaP2GuardsTest extends TestCase
                     $this->assertStringContainsString($conn, $e->getMessage());
                 }
             });
+        }
+    }
+
+    /**
+     * HUNT-SEC-GUARD-DBURL-BYPASS + ENV-CASE: guard membaca nama EFEKTIF
+     * (setelah DB_URL diurai parser Laravel), bukan nama mentah — nama
+     * mentah *_test + URL ke prod harus ditolak; APP_ENV 'Production'
+     * (case beda) juga harus ditolak.
+     */
+    public function test_guard_menolak_db_url_ke_prod_dan_env_production_case(): void
+    {
+        $origUrl = Config::get('database.connections.mysql.url');
+        $origDb = Config::get('database.connections.mysql.database');
+        $origDefault = Config::get('database.default');
+        $origEnv = app()->environment();
+
+        try {
+            Config::set('database.default', 'mysql');
+            Config::set('database.connections.mysql.database', 'dharmasagi_test');
+            Config::set('database.connections.mysql.url', 'mysql://app:x@prod.internal:3306/dharmasagi');
+            try {
+                self::guardTestDatabaseSafety();
+                $this->fail('Guard harus menolak DB_URL yang menunjuk database prod.');
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('dharmasagi', $e->getMessage());
+            }
+
+            // URL kosong path = database default server, bukan lolos.
+            Config::set('database.connections.mysql.url', 'mysql://app:x@prod.internal:3306');
+            Config::set('database.connections.mysql.database', 'dharmasagi_test');
+            try {
+                self::guardTestDatabaseSafety();
+                $this->fail('Guard harus menolak DB_URL tanpa segmen database.');
+            } catch (\RuntimeException $e) {
+                $this->addToAssertionCount(1);
+            }
+
+            Config::set('database.connections.mysql.url', null);
+            Config::set('database.connections.mysql.database', 'dharmasagi_test');
+            app()->instance('env', 'Production');
+            try {
+                self::guardTestDatabaseSafety();
+                $this->fail("Guard harus menolak APP_ENV 'Production' (case-insensitive).");
+            } catch (\RuntimeException $e) {
+                $this->addToAssertionCount(1);
+            }
+        } finally {
+            Config::set('database.default', $origDefault);
+            Config::set('database.connections.mysql.database', $origDb);
+            Config::set('database.connections.mysql.url', $origUrl);
+            app()->instance('env', $origEnv);
         }
     }
 
@@ -93,15 +149,17 @@ class OrchMariaP2GuardsTest extends TestCase
 
             $down = substr($src, $downAt);
             $firstChange = strpos($down, '->change(');
-            $firstPreflight = strpos($down, 'CHAR_LENGTH');
+            $firstPreflight = strpos($down, 'overLength(');
 
-            $this->assertNotFalse($firstPreflight, "{$case['file']} down() tidak punya preflight CHAR_LENGTH.");
+            $this->assertNotFalse($firstPreflight, "{$case['file']} down() tidak punya preflight overLength().");
             $this->assertNotFalse($firstChange, "{$case['file']} down() tidak mempersempit kolom.");
             $this->assertLessThan(
                 $firstChange,
                 $firstPreflight,
-                "{$case['file']}: preflight CHAR_LENGTH harus SEBELUM ->change() pertama; kalau tidak, 1406 terjadi di tengah rollback."
+                "{$case['file']}: preflight overLength() harus SEBELUM ->change() pertama; kalau tidak, 1406 terjadi di tengah rollback."
             );
+            $this->assertStringContainsString('CHAR_LENGTH', $src, "{$case['file']} helper overLength() harus memakai CHAR_LENGTH di jalur mariadb.");
+            $this->assertStringContainsString('LENGTH(', $src, "{$case['file']} helper overLength() harus memakai LENGTH() di jalur sqlite.");
 
             $this->assertStringContainsString('throw', $down, "{$case['file']} preflight harus melempar, bukan hanya menghitung.");
             $this->assertStringContainsString('RuntimeException', $down, "{$case['file']} preflight harus RuntimeException.");
@@ -109,7 +167,7 @@ class OrchMariaP2GuardsTest extends TestCase
 
             foreach ($case['columns'] as $column) {
                 $this->assertMatchesRegularExpression(
-                    '/CHAR_LENGTH\(\s*'.preg_quote($column, '/').'\s*\)/',
+                    "/overLength\\('[^']+',\\s*'".preg_quote($column, '/')."'/",
                     $down,
                     "{$case['file']}: preflight belum memeriksa {$column}."
                 );

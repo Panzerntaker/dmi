@@ -19,10 +19,12 @@ use Tests\TestCase;
  *    bukan dari DEFAULT current_timestamp() DB.
  * 3. Migrasi backfill per kelas: baris kelas-P (literal UTC dari PHP/
  *    SQLite, tersimpan dengan epoch T-7j selama sesi WIB) digeser tepat
- *    +7 jam ke basis UTC yang benar; baris kelas-D (failed_jobs.failed_at
- *    dan audit_logs dari DEFAULT DB pada jendela cutover->P1-1) TIDAK
- *    boleh ikut bergeser — untuk audit_logs daftar id-nya eksplisit
- *    (AUDIT_CLASS_D_IDS, kosong untuk produksi `dharmasagi`).
+ *    +7 jam ke basis UTC yang benar; baris kelas-D (audit_logs dari
+ *    DEFAULT DB pada jendela cutover->P1-1) TIDAK boleh ikut bergeser —
+ *    untuk audit_logs daftar id-nya eksplisit (auditClassDIds, kosong
+ *    untuk produksi `dharmasagi`). HUNT-BACKEND-01: failed_jobs.failed_at
+ *    adalah KELAS P (provider Laravel menulis Date::now() dari jam PHP),
+ *    wajib bergeser.
  *
  * Spesifikasi: audit-ulang-20261212/AUDIT-WAVE20.md bagian A2.
  * RED ditulis sebelum migrasi backend mendarat; test perilaku backfill
@@ -136,14 +138,11 @@ class OrchMariaP14TimezoneBackfillTest extends TestCase
         ]);
         $auditId = (int) DB::table('audit_logs')->max('id');
 
-        DB::table('failed_jobs')->insert([
-            'uuid' => (string) \Illuminate\Support\Str::uuid(),
-            'connection' => 'database',
-            'queue' => 'default',
-            'payload' => '{}',
-            'exception' => 'fixture',
-            'failed_at' => $old,
-        ]);
+        // HUNT-BACKEND-01: tulis lewat provider resmi (Date::now() dari jam
+        // PHP) lalu bekukan ke $old — bukan insert manual. Ini membuktikan
+        // kelas-P failed_jobs mengikuti penulis nyatanya.
+        app('queue.failer')->log('database', 'default', json_encode(['uuid' => (string) \Illuminate\Support\Str::uuid()]), 'fixture');
+        DB::table('failed_jobs')->where('id', DB::table('failed_jobs')->max('id'))->update(['failed_at' => $old]);
         $failedId = (int) DB::table('failed_jobs')->max('id');
 
         $before = [
@@ -164,6 +163,9 @@ class OrchMariaP14TimezoneBackfillTest extends TestCase
         $migration = require $path;
         $this->assertInstanceOf(\Illuminate\Database\Migrations\Migration::class, $migration, 'File backfill harus mengembalikan instance Migration.');
 
+        if (\Illuminate\Support\Facades\Schema::hasTable('data_migrations')) {
+            DB::table('data_migrations')->where('id', '2026_12_12_000021_backfill_timestamp_utc_basis')->delete();
+        }
         try {
             $migration->up();
         } catch (\Throwable $e) {
@@ -195,10 +197,114 @@ class OrchMariaP14TimezoneBackfillTest extends TestCase
             'Kelas P audit_logs.created_at (literal PHP/SQLite, bukan DEFAULT DB) harus bergeser +7 jam.'
         );
         $this->assertSame(
-            $before['failed'],
-            (string) DB::table('failed_jobs')->where('id', $failedId)->value('failed_at'),
-            'Kelas D failed_jobs.failed_at TIDAK boleh bergeser — epoch-nya sudah benar.'
+            $shifted,
+            substr((string) DB::table('failed_jobs')->where('id', $failedId)->value('failed_at'), 0, 19),
+            'HUNT-BACKEND-01: failed_jobs.failed_at lahir dari Date::now() PHP (kelas P) — wajib bergeser +7 jam.'
         );
+    }
+
+
+    /**
+     * HUNT-BACKEND-03: up() kedua TANPA marker yang dihapus harus no-op.
+     * Double-shift senyap pada baris lama adalah bugnya.
+     */
+    public function test_backfill_idempoten_via_marker(): void
+    {
+        $path = $this->backfillMigrationPath();
+        $this->assertNotNull($path);
+        $this->seedCatalog();
+
+        $old = '2026-11-01 10:00:00';
+        $u = User::factory()->unverified()->create();
+        DB::table('users')->where('id', $u->id)->update(['created_at' => $old, 'updated_at' => $old]);
+        foreach (['programs', 'program_batches', 'certificates', 'partners'] as $t) {
+            DB::table($t)->whereNotNull('created_at')->update(['created_at' => $old, 'updated_at' => $old]);
+        }
+
+        $migration = require $path;
+        // migrate:fresh di setUp sudah menanam marker pada tabel kosong;
+        // hapus dulu supaya up() di sini benar-benar menjalankan shift.
+        DB::table('data_migrations')->where('id', '2026_12_12_000021_backfill_timestamp_utc_basis')->delete();
+        $migration->up();
+        $first = (string) DB::table('users')->where('id', $u->id)->value('created_at');
+        $migration->up();
+        $second = (string) DB::table('users')->where('id', $u->id)->value('created_at');
+
+        $this->assertNotNull($first);
+        $this->assertSame($first, $second, 'up() kedua tidak boleh menggeser lagi (double-shift HUNT-BACKEND-03).');
+        $this->assertDatabaseHas('data_migrations', ['id' => '2026_12_12_000021_backfill_timestamp_utc_basis']);
+    }
+
+    /**
+     * HUNT-BACKEND-02: baris audit yang didaftarkan kelas-D tidak digeser,
+     * baris kelas-P di tabel yang sama digeser.
+     */
+    public function test_audit_class_d_dikecualikan_dari_backfill(): void
+    {
+        $path = $this->backfillMigrationPath();
+        $this->assertNotNull($path);
+        $this->seedCatalog();
+
+        $old = '2026-11-01 10:00:00';
+        foreach (['users', 'programs', 'program_batches', 'certificates', 'partners'] as $t) {
+            DB::table($t)->whereNotNull('created_at')->update(['created_at' => $old, 'updated_at' => $old]);
+        }
+
+        DB::table('audit_logs')->insert(['action' => 'hunt.classP', 'created_at' => $old]);
+        $pId = (int) DB::table('audit_logs')->max('id');
+        DB::table('audit_logs')->insert(['action' => 'hunt.classD', 'created_at' => $old]);
+        $dId = (int) DB::table('audit_logs')->max('id');
+
+        $migration = require $path;
+        $ref = new \ReflectionObject($migration);
+        $prop = $ref->getProperty('auditClassDIds');
+        $prop->setAccessible(true);
+        $prop->setValue($migration, [$dId]);
+        DB::table('data_migrations')->where('id', '2026_12_12_000021_backfill_timestamp_utc_basis')->delete();
+
+        $migration->up();
+
+        $this->assertSame('2026-11-01 17:00:00', substr((string) DB::table('audit_logs')->where('id', $pId)->value('created_at'), 0, 19));
+        $this->assertSame($old, substr((string) DB::table('audit_logs')->where('id', $dId)->value('created_at'), 0, 19),
+            'Baris audit kelas-D tidak boleh bergeser (HUNT-BACKEND-02).');
+    }
+
+    /**
+     * HUNT-BACKEND-01/03: 000022 corrective.
+     * - Tanpa marker 000021 DAN tanpa baris migrasi 000021 -> tolak.
+     * - DB lama (baris migrasi ada, marker tidak) -> geser failed_jobs sekali.
+     * - Fresh (marker ada) -> no-op shift (000021 baru sudah menggeser).
+     */
+    public function test_corrective_000022_tiga_jalur(): void
+    {
+        $corr = require database_path('migrations/2026_12_12_000022_backfill_failed_jobs_corrective.php');
+        $old = '2026-11-01 10:00:00';
+
+        app('queue.failer')->log('database', 'default', json_encode(['uuid' => (string) \Illuminate\Support\Str::uuid()]), 'fixture');
+        $jid = (int) DB::table('failed_jobs')->max('id');
+        DB::table('failed_jobs')->where('id', $jid)->update(['failed_at' => $old]);
+
+        // Jalur 1: tidak ada marker, tidak ada baris migrasi 000021 -> tolak.
+        DB::table('data_migrations')->delete();
+        DB::table('migrations')->where('migration', '2026_12_12_000021_backfill_timestamp_utc_basis')->delete();
+        $threw = false;
+        try {
+            $corr->up();
+        } catch (\RuntimeException $e) {
+            $threw = str_contains($e->getMessage(), '000021 belum pernah jalan');
+        }
+        $this->assertTrue($threw);
+        $this->assertSame($old, substr((string) DB::table('failed_jobs')->where('id', $jid)->value('failed_at'), 0, 19));
+
+        // Jalur 2 (legacy prod): baris migrasi ada, marker tidak -> shift sekali.
+        DB::table('migrations')->insert(['migration' => '2026_12_12_000021_backfill_timestamp_utc_basis', 'batch' => 99]);
+        $corr->up();
+        $this->assertSame('2026-11-01 17:00:00', substr((string) DB::table('failed_jobs')->where('id', $jid)->value('failed_at'), 0, 19),
+            'Jalur legacy: failed_jobs wajib bergeser tepat sekali.');
+
+        // Jalur 3 (fresh): marker 000021 ada -> up() kedua no-op (marker sendiri sudah ada -> return awal).
+        $corr->up();
+        $this->assertSame('2026-11-01 17:00:00', substr((string) DB::table('failed_jobs')->where('id', $jid)->value('failed_at'), 0, 19));
     }
 
     /**

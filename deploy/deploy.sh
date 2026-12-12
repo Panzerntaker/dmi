@@ -78,6 +78,15 @@ if [ "$REMOTE_DB_CONN" = "mariadb" ] || [ "$REMOTE_DB_CONN" = "mysql" ]; then
     note "pdo_mysql terdeteksi di server (DB_CONNECTION=$REMOTE_DB_CONN)"
 fi
 
+# Preflight intl: opsional untuk lockout (tabel PHP murni selalu jalan),
+# tapi tanpa intl, NFKC IdentifierService::isLegacyCertificateId jadi
+# no-op — ID legacy fullwidth lolos gerbang. Ingatkan, jangan gagalkan.
+if ssh "$TARGET" "$PHP_BIN -m 2>/dev/null | grep -qi ^intl$"; then
+    note "intl terdeteksi di server"
+else
+    note "PERINGATAN: ekstensi intl tidak ada pada '$PHP_BIN' server — lockout tetap jalan (tabel PHP murni), tapi NFKC IdentifierService no-op; pasang php8.3-intl untuk paritas penuh"
+fi
+
 COMMIT="$(git rev-parse --short "$REF")"
 COMMIT_LONG="$(git rev-parse "$REF")"
 note "sumber : $ROOT"
@@ -242,6 +251,9 @@ fi
 # ssh yang putus setelah berkas maintenance tertulis tidak meninggalkan situs
 # dalam mode maintenance tanpa jejak.
 DOWN_ATTEMPTED=0
+# HUNT-BACKEND-05: flag stop worker/scheduler dinyalakan SEBELUM stop, sama
+# seperti DOWN_ATTEMPTED, supaya trap selalu bisa menyalakan ulang keduanya.
+WORKERS_STOPPED=0
 # W20-P2-DEPLOY-TRAP-UPS-HALF-MIGRATED: pisahkan "migrasi belum selesai" dari
 # "migrasi selesai, langkah berikutnya gagal". Trap hanya menyalakan aplikasi
 # kalau skema sudah final — DDL MariaDB autocommit bisa berhenti di tengah.
@@ -252,11 +264,20 @@ recover_app() {
         note "trap: mengembalikan aplikasi (artisan up + reload $FPM_SERVICE)"
         ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan up >/dev/null 2>&1 || true; systemctl reload '$FPM_SERVICE' >/dev/null 2>&1 || true" || true
         DOWN_ATTEMPTED=0
+        if [ "$WORKERS_STOPPED" = "1" ]; then
+            note "trap: menyalakan ulang worker/scheduler"
+            ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer >/dev/null 2>&1 || true" || true
+            WORKERS_STOPPED=0
+        fi
     elif [ "$DOWN_ATTEMPTED" = "1" ]; then
         note "trap: migrasi BELUM selesai — aplikasi DIBIARKAN dalam maintenance mode"
         note "      skema mungkin setengah jalan. Pulihkan:"
         note "      ssh $TARGET \"cd $DEST && sudo -u $WEB_USER $PHP_BIN artisan migrate --force && sudo -u $WEB_USER $PHP_BIN artisan up\""
         note "      atau restore arsip dmi-backup terakhir (deploy/BACKUP-RESTORE.md)."
+        if [ "$WORKERS_STOPPED" = "1" ]; then
+            note "      worker/scheduler tetap berhenti — nyalakan lagi setelah pemulihan:"
+            note "      ssh $TARGET \"systemctl start dmi-queue-worker dmi-scheduler.timer\""
+        fi
     fi
     exit "$rc"
 }
@@ -265,6 +286,13 @@ if [ "$PENDING" = "1" ]; then
     note "ada pending migration -> backup penuh + maintenance mode"
     ssh "$TARGET" "/usr/local/bin/dmi-backup.sh" || die "backup pra-migrasi gagal — deploy dibatalkan sebelum migrate"
     DOWN_ATTEMPTED=1
+    # HUNT-BACKEND-05: hentikan PENULIS latar sebelum down+migrate. Worker
+    # memakai config baru (sesi +00:00) setelah rsync, jadi baris yang
+    # ditulisnya sudah-UTC; UPDATE backfill tidak membedakannya dari baris
+    # lama T-7j. Timer dicegah memicu scheduler baru; service (oneshot)
+    # yang sedang jalan dibiarkan selesai sendiri.
+    WORKERS_STOPPED=1
+    ssh "$TARGET" "systemctl stop dmi-queue-worker >/dev/null 2>&1 || true; systemctl stop dmi-scheduler.timer >/dev/null 2>&1 || true" || true
     if ! ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan down --retry=60"; then
         # Bedakan dua kasus: 'down' gagal sebelum menulis penanda (situs masih
         # hidup, aman) vs ssh putus setelah penanda tertulis (situs bisa saja
@@ -273,6 +301,10 @@ if [ "$PENDING" = "1" ]; then
             die "artisan down gagal setelah penanda maintenance tertulis — deploy dihentikan, situs dibiarkan down (lihat instruksi trap)"
         fi
         DOWN_ATTEMPTED=0
+        if [ "$WORKERS_STOPPED" = "1" ]; then
+            ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer >/dev/null 2>&1 || true" || true
+            WORKERS_STOPPED=0
+        fi
         die "artisan down gagal — deploy dibatalkan sebelum menyentuh skema"
     fi
 else
@@ -302,6 +334,12 @@ ssh "$TARGET" "systemctl reload '$FPM_SERVICE' && systemctl is-active '$FPM_SERV
 if [ "$DOWN_ATTEMPTED" = "1" ]; then
     ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan up"
     DOWN_ATTEMPTED=0
+fi
+
+if [ "$WORKERS_STOPPED" = "1" ]; then
+    note "menyalakan ulang worker/scheduler"
+    ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer"
+    WORKERS_STOPPED=0
 fi
 
 say "6. Smoke test"

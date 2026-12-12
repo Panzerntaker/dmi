@@ -33,7 +33,7 @@ apt-get install -y php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring \
   php8.3-xml php8.3-curl php8.3-bcmath php8.3-zip php8.3-gd php8.3-intl
 # php8.3-intl: defense in depth untuk Normalizer/Transliterator di
 # LoginLockout::normalizeEmail (pelipatan aksen kunci lockout). Kode TIDAK
-# bergantung padanya — fallback iconv, lalu tabel PHP murni, sudah ada —
+# bergantung padanya — tabel PHP murni selalu jalan, sudah ada —
 # tapi pasang agar jalur utama aktif dan konsisten dengan host ber-intl.
 
 curl -sS https://getcomposer.org/installer -o /tmp/ci.php
@@ -306,6 +306,8 @@ Detail lengkap ada di `DEPLOY.md` §"Cutover SQLite → MariaDB". Ringkas STB:
 ```bash
 # 1) paket + tuning (sekali) — pdo_mysql WAJIB sebelum flip
 sudo apt install -y mariadb-server php8.3-mysql
+php8.3 -m | grep pdo_mysql   # wajib: tanpa ini aplikasi tidak bisa konek
+php8.3 -m | grep intl        # opsional: lockout pakai tabel PHP murni
 # Satu nama kanonik: 99-dmi-stb.cnf (dibaca paling akhir -> menang).
 # Hapus nama lain supaya tidak ada dua berkas .cnf yang bertabrakan urutan
 # alfabet; STB lama memakai 99-dmi-stb.cnf berisi nilai usang
@@ -316,6 +318,12 @@ sudo systemctl restart mariadb
 # Wajib: 40 | 20 | +00:00. Sesi lama tidak ikut berubah — klien yang sudah
 # terhubung membawa zona lamanya sampai reconnect.
 sudo mariadb -N -B -e 'SELECT @@max_connections, @@innodb_lock_wait_timeout, @@time_zone'
+# Pin UTC juga wajib di sisi aplikasi: migrasi 000021 (backfill +7 jam kolom
+# kelas-P) harus Ran SEBELUM rilis yang mem-pin sesi '+00:00' melayani trafik.
+# deploy.sh otomatis backup + maintenance bila ada pending. Verifikasi:
+#   SELECT MAX(created_at), UNIX_TIMESTAMP(MAX(created_at)) FROM audit_logs;
+# epoch-nya harus waktu nyata (bukan 7 jam mundur dari jam dinding WIB).
+sudo -u www-data php8.3 artisan migrate:status | grep 000021_backfill
 
 # 2) backup pra-cutover + simpan salinan .env hidup
 cp .env .env.pre-mariadb-$(date +%Y%m%d%H%M%S)

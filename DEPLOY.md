@@ -44,7 +44,7 @@ sudo apt install -y nginx mysql-server unzip curl git \
   php8.3-curl php8.3-bcmath php8.3-zip php8.3-gd php8.3-intl
 # php8.3-intl: defense in depth untuk Normalizer/Transliterator di
 # LoginLockout::normalizeEmail (pelipatan aksen kunci lockout). Kode TIDAK
-# bergantung padanya — fallback iconv, lalu tabel PHP murni, sudah ada —
+# bergantung padanya — tabel PHP murni selalu jalan, sudah ada —
 # tapi pasang agar jalur utama aktif dan konsisten di semua host.
 # Node 20 (untuk build frontend)
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
@@ -467,6 +467,8 @@ sudo systemctl restart mariadb
 sudo mariadb -N -B -e 'SELECT @@max_connections, @@innodb_lock_wait_timeout, @@time_zone'
 ss -ltnp | grep 3306        # wajib 127.0.0.1:3306 saja (bind loopback di cnf)
 php8.3 -m | grep pdo_mysql  # wajib tercantum; bila kosong pasang php8.3-mysql
+php8.3 -m | grep intl        # opsional: lockout pakai tabel PHP murni, tapi
+                             # tanpa intl, NFKC IdentifierService jadi no-op
 ```
 
 ### 2. Database + user least-privilege

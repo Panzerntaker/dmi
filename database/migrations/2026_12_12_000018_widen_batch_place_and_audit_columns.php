@@ -48,20 +48,30 @@ return new class extends Migration
         }
     }
 
+
+    private function overLength(string $table, string $column, int $limit): int
+    {
+        $expr = DB::getDriverName() === 'sqlite'
+            ? "LENGTH({$column})"
+            : "CHAR_LENGTH({$column})";
+
+        return (int) DB::table($table)->whereRaw("{$expr} > {$limit}")->count();
+    }
+
     public function down(): void
     {
         // MARIA-P2-2: preflight sebelum mempersempit. Di strict mode satu
         // baris > lebar lama = 1406 di tengah rollback, DDL autocommit
         // membuat skema setengah jalan. Tolak DULU bila ada data sempit-mu.
-        if (DB::getDriverName() !== 'sqlite' && Schema::hasTable('registrations')) {
-            $over = DB::table('registrations')->whereRaw('CHAR_LENGTH(batch_place) > 100')->count();
+        if (Schema::hasTable('registrations')) {
+            $over = $this->overLength('registrations', 'batch_place', 100);
             if ($over > 0) {
                 throw new \RuntimeException("Rollback 000018 ditolak: {$over} registrations.batch_place melebihi 100 karakter; persempit akan gagal 1406 separuh jalan.");
             }
         }
-        if (DB::getDriverName() !== 'sqlite' && Schema::hasTable('audit_logs')) {
-            $overA = DB::table('audit_logs')->whereRaw('CHAR_LENGTH(actor_uid) > 64')->count();
-            $overT = DB::table('audit_logs')->whereRaw('CHAR_LENGTH(target_id) > 120')->count();
+        if (Schema::hasTable('audit_logs')) {
+            $overA = $this->overLength('audit_logs', 'actor_uid', 64);
+            $overT = $this->overLength('audit_logs', 'target_id', 120);
             if ($overA > 0 || $overT > 0) {
                 throw new \RuntimeException("Rollback 000018 ditolak: audit_logs actor_uid>64 ({$overA}) / target_id>120 ({$overT}) melebihi lebar lama.");
             }

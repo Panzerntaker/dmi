@@ -49,22 +49,30 @@ return new class extends Migration
         }
     }
 
+
+    private function overLength(string $table, string $column, int $limit): int
+    {
+        $expr = DB::getDriverName() === 'sqlite'
+            ? "LENGTH({$column})"
+            : "CHAR_LENGTH({$column})";
+
+        return (int) DB::table($table)->whereRaw("{$expr} > {$limit}")->count();
+    }
+
     public function down(): void
     {
         // MARIA-P2-2: preflight CHAR_LENGTH sebelum mempersempit (lihat 000018).
-        if (DB::getDriverName() !== 'sqlite') {
-            if (Schema::hasTable('registrations') && Schema::hasColumn('registrations', 'scheme')) {
-                $over = DB::table('registrations')->whereRaw('CHAR_LENGTH(scheme) > 16')->count();
-                if ($over > 0) {
-                    throw new \RuntimeException("Rollback 000020 ditolak: {$over} registrations.scheme melebihi 16 karakter.");
-                }
+        if (Schema::hasTable('registrations') && Schema::hasColumn('registrations', 'scheme')) {
+            $over = $this->overLength('registrations', 'scheme', 16);
+            if ($over > 0) {
+                throw new \RuntimeException("Rollback 000020 ditolak: {$over} registrations.scheme melebihi 16 karakter.");
             }
-            if (Schema::hasTable('programs')) {
-                $overS = DB::table('programs')->whereRaw('CHAR_LENGTH(scheme) > 16')->count();
-                $overR = DB::table('programs')->whereRaw('CHAR_LENGTH(reg_code) > 6')->count();
-                if ($overS > 0 || $overR > 0) {
-                    throw new \RuntimeException("Rollback 000020 ditolak: programs.scheme>16 ({$overS}) / reg_code>6 ({$overR}).");
-                }
+        }
+        if (Schema::hasTable('programs')) {
+            $overS = $this->overLength('programs', 'scheme', 16);
+            $overR = $this->overLength('programs', 'reg_code', 6);
+            if ($overS > 0 || $overR > 0) {
+                throw new \RuntimeException("Rollback 000020 ditolak: programs.scheme>16 ({$overS}) / reg_code>6 ({$overR}).");
             }
         }
         if (Schema::hasTable('registrations') && Schema::hasColumn('registrations', 'scheme')) {

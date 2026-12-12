@@ -32,7 +32,10 @@ use Illuminate\Support\Facades\Schema;
  * Di sesi WIB, current_timestamp() mengembalikan jam-dinding WIB dan
  * TIMESTAMP menyimpannya sebagai epoch yang SUDAH benar. Menggesernya
  * +7 jam MERUSAK data.
- *   - failed_jobs.failed_at — selalu DEFAULT DB, tidak pernah diisi aplikasi.
+ *   - failed_jobs.failed_at — ditulis Laravel provider dari jam PHP
+ *     (DatabaseFailedJobProvider: Date::now()) = KELAS P, digeser.
+ *     Hanya insert manual tanpa kolom ini yang kena DEFAULT DB (kelas D);
+ *     tidak ada di instalasi ini. Koreksi: hunt HUNT-BACKEND-01.
  *   - Kolom int epoch (jobs.*, job_batches.*, cache.expiration,
  *     sessions.last_activity) bukan TIMESTAMP: PHP menulis epoch numerik
  *     langsung, tidak ada penafsiran zona. Tidak disentuh.
@@ -72,9 +75,16 @@ use Illuminate\Support\Facades\Schema;
  * - driver lain: no-op eksplisit.
  *
  * IDEMPOTENSI & VERIFIKASI
- * - Seluruh shift + recount berjalan dalam SATU transaksi. InnoDB DML
- *   transaksional: kegagalan di tengah tidak meninggalkan tabel yang sudah
- *   bergeser separuh (kelas bug P2-7).
+ * - Seluruh shift + recount + marker berjalan dalam SATU transaksi. InnoDB
+ *   DML transaksional: kegagalan di tengah tidak meninggalkan tabel yang
+ *   sudah bergeser separuh (kelas bug P2-7). Marker durable di tabel
+ *   `data_migrations` (HUNT-BACKEND-03): up() kedua = no-op. Crash antara
+ *   commit shift dan insert baris `migrations` pun aman — marker sudah
+ *   tercommit bersama shift.
+ * - Koreksi prod: DB yang SUDAH menjalankan 000021 lama (tanpa failed_jobs,
+ *   tanpa marker) cukup menjalankan 000022 — failed_jobs menyusul +7 jam,
+ *   marker ditanam. 000022 bersama 000021 di rilis ini; install bersih hanya
+ *   menjalankan 000021 (000022 no-op via marker).
  * - Sesudah shift: jumlah baris per kolom wajib tidak berubah, delta epoch
  *   sampel wajib tepat 25200 detik, dan tidak boleh ada nilai di masa depan
  *   (toleransi 1 jam). Salah satu gagal -> RuntimeException -> rollback.
@@ -87,10 +97,15 @@ return new class extends Migration
      * Baris audit_logs yang TERBUKTI lahir dari DEFAULT current_timestamp()
      * DB (kelas D) dan tidak boleh digeser. Kosong untuk `dharmasagi`
      * per 12 Des 2026 — lihat docblock (id 99 = kelas P, bukan kelas D).
+     * Property (bukan const) supaya test bisa menyuntikkan id kelas-D dan
+     * membuktikan eksklusi per baris (HUNT-BACKEND-02).
      *
      * @var list<int>
      */
-    private const AUDIT_CLASS_D_IDS = [];
+    protected array $auditClassDIds = [];
+
+    /** Kunci penanda durable; lihat ensureMarker()/markerExists(). */
+    protected const MARKER_ID = '2026_12_12_000021_backfill_timestamp_utc_basis';
 
     /**
      * Kolom kelas-P per tabel: [table => [columns]].
@@ -108,8 +123,10 @@ return new class extends Migration
         'partners' => ['created_at', 'updated_at'],
         'password_reset_tokens' => ['created_at'],
         'personal_access_tokens' => ['created_at', 'updated_at', 'last_used_at', 'expires_at'],
+        // HUNT-BACKEND-01: provider Laravel menulis failed_at = Date::now()
+        // (literal PHP) -> kelas P, BUKAN kelas D seperti anggapan awal.
+        'failed_jobs' => ['failed_at'],
         // audit_logs.created_at ditangani terpisah: per baris (AUDIT_CLASS_D_IDS).
-        // failed_jobs.failed_at sengaja TIDAK ada di sini: kelas D.
     ];
 
     public function up(): void
@@ -120,10 +137,26 @@ return new class extends Migration
     public function down(): void
     {
         // Hanya sah bila pin '+00:00' dicabut pada rilis yang sama.
-        $this->runVerified(-25200, '-7 hours', 'INTERVAL -7 HOUR');
+        $this->runVerified(-25200, '-7 hours', 'INTERVAL -7 HOUR', reverse: true);
     }
 
-    private function runVerified(int $expectedDeltaSeconds, string $sqliteModifier, string $mysqlInterval): void
+    private function markerExists(): bool
+    {
+        return \Illuminate\Support\Facades\Schema::hasTable('data_migrations')
+            && DB::table('data_migrations')->where('id', static::MARKER_ID)->exists();
+    }
+
+    private function ensureMarkerTable(): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('data_migrations')) {
+            \Illuminate\Support\Facades\Schema::create('data_migrations', function (\Illuminate\Database\Schema\Blueprint $table): void {
+                $table->string('id', 191)->primary();
+                $table->timestamp('applied_at')->nullable();
+            });
+        }
+    }
+
+    private function runVerified(int $expectedDeltaSeconds, string $sqliteModifier, string $mysqlInterval, bool $reverse = false): void
     {
         $driver = DB::getDriverName();
 
@@ -131,13 +164,28 @@ return new class extends Migration
             return; // driver lain: no-op eksplisit (lihat docblock).
         }
 
-        DB::transaction(function () use ($driver, $expectedDeltaSeconds, $sqliteModifier, $mysqlInterval): void {
+        // HUNT-BACKEND-03: marker durable; up() kedua tidak menggeser lagi.
+        $this->ensureMarkerTable();
+        if (! $reverse && $this->markerExists()) {
+            return;
+        }
+
+        DB::transaction(function () use ($driver, $expectedDeltaSeconds, $sqliteModifier, $mysqlInterval, $reverse): void {
             $before = $this->snapshot($driver);
             $this->shift($driver, $sqliteModifier, $mysqlInterval);
             $this->shiftAuditLogs($driver, $sqliteModifier, $mysqlInterval);
             $this->assertCountsUnchanged($driver, $before);
             $this->assertDelta($driver, $before, $expectedDeltaSeconds);
             $this->assertNoFutureRows($driver);
+
+            if ($reverse) {
+                DB::table('data_migrations')->where('id', static::MARKER_ID)->delete();
+            } else {
+                DB::table('data_migrations')->insertOrIgnore([
+                    'id' => static::MARKER_ID,
+                    'applied_at' => now(),
+                ]);
+            }
         });
     }
 
@@ -154,8 +202,8 @@ return new class extends Migration
             }
 
             $query = DB::table($table)->whereNotNull($column);
-            if ($isAudit && self::AUDIT_CLASS_D_IDS !== []) {
-                $query->whereNotIn('id', self::AUDIT_CLASS_D_IDS);
+            if ($isAudit && $this->auditClassDIds !== []) {
+                $query->whereNotIn('id', $this->auditClassDIds);
             }
 
             $key = $table.'.'.$column;
@@ -192,8 +240,8 @@ return new class extends Migration
         }
 
         $exclude = '';
-        if (self::AUDIT_CLASS_D_IDS !== []) {
-            $ids = implode(',', array_map('intval', self::AUDIT_CLASS_D_IDS));
+        if ($this->auditClassDIds !== []) {
+            $ids = implode(',', array_map('intval', $this->auditClassDIds));
             $exclude = " AND `id` NOT IN ({$ids})";
         }
 
@@ -233,8 +281,8 @@ return new class extends Migration
             }
 
             $query = DB::table($table)->whereNotNull($column);
-            if ($isAudit && self::AUDIT_CLASS_D_IDS !== []) {
-                $query->whereNotIn('id', self::AUDIT_CLASS_D_IDS);
+            if ($isAudit && $this->auditClassDIds !== []) {
+                $query->whereNotIn('id', $this->auditClassDIds);
             }
 
             $after = (int) $query->count();
@@ -304,8 +352,8 @@ return new class extends Migration
     private function edgeValue(string $driver, string $table, string $column, bool $isAudit): ?string
     {
         $query = DB::table($table)->whereNotNull($column);
-        if ($isAudit && self::AUDIT_CLASS_D_IDS !== []) {
-            $query->whereNotIn('id', self::AUDIT_CLASS_D_IDS);
+        if ($isAudit && $this->auditClassDIds !== []) {
+            $query->whereNotIn('id', $this->auditClassDIds);
         }
 
         $value = $query->min($column);
