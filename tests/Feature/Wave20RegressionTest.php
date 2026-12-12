@@ -6,7 +6,6 @@ use App\Models\AuditLog;
 use App\Services\AuditLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -26,32 +25,6 @@ class Wave20RegressionTest extends TestCase
     {
         parent::setUp();
         $this->seedCatalog();
-    }
-
-    public function test_audit_log_created_at_comes_from_php_not_db_default(): void
-    {
-        // Tanpa created_at eksplisit, INSERT mengandalkan DEFAULT
-        // current_timestamp(). Di sesi MariaDB WIB nilai itu lahir WIB.
-        // Bukti perilaku (tanpa bergantung driver): kolomnya tidak boleh
-        // membawa default current_timestamp() sama sekali.
-        $driver = DB::getDriverName();
-
-        if (! in_array($driver, ['mysql', 'mariadb'], true)) {
-            $this->addToAssertionCount(1); // SQLite: tidak ada gerbang ini.
-            return;
-        }
-
-        $row = DB::selectOne(
-            "SELECT COLUMN_DEFAULT, EXTRA FROM information_schema.COLUMNS
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'audit_logs' AND COLUMN_NAME = 'created_at'"
-        );
-
-        $this->assertNotNull($row);
-        $this->assertStringNotContainsString(
-            'current_timestamp',
-            strtolower((string) ($row->COLUMN_DEFAULT ?? '')),
-            'audit_logs.created_at masih DEFAULT current_timestamp() — jamnya lahir di DB, bukan PHP.'
-        );
     }
 
     public function test_audit_logger_sets_created_at_in_php_utc(): void

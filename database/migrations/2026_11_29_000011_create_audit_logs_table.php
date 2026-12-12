@@ -23,8 +23,13 @@ return new class extends Migration
             $table->json('before')->nullable();
             $table->json('after')->nullable();
             $table->json('meta')->nullable();
-            // MARIA-P1-1: tanpa useCurrent() — created_at ditulis PHP (UTC).
-            $table->timestamp('created_at')->nullable()->index();
+            // W20-P3-MIGRATION-EDIT-DRIFT: useCurrent() DIPERTAHANKAN.
+            // Migrasi ini sudah dijalankan di produksi; mengubahnya membuat
+            // `migrate:fresh` di verify-mysql berbeda dari skema prod.
+            // Jam tetap benar karena setiap penulis mengirim created_at dari
+            // PHP (AuditLogger + AuditLog::booted()); default ini tidak pernah
+            // terpakai, jadi biarkan definisi aslinya apa adanya.
+            $table->timestamp('created_at')->useCurrent()->index();
         });
     }
 
