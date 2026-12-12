@@ -78,7 +78,7 @@ Route::middleware('guest')->group(function (): void {
 // Konsekuensi yang diinginkan: setelah kata sandi berganti, sesi lama harus
 // mati — dijaga `AuthenticateSession` (lihat bootstrap/app.php) yang
 // membandingkan hash kata sandi di sesi dengan hash sekarang.
-Route::get('/reset-password/{token}', [AuthController::class, 'showResetForm'])->name('password.reset');
+Route::get('/reset-password/{token}', [AuthController::class, 'showResetForm'])->where('token', '[A-Za-z0-9\-]+')->name('password.reset');
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])
     ->middleware('throttle:auth')
     ->name('password.update');
@@ -113,6 +113,7 @@ Route::middleware('auth')->group(function (): void {
 // `signed` mencegah orang lain menandai email sebagai terverifikasi hanya
 // dengan menebak id + hash. Throttle membatasi percobaan tautan.
 Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
+    ->where('id', '[0-9]+')->where('hash', '[0-9a-f]{40}')
     ->middleware(['signed', 'throttle:6,1'])
     ->name('verification.verify');
 
@@ -170,7 +171,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.
         ->name('partners.destroy');
 
     Route::get('/pesan', [InquiryAdminController::class, 'inquiries'])->name('inquiries');
-    Route::patch('/pesan/{id}', [InquiryAdminController::class, 'updateInquiry'])->name('inquiries.update');
+    Route::patch('/pesan/{id}', [InquiryAdminController::class, 'updateInquiry'])->where('id', '[A-Za-z0-9_\-]+')->name('inquiries.update');
     Route::post('/akses', [AdminAccessController::class, 'storeAdmin'])->name('admins.store');
     Route::delete('/akses/{uid}', [AdminAccessController::class, 'destroyAdmin'])
         ->where('uid', '[A-Za-z0-9_\-]+')

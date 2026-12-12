@@ -57,6 +57,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     // Membatalkan pendaftaran = melepas kursi. Endpoint ini hanya untuk akun
     // yang emailnya terverifikasi saat pengiriman email aktif.
     Route::patch('registrations/{regCode}/cancel', [RegistrationController::class, 'cancel'])
+        ->where('regCode', '[A-Z0-9\-]+')
         ->middleware(['throttle:api', 'verified.if_enforced']);
 });
 
@@ -75,7 +76,7 @@ Route::post('inquiries', [InquiryController::class, 'store'])->middleware('throt
 */
 Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'audit.admin'])->group(function (): void {
     Route::get('registrations', [RegistrationController::class, 'index'])->middleware('throttle:api');
-    Route::patch('registrations/{regCode}', [RegistrationController::class, 'updateByAdmin'])->middleware('throttle:api');
+    Route::patch('registrations/{regCode}', [RegistrationController::class, 'updateByAdmin'])->where('regCode', '[A-Z0-9\-]+')->middleware('throttle:api');
 
     Route::get('certificates', [CertificateController::class, 'index'])->middleware('throttle:api');
     Route::post('certificates', [CertificateController::class, 'store'])->middleware('throttle:api');
@@ -84,9 +85,9 @@ Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'a
         ->middleware('throttle:api');
 
     Route::get('inquiries', [InquiryController::class, 'index'])->middleware('throttle:api');
-    Route::patch('inquiries/{id}', [InquiryController::class, 'update'])->middleware('throttle:api');
+    Route::patch('inquiries/{id}', [InquiryController::class, 'update'])->where('id', '[A-Za-z0-9_\-]+')->middleware('throttle:api');
 
     Route::get('admins', [AdminController::class, 'index'])->middleware('throttle:api');
     Route::post('admins', [AdminController::class, 'store'])->middleware('throttle:api');
-    Route::delete('admins/{uid}', [AdminController::class, 'destroy'])->middleware('throttle:api');
+    Route::delete('admins/{uid}', [AdminController::class, 'destroy'])->where('uid', '[A-Za-z0-9_\-]+')->middleware('throttle:api');
 });
