@@ -40,9 +40,9 @@ max_heap_table_size          = 16M
 thread_cache_size            = 4
 max_connections              = 40
 
-# MARIA-P1-4 Opsi B: pin sesi DB ke UTC end-to-end (app TZ=UTC).
-# Tanpa ini sesi SYSTEM=WIB menafsirkan literal PHP-UTC sebagai WIB.
-default-time-zone            = '+00:00'
+# W20-P1-TZ-PIN-NO-BACKFILL: default-time-zone SENGAJA tidak dipin.
+# Pin '+00:00' menggeser mundur 7 jam semua baris TIMESTAMP yang sudah ditulis
+# di sesi SYSTEM=WIB. Nyalakan hanya bersama migrasi backfill (maintenance window).
 
 # MARIA-P2-3: 1205 harus datang SEBELUM request_terminate_timeout FPM 30s,
 # supaya DbRetry sempat menangani deadlock/lock-wait.

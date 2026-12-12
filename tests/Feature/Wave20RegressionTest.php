@@ -69,13 +69,15 @@ class Wave20RegressionTest extends TestCase
         );
     }
 
-    public function test_mariadb_and_mysql_connections_pin_utc_timezone(): void
+    public function test_connections_do_not_pin_timezone_without_backfill(): void
     {
+        // W20-P1-TZ-PIN-NO-BACKFILL: pin '+00:00' hanya boleh dinyalakan
+        // bersama migrasi backfill, karena setiap TIMESTAMP kelas-P yang
+        // sudah ada tersimpan epoch T-7j dan akan terbaca 7 jam lebih awal.
         foreach (['mariadb', 'mysql'] as $conn) {
-            $this->assertSame(
-                '+00:00',
+            $this->assertNull(
                 Config::get("database.connections.{$conn}.timezone"),
-                "Koneksi {$conn} wajib pin timezone +00:00 (MARIA-P1-4)."
+                "Koneksi {$conn} mem-pin time_zone tanpa migrasi backfill — semua TIMESTAMP lama bergeser 7 jam."
             );
         }
     }

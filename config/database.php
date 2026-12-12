@@ -64,7 +64,6 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'strict' => true,
-            'timezone' => '+00:00',
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
@@ -85,7 +84,13 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'strict' => true,
-            'timezone' => '+00:00',
+            // W20-P1-TZ-PIN-NO-BACKFILL: time_zone TIDAK dipin. Sesi SYSTEM=WIB
+            // + literal UTC dari PHP saling meniadakan (round-trip verbatim),
+            // sehingga jam aplikasi sudah benar; lihat AuditLogger/AuditLog yang
+            // mengisi created_at dari PHP. Mem-pin '+00:00' tanpa migrasi
+            // backfill menggeser mundur 7 jam SEMUA TIMESTAMP kelas-P yang sudah
+            // ada (users, registrations, program_batches, certificates, dst).
+            // Nyalakan lagi HANYA bersama migrasi backfill + maintenance window.
             'engine' => 'InnoDB',
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
