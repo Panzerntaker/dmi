@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\User;
 use App\Services\AuditLogger;
+use App\Support\LoginLockout;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Schema;
@@ -40,6 +42,41 @@ class Wave20RegressionTest extends TestCase
             $log->created_at->between($before, $after),
             'created_at audit harus lahir dari jam PHP (UTC aplikasi), bukan jam DB.'
         );
+    }
+
+    public function test_lockout_bucket_folds_accents_like_the_db_lookup(): void
+    {
+        // LOCKOUT-VARIANT-BYPASS: varian aksen mengenai akun kanonik di DB
+        // (utf8mb4_unicode_ci mengabaikan weight sekunder) tetapi dulu masuk
+        // bucket lockout BERBEDA, sehingga tiap varian memberi 5 tebakan baru.
+        $user = User::factory()->create([
+            'email' => 'recon.lockout@example.com',
+            'password' => 'SandiLamaYang123',
+        ]);
+
+        $accented = "r\u{00e9}con.lockout@example.com";
+
+        $this->assertSame(
+            LoginLockout::normalizeEmail($user->email),
+            LoginLockout::normalizeEmail($accented),
+            'Kunci lockout wajib menyamakan varian aksen seperti kolasi lookup User.'
+        );
+
+        for ($i = 0; $i < LoginLockout::MAX_FAILURES; $i++) {
+            $this->post('/masuk', ['email' => $user->email, 'password' => 'salah-'.$i]);
+        }
+
+        $this->assertTrue(
+            LoginLockout::isLocked($accented),
+            'Setelah 5 gagal, varian aksen harus ikut terkunci (bucket yang sama).'
+        );
+
+        // Web menjawab 302 + pesan kunci (API yang memakai 429); yang
+        // penting: login TIDAK berhasil walau kata sandinya benar.
+        $response = $this->post('/masuk', ['email' => $accented, 'password' => 'SandiLamaYang123']);
+        $response->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->assertStringContainsString('terkunci', (string) session('errors')->first('email'));
     }
 
     public function test_connections_do_not_pin_timezone_without_backfill(): void

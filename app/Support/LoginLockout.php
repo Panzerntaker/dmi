@@ -69,6 +69,23 @@ final class LoginLockout
             }
         }
 
+        // W20 (LOCKOUT-VARIANT-BYPASS): BUANG AKSEN. utf8mb4_unicode_ci
+        // mengabaikan weight sekunder, jadi lookup `User::where('email', ...)`
+        // menemukan akun kanonik untuk "récon@..." persis seperti
+        // "recon@...". Kunci lockout yang tidak ikut membuang aksen membuat
+        // tiap varian menjadi bucket BARU: 5 tebakan salah per varian dan
+        // ambang 5/600 detik tidak pernah tercapai (diverifikasi live di
+        // d6a47ba). NFD + buang nonspacing mark = pemetaan yang sama dengan
+        // kolasi. Karena users.email unik di bawah kolasi itu, dua akun yang
+        // hanya berbeda aksen memang tidak bisa hidup berdampingan, jadi
+        // bucket bersama di sini bukan tabrakan palsu.
+        if (class_exists(\Transliterator::class)) {
+            $fold = \Transliterator::create('NFD; [:Nonspacing Mark:] Remove; NFC');
+            if ($fold instanceof \Transliterator) {
+                $email = (string) $fold->transliterate($email);
+            }
+        }
+
         // wave-18: mb_strtolower (strtolower byte-wise tidak menurunkan
         // É/İ). İ (U+0130) dipetakan eksplisit ke i menyamai folding
         // utf8mb4_unicode_ci yang terbukti di lane 1.
