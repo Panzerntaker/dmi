@@ -7,6 +7,7 @@ use App\Jobs\SendVerificationEmailJob;
 use App\Models\Admin;
 use App\Models\User;
 use App\Support\LoginLockout;
+use App\Support\DbRetry;
 use App\Support\MailBudget;
 use App\Support\PasswordResetAvailability;
 use Illuminate\Auth\Events\Failed;
@@ -82,7 +83,7 @@ class AuthFlowService
         }
 
         try {
-            $user = DB::transaction(function () use ($displayName, $email, $data): User {
+            $user = DbRetry::run(fn (): User => DB::transaction(function () use ($displayName, $email, $data): User {
             $created = User::create([
                 'display_name' => $displayName,
                 'email' => $email,
@@ -100,7 +101,7 @@ class AuthFlowService
             // promosi hanya lewat panel admin (uid) atau AdminSeeder.
 
             return $created;
-            });
+            }));
         } catch (\Illuminate\Database\UniqueConstraintViolationException | \Illuminate\Database\QueryException $e) {
             // wave-13: race dua register bersamaan untuk email sama —
             // unique users.email menolak yang kedua. Samakan dengan cabang

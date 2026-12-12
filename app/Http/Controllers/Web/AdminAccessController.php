@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Support\DbRetry;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,7 +52,7 @@ class AdminAccessController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($uid, $email, $data, $request, $user): void {
+        DbRetry::run(fn () => DB::transaction(function () use ($uid, $email, $data, $request, $user): void {
             Admin::create([
                 'uid' => $uid,
                 'email' => $email,
@@ -62,7 +63,7 @@ class AdminAccessController extends Controller
             if ($user !== null) {
                 $user->forceFill(['role' => User::ROLE_ADMIN])->save();
             }
-        });
+        }));
 
         $this->audit->record('admin.granted', 'admin', $email, [], [
             'uid' => $uid,
@@ -99,7 +100,7 @@ class AdminAccessController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($admin, $current): void {
+        DbRetry::run(fn () => DB::transaction(function () use ($admin, $current): void {
             $admin->delete();
 
             // Hanya uid. Mencocokkan email di sini men-demote akun yang
@@ -110,7 +111,7 @@ class AdminAccessController extends Controller
                 $user->forceFill(['role' => User::ROLE_MEMBER])->save();
                 $user->tokens()->delete();
             }
-        });
+        }));
 
         $this->audit->record('admin.revoked', 'admin', (string) $admin->uid, [
             'email' => $admin->email,
@@ -159,7 +160,7 @@ class AdminAccessController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($user, $data): void {
+        DbRetry::run(fn () => DB::transaction(function () use ($user, $data): void {
             $user->forceFill([
                 'password' => $data['password'],
                 'remember_token' => Str::random(60),
@@ -168,7 +169,7 @@ class AdminAccessController extends Controller
             // Semua token API lama mati: bila kata sandi disetel karena akun
             // disalahgunakan, token yang sudah beredar harus ikut dicabut.
             $user->tokens()->delete();
-        });
+        }));
 
         // Buka kunci login SETELAH transaksi commit. Di dalam transaksi,
         // rollback akan membuka kunci tanpa kata sandi benar-benar berganti.

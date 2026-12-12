@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminResource;
 use App\Models\Admin;
 use App\Models\User;
+use App\Support\DbRetry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -71,7 +72,7 @@ class AdminController extends Controller
         $email = strtolower(trim((string) $user->email));
 
         try {
-            $admin = DB::transaction(function () use ($data, $email, $uid, $request, $user): Admin {
+            $admin = DbRetry::run(fn (): Admin => DB::transaction(function () use ($data, $email, $uid, $request, $user): Admin {
                 $admin = Admin::create([
                     'uid' => $uid,
                     'email' => $email,
@@ -82,7 +83,7 @@ class AdminController extends Controller
                 $user->forceFill(['role' => User::ROLE_ADMIN])->save();
 
                 return $admin;
-            });
+            }));
         } catch (\Illuminate\Database\QueryException $e) {
             // wave-17 H7-01: race exists()->create ditahan unique index;
             // jawab 422 seperti cek awal, bukan 500.
@@ -134,7 +135,7 @@ class AdminController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($admin, $current): void {
+        DbRetry::run(fn () => DB::transaction(function () use ($admin, $current): void {
             $admin->delete();
 
             $user = User::query()->where('uid', $admin->uid)->first();
@@ -143,7 +144,7 @@ class AdminController extends Controller
                 // Cabut token aktif agar pencabutan akses berlaku seketika.
                 $user->tokens()->delete();
             }
-        });
+        }));
 
         return response()->json(null, 204);
     }

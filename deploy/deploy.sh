@@ -223,6 +223,32 @@ else
 fi
 
 
+# Wave-22 HUNT-SEC-W21-CNF-DEPLOY-GAP: cnf MariaDB wajib terpasang dari repo,
+# bukan pin manual. sha256 sama -> tidak ada tulis/restart. Berubah -> tulis ke
+# berkas sementara, validasi config, baru pasang + restart + verifikasi variabel.
+say "3b. Sinkronisasi cnf MariaDB (hanya bila berubah)"
+CNF_STATE="$(ssh "$TARGET" "printf '%s %s\n' \"\$(sha256sum /etc/mysql/mariadb.conf.d/99-dmi-stb.cnf 2>/dev/null | cut -d' ' -f1)\" \"\$(test -f /etc/mysql/mariadb.conf.d/99-dmi-stb.cnf && echo ada || echo hilang)\"")"
+REMOTE_CNF_HASH="$(printf '%s' "$CNF_STATE" | cut -d' ' -f1)"
+LOCAL_CNF_SHA="$(sha256sum "$WORK/deploy/mariadb-stb.cnf" | cut -d' ' -f1)"
+if [ "$REMOTE_CNF_HASH" = "$LOCAL_CNF_SHA" ]; then
+    note "99-dmi-stb.cnf sudah sama dengan repo ($LOCAL_CNF_SHA) — tanpa tulis/restart"
+else
+    note "99-dmi-stb.cnf berbeda/hilang (server ${REMOTE_CNF_HASH:-hilang}, repo $LOCAL_CNF_SHA) -> sinkronkan"
+    scp -q "$WORK/deploy/mariadb-stb.cnf" "$TARGET:/tmp/99-dmi-stb.cnf.new"
+    ssh "$TARGET" "set -e
+        install -m 644 /tmp/99-dmi-stb.cnf.new /etc/mysql/mariadb.conf.d/99-dmi-stb.cnf
+        rm -f /tmp/99-dmi-stb.cnf.new
+        mariadbd --validate-config
+        systemctl restart mariadb
+        for i in 1 2 3 4 5 6 7 8 9 10; do systemctl is-active --quiet mariadb && break; sleep 1; done
+        systemctl is-active mariadb
+        mariadb -N -B -e \"SELECT CONCAT(@@global.time_zone,'|',@@global.innodb_lock_wait_timeout,'|',@@global.max_connections)\"
+    " | tee /tmp/dmi-cnf-verify.txt
+    grep -qx '+00:00|20|40' /tmp/dmi-cnf-verify.txt || die "verifikasi cnf pasca-restart gagal: $(cat /tmp/dmi-cnf-verify.txt)"
+    note "cnf terpasang + mariadb restart; variabel terverifikasi +00:00|20|40"
+fi
+
+
 say "4. Migrasi & bangun cache Laravel (MARIA-P1-3: backup+maintenance bila ada pending)"
 # Cek pending migration SEBELUM migrate di server tujuan. Bila tidak ada
 # pending, jalur lama dipertahankan — deploy kode saja tidak boleh

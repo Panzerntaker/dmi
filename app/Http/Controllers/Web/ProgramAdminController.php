@@ -8,6 +8,7 @@ use App\Models\ProgramBatch;
 use App\Models\Registration;
 use App\Services\ProgramDeletionGuard;
 use App\Services\SeatQuotaService;
+use App\Support\DbRetry;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -60,7 +61,7 @@ class ProgramAdminController extends Controller
         // varchar(100) di MySQL strict, atau exception event `saved` ->
         // flushPublicCache) meninggalkan program yatim tanpa batch yang
         // sudah ter-commit, dan retry id yang sama kemudian 422 unique.
-        DB::transaction(function () use ($data, $schemeLabel, $catLabel): void {
+        DbRetry::run(fn () => DB::transaction(function () use ($data, $schemeLabel, $catLabel): void {
             $program = Program::create([
                 'id' => $data['id'],
                 'reg_code' => strtoupper($data['reg_code']),
@@ -99,7 +100,7 @@ class ProgramAdminController extends Controller
                     'sort_order' => 0,
                 ]);
             }
-        });
+        }));
 
         return redirect()
             ->route('admin.programs')
@@ -137,7 +138,7 @@ class ProgramAdminController extends Controller
             // di DB; dan tanpa lock, rename paralel bisa sama-sama lolos
             // cek tabrakan. Di sini cek tabrakan terjadi SEBELUM save di
             // dalam transaksi: ValidationException me-rollback semuanya.
-            DB::transaction(function () use ($program, $data): void {
+            DbRetry::run(fn () => DB::transaction(function () use ($program, $data): void {
                 $lockedProgram = Program::query()
                     ->whereKey($program->getKey())
                     ->lockForUpdate()
@@ -231,7 +232,7 @@ class ProgramAdminController extends Controller
                 }
 
                 $program->setRawAttributes($lockedProgram->getAttributes(), true);
-            });
+            }));
 
             return back()->with('status', 'Program '.$program->title.' diperbarui.');
         }

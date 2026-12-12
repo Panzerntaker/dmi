@@ -8,6 +8,7 @@ use App\Models\Certificate;
 use App\Models\Program;
 use App\Models\Registration;
 use App\Services\ProgramDeletionGuard;
+use App\Support\DbRetry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -58,13 +59,13 @@ class ProgramController extends Controller
     {
         $data = $this->validateProgram($request);
 
-        $program = DB::transaction(function () use ($data): Program {
+        $program = DbRetry::run(fn (): Program => DB::transaction(function () use ($data): Program {
             $program = new Program($this->mapToColumns($data));
             $program->save();
             $this->syncBatches($program, $data);
 
             return $program;
-        });
+        }));
 
         return response()->json(new ProgramResource($program->load('batches')->refresh()), 201);
     }
@@ -77,7 +78,7 @@ class ProgramController extends Controller
         $program = Program::query()->findOrFail($id);
         $data = $this->validateProgram($request, $id);
 
-        DB::transaction(function () use ($program, $data): void {
+        DbRetry::run(fn () => DB::transaction(function () use ($program, $data): void {
             // Kunci baris program selama rename batch berjalan (W54-03):
             // tanpa lock, dua PUT paralel bisa sama-sama lolos cek tabrakan
             // label lalu menimpa migrasi `registrations.batch_label` satu
@@ -93,7 +94,7 @@ class ProgramController extends Controller
 
             // Pertahankan instance pemanggil tetap segar untuk respons.
             $program->setRawAttributes($locked->getAttributes(), true);
-        });
+        }));
 
         return response()->json(new ProgramResource($program->load('batches')->refresh()));
     }

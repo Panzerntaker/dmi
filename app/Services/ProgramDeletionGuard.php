@@ -6,6 +6,7 @@ use App\Models\Certificate;
 use App\Models\Program;
 use App\Models\ProgramBatch;
 use App\Models\Registration;
+use App\Support\DbRetry;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -73,7 +74,7 @@ class ProgramDeletionGuard
      */
     public function delete(Program $program): void
     {
-        DB::transaction(function () use ($program): void {
+        DbRetry::run(fn () => DB::transaction(function () use ($program): void {
             // wave-13 TOCTOU: periksa ulang di dalam transaksi dengan lock.
             // canDelete() pemanggil bisa basi (registrasi masuk di antaranya).
             $locked = Program::query()->whereKey($program->getKey())->lockForUpdate()->first();
@@ -87,7 +88,7 @@ class ProgramDeletionGuard
             // PRAGMA foreign_keys=ON, dan kita tidak mau bergantung pada itu.
             $locked->batches()->delete();
             $locked->delete();
-        });
+        }));
 
         Program::flushPublicCache($program->id);
     }

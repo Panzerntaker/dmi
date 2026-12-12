@@ -8,6 +8,7 @@ use App\Models\Certificate;
 use App\Services\CertificateBundleService;
 use App\Services\IdentifierService;
 use App\Services\VerificationSecurityService;
+use App\Support\DbRetry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -134,7 +135,7 @@ class CertificateController extends Controller
             $data['registrationCode'] ?? null,
         );
 
-        $certificate = DB::transaction(function () use ($data, $certId, $request, $meta): Certificate {
+        $certificate = DbRetry::run(fn (): Certificate => DB::transaction(function () use ($data, $certId, $request, $meta): Certificate {
             $existing = Certificate::query()->whereKey($certId)->lockForUpdate()->first();
 
             if ($existing !== null) {
@@ -170,7 +171,7 @@ class CertificateController extends Controller
                 'status' => Certificate::STATUS_ACTIVE,
                 'issued_by_uid' => (string) $request->user()->uid,
             ] + $meta);
-        });
+        }));
 
         return response()->json(new CertificateResource($certificate->refresh()), 201);
     }
