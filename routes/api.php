@@ -34,8 +34,8 @@ Route::get('programs', [ProgramController::class, 'index']);
 Route::get('partners', [PartnerController::class, 'index']);
 Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'audit.admin'])->group(function (): void {
     Route::post('programs', [ProgramController::class, 'store'])->middleware('throttle:api');
-    Route::put('programs/{id}', [ProgramController::class, 'update'])->middleware('throttle:api');
-    Route::delete('programs/{id}', [ProgramController::class, 'destroy'])->middleware('throttle:api');
+    Route::put('programs/{id}', [ProgramController::class, 'update'])->where('id', '[a-z0-9\-]+')->middleware('throttle:api');
+    Route::delete('programs/{id}', [ProgramController::class, 'destroy'])->where('id', '[a-z0-9\-]+')->middleware('throttle:api');
 
     Route::post('partners', [PartnerController::class, 'store'])->middleware('throttle:api');
     Route::delete('partners/{id}', [PartnerController::class, 'destroy'])

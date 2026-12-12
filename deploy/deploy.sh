@@ -272,12 +272,16 @@ recover_app() {
     elif [ "$DOWN_ATTEMPTED" = "1" ]; then
         note "trap: migrasi BELUM selesai — aplikasi DIBIARKAN dalam maintenance mode"
         note "      skema mungkin setengah jalan. Pulihkan:"
-        note "      ssh $TARGET \"cd $DEST && sudo -u $WEB_USER $PHP_BIN artisan migrate --force && sudo -u $WEB_USER $PHP_BIN artisan up\""
+        note "      ssh $TARGET \"cd $DEST && sudo -u '$WEB_USER' $PHP_BIN artisan migrate --force && sudo -u '$WEB_USER' $PHP_BIN artisan up\""
         note "      atau restore arsip dmi-backup terakhir (deploy/BACKUP-RESTORE.md)."
         if [ "$WORKERS_STOPPED" = "1" ]; then
             note "      worker/scheduler tetap berhenti — nyalakan lagi setelah pemulihan:"
             note "      ssh $TARGET \"systemctl start dmi-queue-worker dmi-scheduler.timer\""
         fi
+    elif [ "$WORKERS_STOPPED" = "1" ]; then
+        note "trap: worker/scheduler masih berhenti — menyalakan ulang"
+        ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer >/dev/null 2>&1 || true" || true
+        WORKERS_STOPPED=0
     fi
     exit "$rc"
 }
@@ -341,6 +345,11 @@ if [ "$WORKERS_STOPPED" = "1" ]; then
     ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer"
     WORKERS_STOPPED=0
 fi
+
+# Window HUNT-BACKEND-W21-04 sudah lewat (worker hidup lagi di atas) — matikan
+# trap recovery supaya EXIT normal sesudahnya tidak menyentuh apa pun.
+trap - EXIT
+
 
 say "6. Smoke test"
 STATUS="$(ssh "$TARGET" "curl -s -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/")"

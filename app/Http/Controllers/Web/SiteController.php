@@ -100,11 +100,28 @@ class SiteController extends Controller
 
     public function program(string $id): View
     {
+        if (preg_match('/^[a-z0-9\-]+$/', $id) !== 1) {
+            abort(404);
+        }
+
         $program = Cache::remember(
             'dmi:public:program:'.$id.':v1',
             self::CACHE_TTL_SECONDS,
-            static fn (): Program => Program::query()->active()->with('batches')->findOrFail($id)
+            static function () use ($id): Program {
+                $program = Program::query()->active()->with('batches')->findOrFail($id);
+
+                if ($program->getAttribute('id') !== $id) {
+                    abort(404);
+                }
+
+                return $program;
+            }
         );
+
+        if ($program->getAttribute('id') !== $id) {
+            Cache::forget('dmi:public:program:'.$id.':v1');
+            abort(404);
+        }
 
         return view('site.program', [
             'program' => $program,
@@ -150,9 +167,9 @@ class SiteController extends Controller
             }
 
             if (! $blockedByChallenge) {
-                $certificate = Certificate::query()
-                    ->where('cert_id', trim((string) $raw)) // MARIA-P2-12: kolasi ci
-                    ->first();
+                $certificate = preg_match('/^[A-Z0-9\-]+$/', $raw) === 1
+                    ? Certificate::query()->where('cert_id', $raw)->first()
+                    : null;
 
                 // Dihitung untuk SETIAP pencarian, bukan hanya yang gagal:
                 // kalau hanya miss yang dihitung, penebak yang menemukan ID

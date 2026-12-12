@@ -46,7 +46,7 @@ abstract class TestCase extends BaseTestCase
      */
     protected static function guardTestDatabaseSafety(): void
     {
-        if (strtolower((string) app()->environment()) === 'production') {
+        if (strtolower(trim((string) app()->environment())) === 'production') {
             throw new \RuntimeException(
                 'TestCase menolak jalan di APP_ENV=production — RefreshDatabase akan migrate:fresh database produksi.'
             );
@@ -74,12 +74,29 @@ abstract class TestCase extends BaseTestCase
             return $rawName;
         }
 
+        $url = (string) $connection['url'];
+        $query = [];
+        parse_str((string) (parse_url($url, PHP_URL_QUERY) ?? ''), $query);
+        $path = parse_url($url, PHP_URL_PATH);
+
+        if (isset($query['database']) && is_string($query['database']) && $query['database'] !== '') {
+            return $query['database'];
+        }
+
+        if (! is_string($path) || $path === '' || $path === '/') {
+            return '';
+        }
+
         $parsed = (new \Illuminate\Database\ConfigurationUrlParser)->parseConfiguration([
-            'url' => (string) $connection['url'],
+            'url' => $url,
             'database' => $rawName,
         ]);
 
-        return (string) ($parsed['database'] ?? '');
+        if (! isset($parsed['database']) || $parsed['database'] === '') {
+            return '';
+        }
+
+        return (string) $parsed['database'];
     }
 
     /**

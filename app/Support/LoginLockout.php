@@ -78,21 +78,23 @@ final class LoginLockout
         }
         $email = strtr($email, $specialMap);
 
-        if (class_exists(\Transliterator::class)) {
-            $fold = \Transliterator::create('NFD; [:Nonspacing Mark:] Remove; NFC');
-            if ($fold instanceof \Transliterator) {
-                $email = (string) $fold->transliterate($email);
-            }
-        } else {
-            $stripped = preg_replace(
-                '/[\x{0300}-\x{036F}\x{1AB0}-\x{1AFF}\x{1DC0}-\x{1DFF}\x{20D0}-\x{20FF}\x{FE20}-\x{FE2F}]/u',
-                '',
-                $email
-            );
-            if ($stripped !== null) {
-                $email = $stripped;
+        if (class_exists(\Normalizer::class)) {
+            $decomposed = \Normalizer::normalize($email, \Normalizer::FORM_D);
+            if ($decomposed !== false) {
+                $email = $decomposed;
             }
         }
+
+        $stripped = preg_replace(
+            '/[\x{0300}-\x{036F}\x{0483}-\x{0489}\x{0591}-\x{05BD}\x{05BF}\x{05C1}-\x{05C2}\x{05C4}-\x{05C7}\x{0610}-\x{061A}\x{064B}-\x{065F}\x{0670}\x{06D6}-\x{06DC}\x{06DF}-\x{06E4}\x{06E7}-\x{06E8}\x{06EA}-\x{06ED}\x{0711}\x{0730}-\x{074A}\x{07A6}-\x{07B0}\x{07EB}-\x{07F3}\x{0816}-\x{0828}\x{0859}-\x{085B}\x{0890}-\x{0891}\x{0898}-\x{089F}\x{08CA}-\x{0902}\x{093A}\x{093C}\x{0941}-\x{0948}\x{094D}\x{0951}-\x{0957}\x{0962}-\x{0963}\x{0981}\x{09BC}\x{09C1}-\x{09C4}\x{09CD}\x{09E2}-\x{09E3}\x{09FE}\x{0A01}-\x{0A02}\x{0A3C}\x{0A41}-\x{0A42}\x{0A47}-\x{0A48}\x{0A4B}-\x{0A4D}\x{0A51}\x{0A70}-\x{0A71}\x{0A75}\x{0A81}-\x{0A82}\x{0ABC}\x{0AC1}-\x{0AC5}\x{0AC7}-\x{0AC8}\x{0ACD}\x{0AE2}-\x{0AE3}\x{0B01}\x{0B3C}\x{0B3F}\x{0B41}-\x{0B44}\x{0B4D}\x{0B56}\x{0B62}-\x{0B63}\x{0B82}\x{0BC0}\x{0BCD}\x{0C3E}-\x{0C40}\x{0C46}-\x{0C48}\x{0C4A}-\x{0C4D}\x{0C55}-\x{0C56}\x{0C62}-\x{0C63}\x{0C81}\x{0CBC}\x{0CBF}\x{0CC6}\x{0CCC}-\x{0CCD}\x{0CE2}-\x{0CE3}\x{0D01}\x{0D41}-\x{0D44}\x{0D4D}\x{0D62}-\x{0D63}\x{0DCA}\x{0DD2}-\x{0DD4}\x{0DD6}\x{0E47}-\x{0E4B}\x{0E4E}\x{0EC8}-\x{0ECB}\x{0F18}-\x{0F19}\x{0F35}\x{0F37}\x{0F39}\x{0F71}-\x{0F7E}\x{0F80}-\x{0F84}\x{0F86}-\x{0F87}\x{0F8D}-\x{0F97}\x{0F99}-\x{0FBC}\x{0FC6}\x{102D}-\x{1030}\x{1032}-\x{1037}\x{1039}-\x{103A}\x{103D}-\x{103E}\x{1058}-\x{1059}\x{105E}-\x{1060}\x{1071}-\x{1074}\x{1082}\x{1085}-\x{1086}\x{108D}\x{109D}\x{135D}-\x{135F}\x{1712}-\x{1714}\x{1732}-\x{1734}\x{1752}-\x{1753}\x{1772}-\x{1773}\x{17B4}-\x{17B5}\x{17B7}-\x{17BD}\x{17C6}\x{17C9}-\x{17D3}\x{17DD}\x{180B}-\x{180E}\x{18A9}\x{1920}-\x{1922}\x{1927}-\x{1928}\x{1932}\x{1939}-\x{193B}\x{1A17}-\x{1A18}\x{1A1B}\x{1A56}\x{1A58}-\x{1A5E}\x{1A60}\x{1A62}\x{1A65}-\x{1A6C}\x{1A73}-\x{1A7C}\x{1A7F}\x{1AB0}-\x{1AFF}\x{1B00}-\x{1B03}\x{1B34}\x{1B36}-\x{1B3A}\x{1B3C}\x{1B42}\x{1B6B}-\x{1B73}\x{1B80}-\x{1B81}\x{1BA2}-\x{1BA5}\x{1BA8}-\x{1BA9}\x{1BAB}\x{1BE6}\x{1BE8}-\x{1BE9}\x{1BED}\x{1BEF}-\x{1BF1}\x{1C2C}-\x{1C33}\x{1C36}-\x{1C37}\x{1CED}\x{1CF4}\x{1CF8}-\x{1CF9}\x{1DC0}-\x{1DFF}\x{200C}-\x{200D}\x{20D0}-\x{20F0}\x{2CEF}-\x{2CF1}\x{2D7F}\x{2DE0}-\x{2DFF}\x{302A}-\x{302D}\x{3099}-\x{309A}\x{A66F}-\x{A672}\x{A674}-\x{A67D}\x{A69E}-\x{A69F}\x{A6F0}-\x{A6F1}\x{A802}\x{A806}\x{A80B}\x{A825}-\x{A826}\x{A8C4}\x{A8E0}-\x{A8F1}\x{A8FF}\x{A926}-\x{A92D}\x{A947}-\x{A951}\x{A980}-\x{A982}\x{A9B3}\x{A9B6}-\x{A9B9}\x{A9BC}\x{A9E5}\x{AA29}-\x{AA2E}\x{AA31}-\x{AA32}\x{AA35}-\x{AA36}\x{AA43}\x{AA4C}\x{AA7C}\x{AAB0}\x{AAB2}-\x{AAB4}\x{AAB7}-\x{AAB8}\x{AABE}-\x{AABF}\x{AAC1}\x{AAC4}-\x{AAC5}\x{AAC7}-\x{AAC9}\x{AAEC}-\x{AAED}\x{AAF6}\x{ABE5}\x{ABE8}\x{ABED}\x{FB1E}\x{FE00}-\x{FE0F}\x{FE20}-\x{FE2F}]/u',
+            '',
+            $email
+        );
+        if ($stripped !== null) {
+            $email = $stripped;
+        }
+
+        $email = self::foldNonAsciiDigits($email);
 
         $email = strtr($email, [
             "\u{200B}" => '', "\u{200C}" => '', "\u{200D}" => '',
@@ -123,6 +125,9 @@ final class LoginLockout
             "\u{FB00}" => 'ff', "\u{FB01}" => 'fi', "\u{FB02}" => 'fl',
             "\u{FB03}" => 'ffi', "\u{FB04}" => 'ffl',
             "\u{FB05}" => 'st', "\u{FB06}" => 'st',
+            "\u{2776}" => '1', "\u{2777}" => '2', "\u{2778}" => '3', "\u{2779}" => '4',
+            "\u{277A}" => '5', "\u{277B}" => '6', "\u{277C}" => '7', "\u{277D}" => '8',
+            "\u{277E}" => '9', "\u{277F}" => '10',
             "\u{00AA}" => 'a', "\u{00BA}" => 'o',
         ];
     }
@@ -176,6 +181,31 @@ final class LoginLockout
             "\u{0178}" => 'Y', "\u{0179}" => 'Z', "\u{017A}" => 'z',
             "\u{017B}" => 'Z', "\u{017C}" => 'z', "\u{017E}" => 'z',
         ];
+    }
+
+    private static function foldNonAsciiDigits(string $value): string
+    {
+        static $starts = [
+            0x0660, 0x06F0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66,
+            0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0E50, 0x0ED0, 0x0F20,
+            0x1040, 0x17E0, 0x1810, 0x1946, 0xFF10,
+        ];
+
+        return preg_replace_callback(
+            '/[\x{0660}-\x{0669}\x{06F0}-\x{06F9}\x{0966}-\x{096F}\x{09E6}-\x{09EF}\x{0A66}-\x{0A6F}\x{0AE6}-\x{0AEF}\x{0B66}-\x{0B6F}\x{0BE7}-\x{0BEF}\x{0C66}-\x{0C6F}\x{0CE6}-\x{0CEF}\x{0D66}-\x{0D6F}\x{0E50}-\x{0E59}\x{0ED0}-\x{0ED9}\x{0F20}-\x{0F29}\x{1040}-\x{1049}\x{17E0}-\x{17E9}\x{1810}-\x{1819}\x{1946}-\x{194F}\x{FF10}-\x{FF19}]/u',
+            static function (array $m) use ($starts): string {
+                $cp = mb_ord($m[0], 'UTF-8');
+
+                foreach ($starts as $start) {
+                    if ($cp >= $start && $cp < $start + 10) {
+                        return (string) ($cp - $start);
+                    }
+                }
+
+                return $m[0];
+            },
+            $value
+        ) ?? $value;
     }
 
     private static function failKey(string $email): string

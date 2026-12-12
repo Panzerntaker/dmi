@@ -26,7 +26,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', [SiteController::class, 'home'])->name('home');
 Route::get('/katalog', [SiteController::class, 'katalog'])->name('katalog');
-Route::get('/katalog/{program}', [SiteController::class, 'program'])->name('program');
+Route::get('/katalog/{program}', [SiteController::class, 'program'])
+    ->where('program', '[a-z0-9\-]+')
+    ->name('program');
 Route::get('/verifikasi', [SiteController::class, 'verifikasi'])
     // Kuota yang sama dengan /api/certificates: mencegah panen registry lewat
     // halaman HTML saat endpoint JSON sedang dibatasi.
