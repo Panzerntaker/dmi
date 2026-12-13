@@ -47,6 +47,13 @@ Route::post('/daftar', [RegistrationController::class, 'store'])
     ->middleware(['auth', 'verified.if_enforced', 'throttle:registrations'])
     ->name('daftar.store');
 
+// Wave-27: captcha pendaftaran wajib. Web me-refresh tantangan lewat endpoint
+// ini (auth:null user -> 401 JSON dari controller karena route ini bukan
+// redirect form); API memakai GET /api/registrations/challenge.
+Route::get('/daftar/captcha', [RegistrationController::class, 'captcha'])
+    ->middleware(['auth', 'verified.if_enforced', 'throttle:registrations'])
+    ->name('daftar.captcha');
+
 // Tidak ada halaman GET /daftar: formulir pendaftaran hidup di /katalog dan
 // /katalog/{program} sebagai modal. Sebelumnya GET /daftar jatuh ke 405 dan
 // pengunjung yang mengetik/menyimpan URL itu melihat halaman error mentah.

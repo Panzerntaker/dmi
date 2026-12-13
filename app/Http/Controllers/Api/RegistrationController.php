@@ -10,7 +10,10 @@ use App\Models\Registration;
 use App\Services\BatchScheduleService;
 use App\Services\RegistrationIntakeService;
 use App\Services\SeatQuotaService;
+use App\Services\VerificationSecurityService;
 use App\Support\DbRetry;
+use App\Support\MailBudget;
+use App\Jobs\SendRegistrationEnrolledEmailJob;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -39,7 +42,22 @@ class RegistrationController extends Controller
         private readonly RegistrationIntakeService $intake,
         private readonly SeatQuotaService $seats,
         private readonly BatchScheduleService $schedule,
+        private readonly VerificationSecurityService $captcha,
+        private readonly MailBudget $mailBudget,
     ) {
+    }
+
+    /**
+     * GET /api/registrations/challenge (auth) — tantangan captcha pendaftaran.
+     */
+    public function challenge(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if ($user === null) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        return response()->json($this->captcha->makeRegistrationChallenge((string) $user->uid, (string) ($request->ip() ?: '127.0.0.1')));
     }
 
     /**
@@ -47,6 +65,13 @@ class RegistrationController extends Controller
      */
     public function store(RegistrationRequest $request): JsonResponse
     {
+        $user = $request->user();
+        if ($user === null || ! $this->captcha->verifyRegistrationChallenge($request, (string) $user->uid)) {
+            throw ValidationException::withMessages([
+                '_challenge' => 'Verifikasi anti-bot tidak valid atau sudah kedaluwarsa. Minta tantangan baru lalu coba lagi.',
+            ]);
+        }
+
         $program = Program::query()->findOrFail($request->input('programId'));
 
         // Idempotency: tombol submit ganda / retry jaringan mengirim header yang
@@ -242,6 +267,8 @@ class RegistrationController extends Controller
 
         Registration::query()->where('reg_code', $regCode)->firstOrFail();
 
+        $previousStatusForMail = '';
+        $becameEnrolled = false;
         // Seluruh pembacaan status + akuntansi kursi terjadi DI DALAM transaksi
         // dengan lockForUpdate(). Dulu status dibaca di luar transaksi tanpa
         // lock, sehingga dua admin yang memperbarui baris yang sama bersamaan
@@ -251,7 +278,8 @@ class RegistrationController extends Controller
         // W26-C-02: reaktivasi/pindah batch admin bisa menabrak
         // uniq_reg_active_email — seragamkan ke 422 seperti intake.
         try {
-            $registration = DbRetry::run(fn (): Registration => DB::transaction(function () use ($data, $regCode): Registration {
+            $registration = DbRetry::run(function () use ($data, $regCode, &$previousStatusForMail): Registration {
+            return DB::transaction(function () use ($data, $regCode, &$previousStatusForMail): Registration {
             // MARIA-P1-5: batch dulu (batch lama + tujuan bila pindah), baru registrasi.
             $peek = Registration::query()->whereKey($regCode)->firstOrFail();
             $this->seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
@@ -329,6 +357,8 @@ class RegistrationController extends Controller
 
             $locked->save();
 
+            $previousStatusForMail = $previousStatus;
+
             $heldBefore = in_array($previousStatus, Registration::HOLDING_STATUSES, true);
             $heldAfter = in_array($locked->status, Registration::HOLDING_STATUSES, true);
 
@@ -360,7 +390,8 @@ class RegistrationController extends Controller
             }
 
             return $locked;
-        }));
+            });
+        });
         } catch (QueryException $e) {
             if (! Registration::isDuplicateActiveEmail($e)) {
                 throw $e;
@@ -369,6 +400,15 @@ class RegistrationController extends Controller
             throw ValidationException::withMessages([
                 'email' => 'Email peserta sudah terdaftar aktif pada jadwal tersebut. Batalkan pendaftaran aktifnya lebih dulu, atau gunakan email lain.',
             ]);
+        }
+
+        $becameEnrolled = $registration->status === Registration::STATUS_PAID
+            && $previousStatusForMail !== '' && $previousStatusForMail !== Registration::STATUS_PAID;
+        if ($becameEnrolled) {
+            // Transaksi sudah commit di DbRetry::run di atas; dispatch langsung
+            // di sini setara afterCommit dan tetap benar di dalam test yang
+            // membungkus transaksi luar (RefreshDatabase).
+            SendRegistrationEnrolledEmailJob::dispatchAfterCommit($registration->refresh(), $this->mailBudget);
         }
 
         return response()->json(new RegistrationResource($registration->refresh()));

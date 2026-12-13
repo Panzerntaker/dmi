@@ -35,7 +35,7 @@ class SeatHoldAndLockoutTest extends TestCase
 
     private function regAs(User $user, array $payload): \Illuminate\Testing\TestResponse
     {
-        return $this->actingAs($user, 'sanctum')->postJson('/api/registrations', $payload);
+        return $this->actingAs($user, 'sanctum')->postJson('/api/registrations', array_merge($payload, $this->solvedRegistrationCaptcha((string) $user->uid)));
     }
 
     private function payload(array $overrides = []): array

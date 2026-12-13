@@ -17,6 +17,8 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
  */
 abstract class TestCase extends BaseTestCase
 {
+    protected bool $registrationCaptchaDisabled = false;
+
     /**
      * W20-P1-TESTGUARD-RUNS-AFTER-MIGRATE: guard HARUS jalan sebelum
      * RefreshDatabase menyentuh DB. `setUp()` milik framework memanggil
@@ -102,6 +104,84 @@ abstract class TestCase extends BaseTestCase
     /**
      * Seed katalog program, daftar mitra + registry sertifikat (tanpa akun admin).
      */
+    /**
+     * @return array{_challenge_token: string, _challenge_answer: string}
+     */
+    protected function solvedRegistrationCaptcha(string $userUid, string $ip = '127.0.0.1'): array
+    {
+        $challenge = app(\App\Services\VerificationSecurityService::class)
+            ->makeRegistrationChallenge($userUid, $ip);
+        $this->assertSame('pow', $challenge['mode'], 'Wave-27 registration captcha must use HMAC PoW fallback in tests (Turnstile not configured).');
+
+        $nonce = null;
+        $bits = (int) $challenge['difficulty'];
+        for ($n = 0; $n < 20000000; $n++) {
+            $candidate = str_pad(dechex($n), 8, '0', STR_PAD_LEFT).'00000000';
+            $hash = hash('sha256', $challenge['challenge'].$candidate);
+            $binary = '';
+            foreach (str_split(substr($hash, 0, (int) ceil($bits / 4))) as $char) {
+                $binary .= str_pad(decbin((int) hexdec($char)), 4, '0', STR_PAD_LEFT);
+            }
+            if (substr($binary, 0, $bits) === str_repeat('0', $bits)) {
+                $nonce = $candidate;
+                break;
+            }
+        }
+        $this->assertNotNull($nonce, 'PoW solver gagal menemukan nonce.');
+
+        return ['_challenge_token' => $challenge['token'], '_challenge_answer' => $nonce];
+    }
+
+    /**
+     * Wave-27: pendaftaran WAJIB captcha ter-solve (signed HMAC PoW, bukan bypass).
+     * Override hanya untuk POST registrasi yang SUDAH login; test negatif memakai
+     * {@see withoutRegistrationCaptcha()} + payload captcha eksplisit.
+     */
+    public function post($uri, array $data = [], array $headers = [])
+    {
+        return parent::post($uri, $this->dataWithSolvedRegistrationCaptcha($uri, $data, $headers), $headers);
+    }
+
+    public function postJson($uri, array $data = [], array $headers = [], $options = 0)
+    {
+        return parent::postJson($uri, $this->dataWithSolvedRegistrationCaptcha($uri, $data, $headers), $headers, $options);
+    }
+
+    protected function withoutRegistrationCaptcha(): void
+    {
+        $this->registrationCaptchaDisabled = true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $headers
+     * @return array<string, mixed>
+     */
+    private function dataWithSolvedRegistrationCaptcha($uri, array $data, array $headers): array
+    {
+        if ($this->registrationCaptchaDisabled) {
+            return $data;
+        }
+        $path = parse_url((string) $uri, PHP_URL_PATH) ?: (string) $uri;
+        $isRegistration = str_ends_with($path, '/daftar') || str_ends_with($path, '/api/registrations');
+        if (! $isRegistration || array_key_exists('_challenge_token', $data) || array_key_exists('cf-turnstile-response', $data)) {
+            return $data;
+        }
+        $user = $this->app?->make('auth')->user() ?? auth()->user() ?? auth('sanctum')->user();
+        if ($user === null) {
+            $bearer = $headers['Authorization'] ?? $this->defaultHeaders['Authorization'] ?? null;
+            if (is_string($bearer) && str_starts_with($bearer, 'Bearer ')) {
+                $token = \Laravel\Sanctum\PersonalAccessToken::findToken(trim(substr($bearer, 7)));
+                $user = $token?->tokenable;
+            }
+        }
+        if ($user === null || ! isset($user->uid)) {
+            return $data;
+        }
+
+        return array_merge($data, $this->solvedRegistrationCaptcha((string) $user->uid));
+    }
+
     protected function seedCatalog(): void
     {
         $this->seed(ProgramsSeeder::class);

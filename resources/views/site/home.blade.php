@@ -452,5 +452,6 @@
 
 @push('scripts')
     <script src="{{ asset('js/pow-solver.js') }}?v={{ filemtime(public_path('js/pow-solver.js')) }}" defer></script>
+    <script src="{{ asset('js/reg-pow-boot.js') }}?v={{ filemtime(public_path('js/reg-pow-boot.js')) }}" defer></script>
     <script src="{{ asset('js/cert-renderer.js') }}?v={{ filemtime(public_path('js/cert-renderer.js')) }}" defer></script>
 @endpush

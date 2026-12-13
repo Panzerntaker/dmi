@@ -33,6 +33,9 @@ class SiteController extends Controller
             'programs' => $programs,
             'categories' => $this->categories(),
             'stats' => $this->stats($programs),
+            'regCaptcha' => request()->user() !== null
+                ? $this->security->makeRegistrationChallenge((string) request()->user()->uid, (string) (request()->ip() ?: '127.0.0.1'))
+                : null,
         ]);
     }
 
@@ -95,6 +98,9 @@ class SiteController extends Controller
             'cat' => $cat,
             'categories' => $this->categories(),
             'catCounts' => $catCounts,
+            'regCaptcha' => request()->user() !== null
+                ? $this->security->makeRegistrationChallenge((string) request()->user()->uid, (string) (request()->ip() ?: '127.0.0.1'))
+                : null,
         ]);
     }
 
@@ -127,6 +133,9 @@ class SiteController extends Controller
             'program' => $program,
             'totalPrice' => app(\App\Services\ProgramPricingService::class)->computeTotalPrice($program),
             'affiliations' => \App\Models\Registration::AFFILIATIONS,
+            'regCaptcha' => request()->user() !== null
+                ? $this->security->makeRegistrationChallenge((string) request()->user()->uid, (string) (request()->ip() ?: '127.0.0.1'))
+                : null,
         ]);
     }
 

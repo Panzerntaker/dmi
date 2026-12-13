@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\SendRegistrationEnrolledEmailJob;
 use App\Models\Program;
 use App\Models\Registration;
 use App\Services\AuditLogger;
@@ -11,6 +12,7 @@ use App\Services\EnrolledGroupService;
 use App\Services\RegistrationExportService;
 use App\Services\SeatQuotaService;
 use App\Support\DbRetry;
+use App\Support\MailBudget;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Database\QueryException;
@@ -32,6 +34,7 @@ class RegistrationAdminController extends Controller
         private readonly RegistrationExportService $exporter,
         private readonly EnrolledGroupService $enrolledGroups,
         private readonly AuditLogger $audit,
+        private readonly MailBudget $mailBudget,
     ) {}
 
     public function registrations(Request $request): View|RedirectResponse
@@ -328,6 +331,13 @@ class RegistrationAdminController extends Controller
             ['status' => $previousStatus, 'admin_note' => $previousNote],
             ['status' => $registration->status, 'admin_note' => (string) $registration->admin_note],
         );
+
+        if ($registration->status === Registration::STATUS_PAID && $previousStatus !== Registration::STATUS_PAID) {
+            $enrolledReg = $registration->refresh();
+            DB::afterCommit(function () use ($enrolledReg): void {
+                SendRegistrationEnrolledEmailJob::dispatchAfterCommit($enrolledReg, $this->mailBudget);
+            });
+        }
 
         if ($data['status'] === Registration::STATUS_PAID && $previousStatus !== Registration::STATUS_PAID) {
             return back()->with('status', $registration->full_name.' ditandai Lunas dan dipindahkan ke Peserta Enrolled ('.$registration->batch_label.').');

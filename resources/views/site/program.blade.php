@@ -186,6 +186,20 @@
                             </label>
                         </div>
 
+                        @if (!empty($regCaptcha) && ($regCaptcha['mode'] ?? '') === 'pow')
+                            <div class="field" data-reg-pow-box
+                                 data-reg-pow-challenge="{{ $regCaptcha['challenge'] }}"
+                                 data-reg-pow-difficulty="{{ $regCaptcha['difficulty'] }}">
+                                <label for="regChallengeAnswer">{{ $regCaptcha['prompt'] }}</label>
+                                <span data-reg-pow-status style="display:block;font-size:12px;color:var(--ink-muted)">Menghitung verifikasi…</span>
+                                <input type="hidden" name="_challenge_token" value="{{ $regCaptcha['token'] }}">
+                                <input type="hidden" name="_challenge_answer" value="" data-reg-pow-answer>
+                            </div>
+                        @elseif (!empty($regCaptcha) && ($regCaptcha['mode'] ?? '') === 'turnstile')
+                            <div class="cf-turnstile" data-sitekey="{{ $regCaptcha['siteKey'] }}" data-theme="auto"></div>
+                        @endif
+                        @error('_challenge')<p style="color:var(--danger, #b42318);font-size:13px">{{ $message }}</p>@enderror
+
                         <button class="btn btn--accent" type="submit" style="width:100%" @disabled($allBatchesFinished)>Kirim pendaftaran</button>
                     </form>
                     @endauth
@@ -195,3 +209,8 @@
     </div>
 </section>
 @endsection
+
+@push('scripts')
+    <script src="{{ asset('js/pow-solver.js') }}?v={{ filemtime(public_path('js/pow-solver.js')) }}" defer></script>
+    <script src="{{ asset('js/reg-pow-boot.js') }}?v={{ filemtime(public_path('js/reg-pow-boot.js')) }}" defer></script>
+@endpush

@@ -15,9 +15,14 @@ use Illuminate\Support\Facades\Log;
  *   (atau tantangan fallback bertanda tangan HMAC bila kunci Turnstile belum diisi).
  * - Penyamaran nama pemegang sertifikat (mis. "Hans Pratama" -> "Hans P****") untuk
  *   pencarian publik anonim, sementara admin terautentikasi dan cap SHA-256 tetap utuh.
+ *
+ * Wave-27: method captcha pendaftaran (`makeRegistrationChallenge` /
+ * `verifyRegistrationChallenge`) memakai mesin fallback HMAC+PoW yang sama,
+ * diikat ke `user_uid` + action `registration`, TTL 10 menit.
  */
 class VerificationSecurityService
 {
+    public const REGISTRATION_ACTION = 'registration';
     /** Kunci cache penghitung miss global lintas IP. */
     private const GLOBAL_MISS_KEY = 'dmi:verify:global_misses';
 
@@ -387,6 +392,126 @@ class VerificationSecurityService
         }
 
         return $this->verifyFallbackChallenge($challengeToken, $challengeAnswer, $ip, $certId);
+    }
+
+    /**
+     * @return array{mode:string, challenge:string, difficulty:int, token:string, prompt:string, siteKey:string}
+     */
+    public function makeRegistrationChallenge(string $userUid, string $ip): array
+    {
+        if ($this->isTurnstileConfigured()) {
+            return [
+                'mode' => 'turnstile',
+                'challenge' => '',
+                'difficulty' => 0,
+                'token' => '',
+                'prompt' => 'Selesaikan verifikasi keamanan untuk melanjutkan.',
+                'siteKey' => $this->turnstileSiteKey(),
+            ];
+        }
+
+        $challenge = bin2hex(random_bytes(16));
+        $bits = $this->powBits($ip);
+        $payload = $this->base64UrlEncode((string) json_encode([
+            'c' => $challenge,
+            'd' => $bits,
+            'exp' => time() + 600,
+            'act' => self::REGISTRATION_ACTION,
+            'uid' => sha1($userUid),
+        ]));
+        $sig = hash_hmac('sha256', $payload, (string) config('app.key'));
+
+        return [
+            'mode' => 'pow',
+            'challenge' => $challenge,
+            'difficulty' => $bits,
+            'token' => $payload.'.'.$sig,
+            'prompt' => 'Bukti kerja anti-bot: perangkat Anda menghitung nonce SHA-256 ('.$bits.' bit).',
+            'siteKey' => '',
+        ];
+    }
+
+    public function verifyRegistrationChallenge(Request $request, string $userUid): bool
+    {
+        $ip = (string) ($request->ip() ?: '127.0.0.1');
+
+        if ($this->isTurnstileConfigured()) {
+            $rawToken = $request->input('cf-turnstile-response')
+                ?? $request->input('turnstileToken')
+                ?? $request->header('X-Turnstile-Token');
+            $token = is_string($rawToken) ? trim($rawToken) : '';
+
+            return $this->verifyTurnstileToken($token, $ip);
+        }
+
+        $rawChallengeToken = $request->input('_challenge_token')
+            ?? $request->header('X-Registration-Challenge-Token');
+        $rawChallengeAnswer = $request->input('_challenge_answer')
+            ?? $request->header('X-Registration-Challenge-Answer');
+
+        $challengeToken = is_string($rawChallengeToken) ? trim($rawChallengeToken) : '';
+        $challengeAnswer = is_string($rawChallengeAnswer) ? trim($rawChallengeAnswer) : '';
+
+        if ($challengeToken === '' || $challengeAnswer === '') {
+            return false;
+        }
+
+        return $this->verifyRegistrationFallback($challengeToken, $challengeAnswer, $userUid);
+    }
+
+    private function verifyRegistrationFallback(string $token, string $answer, string $userUid): bool
+    {
+        if (! str_contains($token, '.')) {
+            return false;
+        }
+
+        [$payload, $sig] = explode('.', $token, 2);
+        $expectedSig = hash_hmac('sha256', $payload, (string) config('app.key'));
+        if (! hash_equals($expectedSig, $sig)) {
+            return false;
+        }
+
+        $decoded = json_decode($this->base64UrlDecode($payload), true);
+        if (! is_array($decoded)) {
+            return false;
+        }
+
+        if ((int) ($decoded['exp'] ?? 0) < time()) {
+            return false;
+        }
+
+        if (! hash_equals((string) ($decoded['act'] ?? ''), self::REGISTRATION_ACTION)) {
+            return false;
+        }
+
+        if (! hash_equals((string) ($decoded['uid'] ?? ''), sha1($userUid))) {
+            return false;
+        }
+
+        $challenge = (string) ($decoded['c'] ?? '');
+        $bits = (int) ($decoded['d'] ?? 0);
+
+        if (preg_match('/^[0-9a-f]{32}$/', $challenge) !== 1 || $bits < 1 || $bits > 28) {
+            return false;
+        }
+
+        $nonce = trim($answer);
+        if (preg_match('/^[0-9a-f]{1,16}$/', $nonce) !== 1) {
+            return false;
+        }
+
+        $usedKey = 'dmi:reg:pow:used:'.hash('sha256', $token);
+        if (! Cache::add($usedKey, 1, now()->addMinutes(10))) {
+            return false;
+        }
+
+        if (! $this->powSatisfies($challenge, $nonce, $bits)) {
+            Cache::forget($usedKey);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**

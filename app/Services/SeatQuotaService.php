@@ -220,6 +220,17 @@ class SeatQuotaService
                 ->where('program_id', $programId)
                 ->where('label', $batchLabel)
                 ->first();
+
+            // W27-C-01: transisi masuk HOLDING tanpa batch = drift diam-diam
+            // (baris holding tanpa kursi terpotong, seats+held != capacity).
+            // Batch kosong (label '') memang sah untuk program placeholder
+            // "Jadwal Menyusul" — hanya label terisi yang wajib ketemu.
+            if ($batch === null && trim($batchLabel) !== '') {
+                throw ValidationException::withMessages([
+                    'status' => 'Jadwal batch tidak ditemukan untuk pendaftaran ini. Perbarui jadwal terlebih dahulu.',
+                ]);
+            }
+
             $this->claimSeat($batch);
         }
     }

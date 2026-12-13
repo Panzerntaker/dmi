@@ -24,6 +24,8 @@ class LogWebTraffic
         'key',
         '_challenge_token',
         '_challenge_answer',
+        'cf-turnstile-response',
+        'turnstileToken',
         // wave-17 H5-F01: signed URL verifikasi email membawa
         // signature+expires di query — keduanya kredensial sekali pakai.
         'signature',
