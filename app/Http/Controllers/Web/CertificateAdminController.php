@@ -370,9 +370,14 @@ class CertificateAdminController extends Controller
             'status' => ['required', Rule::in(Certificate::STATUSES)],
         ]);
 
-        $certificate = Certificate::query()->findOrFail(strtoupper($certId));
-        $certificate->status = $data['status'];
-        $certificate->save();
+        $normalizedId = strtoupper($certId);
+        $certificate = DbRetry::run(fn (): Certificate => DB::transaction(function () use ($normalizedId, $data): Certificate {
+            $locked = Certificate::query()->whereKey($normalizedId)->lockForUpdate()->firstOrFail();
+            $locked->status = $data['status'];
+            $locked->save();
+
+            return $locked;
+        }));
 
         return back()->with('status', 'Status sertifikat '.$certificate->cert_id.' menjadi '.$data['status'].'.');
     }

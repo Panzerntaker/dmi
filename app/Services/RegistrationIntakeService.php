@@ -123,7 +123,7 @@ final class RegistrationIntakeService
         // W29-BE-03: revalidasi dari snapshot terkunci — snapshot pemanggil
         // bisa basi (program dinonaktifkan / batch berakhir setelah dimuat).
         $lockedProgram = Program::query()->whereKey($program->id)->lockForUpdate()->first();
-        $this->assertProgramOpen($lockedProgram ?? $program);
+        $this->assertProgramOpen($lockedProgram);
         $this->assertBatchSelectable($program, $batchIndex);
 
         // W29-BE-01: serial per akun untuk cek lintas-kohort (cap holds &
@@ -176,9 +176,9 @@ final class RegistrationIntakeService
         ]);
     }
 
-    private function assertProgramOpen(Program $program): void
+    private function assertProgramOpen(?Program $program): void
     {
-        if (! $program->active) {
+        if ($program === null || ! $program->active) {
             throw ValidationException::withMessages([
                 'programId' => 'Program ini sedang tidak dibuka untuk pendaftaran.',
             ]);

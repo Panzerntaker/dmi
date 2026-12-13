@@ -35,6 +35,10 @@ class OrchLockoutCollationTest extends TestCase
     {
         $this->assertSameBuckets([
             ['xss@example.com', "x\u{00DF}@example.com"],
+            // mb_strtolower('ẞ') = 'ß' dan MariaDB utf8mb4_unicode_ci menyamakan 'ß' == 'ss',
+            // sehingga ẞ wajib dilipat ke 'ss' sebelum lookup agar tidak memisahkan bucket lockout.
+            ['xss@example.com', "x\u{1E9E}@example.com"],
+            ["x\u{00DF}@example.com", "x\u{1E9E}@example.com"],
             ['xoe@example.com', "x\u{0153}@example.com"],
             ['xoe@example.com', "x\u{0152}@example.com"],
             ['xs@example.com', "x\u{017F}@example.com"],
@@ -68,8 +72,6 @@ class OrchLockoutCollationTest extends TestCase
             ['xd@example.com', "x\u{00F0}@example.com"],
             ['xth@example.com', "x\u{00FE}@example.com"],
             ['xi@example.com', "x\u{0131}@example.com"],
-            ['xss@example.com', "x\u{1E9E}@example.com"],
-            ["x\u{00DF}@example.com", "x\u{1E9E}@example.com"],
             ['recon@example.com', "re\u{00AD}con@example.com"],
             ['xn@example.com', "x\u{014B}@example.com"],
             ['xf@example.com', "x\u{0192}@example.com"],

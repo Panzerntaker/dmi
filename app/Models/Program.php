@@ -67,7 +67,7 @@ class Program extends Model
     /** @return HasMany<ProgramBatch, $this> */
     public function batches(): HasMany
     {
-        return $this->hasMany(ProgramBatch::class, 'program_id', 'id')->orderBy('sort_order');
+        return $this->hasMany(ProgramBatch::class, 'program_id', 'id')->orderBy('sort_order')->orderBy('id');
     }
 
     public function scopeActive(Builder $query): Builder

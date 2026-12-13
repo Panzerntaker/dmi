@@ -188,11 +188,16 @@ class CertificateController extends Controller
             'status' => ['required', Rule::in(Certificate::STATUSES)],
         ]);
 
-        $certificate = Certificate::query()->where('cert_id', $this->normalizeId($certId))->firstOrFail();
-        $certificate->status = $data['status'];
-        $certificate->save();
+        $normalizedId = $this->normalizeId($certId);
+        $certificate = DbRetry::run(fn (): Certificate => DB::transaction(function () use ($normalizedId, $data): Certificate {
+            $locked = Certificate::query()->where('cert_id', $normalizedId)->lockForUpdate()->firstOrFail();
+            $locked->status = $data['status'];
+            $locked->save();
 
-        return response()->json(new CertificateResource($certificate->refresh()));
+            return $locked;
+        }));
+
+        return response()->json(new CertificateResource($certificate));
     }
 
     private function normalizeId(string $certId): string

@@ -113,12 +113,13 @@ final class LoginLockout
     }
 
     /**
-     * ẞ sengaja absen: kolasi membedakannya dari ß/ss.
+     * Pemetaan khusus sebelum mb_strtolower agar sejajar pelipatan kolasi MariaDB.
      */
     private static function specialFoldMap(): array
     {
         return [
             "\u{00DF}" => 'ss',
+            "\u{1E9E}" => 'ss',
             "\u{0153}" => 'oe', "\u{0152}" => 'OE',
             "\u{017F}" => 's',
             "\u{0133}" => 'ij', "\u{0132}" => 'IJ',

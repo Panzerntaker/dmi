@@ -10,6 +10,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use ZipArchive;
 
 /**
@@ -18,6 +19,8 @@ use ZipArchive;
  */
 class CertificateBundleService
 {
+    public const MAX_EXPORT_ROWS = 5000;
+
     public function __construct(
         private readonly VerificationSecurityService $security,
     ) {}
@@ -117,6 +120,15 @@ class CertificateBundleService
         $fullPath = $disk->path($relativePath);
         File::ensureDirectoryExists(dirname($fullPath));
 
+        // Batas aman agar ekspor sinkron tidak terpotong timeout PHP-FPM 30 dtk.
+        if ($certificates instanceof Builder) {
+            if ((clone $certificates)->limit(self::MAX_EXPORT_ROWS + 1)->count() > self::MAX_EXPORT_ROWS) {
+                throw ValidationException::withMessages([
+                    'batch' => 'Jumlah sertifikat melebihi batas ekspor langsung (' . self::MAX_EXPORT_ROWS . ' baris). Persempit filter batch atau pencarian.',
+                ]);
+            }
+        }
+
         // Normalisasi ke iterable lazy: Builder -> lazy() (chunked id,
         // urutan pemanggil dipertahankan + cert_id penstabil); Collection/
         // iterable -> apa adanya (kompat pemanggil lama/test).
@@ -164,6 +176,11 @@ class CertificateBundleService
             fwrite($csvHandle, "\xEF\xBB\xBF");
             $this->writeCsvHeader($csvHandle);
             foreach ($source as $cert) {
+                if ($count >= self::MAX_EXPORT_ROWS) {
+                    throw ValidationException::withMessages([
+                        'batch' => 'Jumlah sertifikat melebihi batas ekspor langsung (' . self::MAX_EXPORT_ROWS . ' baris). Persempit filter batch atau pencarian.',
+                    ]);
+                }
                 $row = $toRecord($cert);
                 $count++;
                 if ($count === 1) {
@@ -209,6 +226,7 @@ class CertificateBundleService
         stream_copy_to_stream($manifestHandle, $mh);
         fwrite($mh, "\n}\n");
         fclose($mh);
+        $mh = null;
         fclose($manifestHandle);
         $manifestHandle = null;
         fflush($csvHandle);
@@ -226,7 +244,15 @@ class CertificateBundleService
             'relativePath' => $relativePath,
             'count' => $count,
         ];
+        } catch (\Throwable $e) {
+            if (is_file($fullPath)) {
+                @unlink($fullPath);
+            }
+            throw $e;
         } finally {
+            if (isset($mh) && is_resource($mh)) {
+                fclose($mh);
+            }
             if (isset($csvHandle) && is_resource($csvHandle)) {
                 fclose($csvHandle);
             }
