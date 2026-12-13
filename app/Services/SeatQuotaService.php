@@ -225,7 +225,8 @@ class SeatQuotaService
             // (baris holding tanpa kursi terpotong, seats+held != capacity).
             // Batch kosong (label '') memang sah untuk program placeholder
             // "Jadwal Menyusul" — hanya label terisi yang wajib ketemu.
-            if ($batch === null && trim($batchLabel) !== '') {
+            $isPlaceholder = trim($batchLabel) === '' || trim($batchLabel) === 'Jadwal Menyusul';
+            if ($batch === null && ! $isPlaceholder) {
                 throw ValidationException::withMessages([
                     'status' => 'Jadwal batch tidak ditemukan untuk pendaftaran ini. Perbarui jadwal terlebih dahulu.',
                 ]);

@@ -325,7 +325,7 @@ class OrchWave27RegistrationCaptchaTest extends TestCase
         $placeholder = Registration::query()->create([
             'reg_code' => 'DMI-REG-202612-BI-PLACEH1',
             'program_id' => 'bi-analyst',
-            'batch_label' => '',
+            'batch_label' => 'Jadwal Menyusul',
             'name' => 'Peserta Placeholder',
             'full_name' => 'Peserta Placeholder',
             'program_title' => 'Data Analyst',
@@ -341,5 +341,57 @@ class OrchWave27RegistrationCaptchaTest extends TestCase
         $this->actingAs($admin, 'sanctum')
             ->patchJson('/api/registrations/'.$placeholder->reg_code, ['status' => 'confirmed'])
             ->assertOk();
+    }
+
+    public function test_api_idempotency_retry_returns_cached_without_new_captcha(): void
+    {
+        $user = $this->account('idem.retry@example.com');
+        $key = 'w27-idem-'.bin2hex(random_bytes(4));
+
+        $first = $this->actingAs($user, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/registrations', $this->payload($user))
+            ->assertCreated();
+        $regCode = $first->json('data.regCode');
+
+        $this->withoutRegistrationCaptcha();
+        $this->actingAs($user, 'sanctum')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson('/api/registrations', $this->payload($user))
+            ->assertCreated()
+            ->assertJsonPath('data.regCode', $regCode);
+        $this->assertSame(1, Registration::query()->count());
+    }
+
+    public function test_enrolled_dispatch_failure_refunds_budget_and_does_not_throw(): void
+    {
+        config(['mail.delivery_configured' => true, 'dmi.mail_daily_budget' => 450]);
+        $budget = app(MailBudget::class);
+        Cache::forget($budget->key());
+
+        $user = $this->account('dispatch.fail@example.com');
+        $this->actingAs($user, 'sanctum')->postJson('/api/registrations', $this->payload($user))->assertCreated();
+        $registration = Registration::query()->firstOrFail();
+
+        Queue::fake();
+        $before = $budget->used();
+        Queue::shouldReceive('push')->andThrow(new \RuntimeException('queue down simulated'));
+        // dispatchAfterCommit must swallow queue failure, refund, never throw.
+        SendRegistrationEnrolledEmailJob::dispatchAfterCommit($registration, $budget);
+        $this->assertSame($before, $budget->used());
+    }
+
+    public function test_guest_web_registration_redirect_carries_notice(): void
+    {
+        $this->post('/daftar', [
+            'programId' => 'bi-analyst',
+            'batchIndex' => 0,
+            'name' => 'Tamu Wave27',
+            'email' => 'tamu.w27@example.com',
+            'phone' => '081234567890',
+            'affiliation' => 'Umum',
+            'consent' => '1',
+        ])->assertRedirect('/masuk')->assertSessionHas('status');
+        $this->assertSame(0, Registration::query()->count());
     }
 }

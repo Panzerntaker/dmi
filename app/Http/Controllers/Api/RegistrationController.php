@@ -66,7 +66,7 @@ class RegistrationController extends Controller
     public function store(RegistrationRequest $request): JsonResponse
     {
         $user = $request->user();
-        if ($user === null || ! $this->captcha->verifyRegistrationChallenge($request, (string) $user->uid)) {
+        if ($user === null) {
             throw ValidationException::withMessages([
                 '_challenge' => 'Verifikasi anti-bot tidak valid atau sudah kedaluwarsa. Minta tantangan baru lalu coba lagi.',
             ]);
@@ -74,14 +74,21 @@ class RegistrationController extends Controller
 
         $program = Program::query()->findOrFail($request->input('programId'));
 
-        // Idempotency: tombol submit ganda / retry jaringan mengirim header yang
-        // sama dan harus mendapat hasil yang sama, bukan dua pendaftaran.
+        // Idempotency dicek SEBELUM captcha dikonsumsi: retry jaringan sah yang
+        // membawa Idempotency-Key sama harus mendapat 201 cached, bukan 422
+        // replay (token PoW single-use sudah terbakar di request pertama).
         $idempotencyKey = $this->idempotencyKey($request);
         if ($idempotencyKey !== null) {
             $cached = Cache::get($idempotencyKey);
             if (is_array($cached)) {
                 return response()->json($cached, 201);
             }
+        }
+
+        if (! $this->captcha->verifyRegistrationChallenge($request, (string) $user->uid)) {
+            throw ValidationException::withMessages([
+                '_challenge' => 'Verifikasi anti-bot tidak valid atau sudah kedaluwarsa. Minta tantangan baru lalu coba lagi.',
+            ]);
         }
 
         // wave-17 H2-F1: serialisasi kunci+payload identik — tanpa lock,

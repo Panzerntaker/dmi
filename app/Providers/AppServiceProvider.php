@@ -195,6 +195,21 @@ class AppServiceProvider extends ServiceProvider
             return $limits;
         });
 
+        RateLimiter::for('registration-challenge', function (Request $request): array {
+            $ip = (string) $request->ip();
+            $allowlisted = in_array($ip, (array) config('dmi.registration_ip_allowlist', []), true);
+            $limits = [
+                Limit::perMinute($allowlisted ? 30 : 10)->by('regchal:ipmin:'.$ip),
+                Limit::perHour($allowlisted ? 1000 : 120)->by('regchal:ip:'.$ip),
+            ];
+            $user = $request->user();
+            if ($user !== null) {
+                $limits[] = Limit::perMinute(10)->by('regchal:uidmin:'.$user->uid);
+                $limits[] = Limit::perHour(60)->by('regchal:uid:'.$user->uid);
+            }
+            return $limits;
+        });
+
         // Penautan pendaftaran tamu lewat kode: kode baru tidak bisa ditebak,
         // tetapi kode LAMA (4 digit) masih ada di database. Batasi percobaan
         // per akun dan per IP supaya kode lama tidak bisa dienumerasi.

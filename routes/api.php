@@ -53,7 +53,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     // user_uid-nya lalu mengirim _challenge_token/_challenge_answer (atau
     // cf-turnstile-response bila Turnstile dikonfigurasi) bersama POST.
     Route::get('registrations/challenge', [RegistrationController::class, 'challenge'])
-        ->middleware(['verified.if_enforced', 'throttle:registrations']);
+        ->middleware(['verified.if_enforced', 'throttle:registration-challenge']);
     // Saat verifikasi email diaktifkan, riwayat pendaftaran hanya untuk
     // akun yang emailnya terbukti (middleware ini no-op selama MAIL_MAILER=log).
     Route::get('registrations/me', [RegistrationController::class, 'mine'])

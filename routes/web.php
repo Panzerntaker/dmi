@@ -44,14 +44,14 @@ Route::post('/daftar', [RegistrationController::class, 'store'])
     // Wave-26 keputusan owner: pendaftaran WAJIB punya akun (login + email
     // terverifikasi bila enforced). Tamu ditolak middleware `auth` ke /masuk.
     // `registrations` = 3/jam per email + 10/jam per IP + 2/menit per IP.
-    ->middleware(['auth', 'verified.if_enforced', 'throttle:registrations'])
+    ->middleware(['guest.notice', 'auth', 'verified.if_enforced', 'throttle:registrations'])
     ->name('daftar.store');
 
 // Wave-27: captcha pendaftaran wajib. Web me-refresh tantangan lewat endpoint
 // ini (auth:null user -> 401 JSON dari controller karena route ini bukan
 // redirect form); API memakai GET /api/registrations/challenge.
 Route::get('/daftar/captcha', [RegistrationController::class, 'captcha'])
-    ->middleware(['auth', 'verified.if_enforced', 'throttle:registrations'])
+    ->middleware(['guest.notice', 'auth', 'verified.if_enforced', 'throttle:registration-challenge'])
     ->name('daftar.captcha');
 
 // Tidak ada halaman GET /daftar: formulir pendaftaran hidup di /katalog dan

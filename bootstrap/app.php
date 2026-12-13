@@ -37,6 +37,18 @@ return Application::configure(basePath: dirname(__DIR__))
         // kedaluwarsa, dan cookie remember-me lama bisa menghidupkan sesi baru.
         // Middleware Laravel ini membandingkan `password_hash_web` di sesi
         // dengan hash user sekarang, lalu logout bila berbeda.
+        $middleware->priority([
+            \App\Http\Middleware\RedirectGuestToLoginWithNotice::class,
+            \Illuminate\Cookie\Middleware\EncryptCookies::class,
+            \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+            \Illuminate\Session\Middleware\StartSession::class,
+            \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+            \Illuminate\Session\Middleware\AuthenticateSession::class,
+            \Illuminate\Auth\Middleware\Authenticate::class,
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            \Illuminate\Auth\Middleware\Authorize::class,
+        ]);
+
         $middleware->appendToGroup('web', App\Http\Middleware\BindSessionToPassword::class);
 
         $middleware->alias([
@@ -48,6 +60,7 @@ return Application::configure(basePath: dirname(__DIR__))
             // ditegakkan bila mailer benar-benar mengirim email; lihat
             // EnsureEmailVerifiedWhenEnforced.
             'verified.if_enforced' => App\Http\Middleware\EnsureEmailVerifiedWhenEnforced::class,
+            'guest.notice' => App\Http\Middleware\RedirectGuestToLoginWithNotice::class,
             // Kemampuan token Sanctum (OPFOR120-01): rute admin API wajib
             // abilities `admin`/`*`; token sempit milik admin ditolak 403.
             'token.ability' => App\Http\Middleware\EnsureTokenAbility::class,

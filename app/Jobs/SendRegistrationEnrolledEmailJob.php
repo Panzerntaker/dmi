@@ -79,6 +79,12 @@ class SendRegistrationEnrolledEmailJob implements ShouldQueue
             return;
         }
 
-        self::dispatch($registration->reg_code, $token);
+        try {
+            self::dispatch($registration->reg_code, $token);
+        } catch (\Throwable $e) {
+            $budget->refund($token);
+            report($e);
+            Log::warning('enrolled email dispatch failed, budget refunded', ['reg_code' => $registration->reg_code]);
+        }
     }
 }
