@@ -38,7 +38,9 @@ class CertificateBundleService
         // wave-18 L3-DUGAAN-1: tambahkan zero-width/Unicode whitespace
         // (U+200B ZWSP, U+FEFF, U+0085 NEL, U+202E bidi) ke kelas prefix —
         // hardening murah untuk sel yang diawali karakter tak-tampak.
-        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|\x{200B}|[\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}])*?[=+\-@|%]/u', $text) === 1) {
+        // W33-SEC-01: LRM/RLM/U+2060/soft-hyphen + seluruh rentang bidi
+        // U+202A..U+202E ikut prefix (sebelumnya klaim komentar > regex).
+        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|\x{200B}|\x{00AD}|\x{200E}|\x{200F}|\x{2060}|[\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}])*?[=+\-@|%]/u', $text) === 1) {
             return "'".$text;
         }
 

@@ -10,6 +10,7 @@ use App\Services\ProgramDeletionGuard;
 use App\Services\SeatQuotaService;
 use App\Support\DbRetry;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,10 @@ class ProgramAdminController extends Controller
         // varchar(100) di MySQL strict, atau exception event `saved` ->
         // flushPublicCache) meninggalkan program yatim tanpa batch yang
         // sudah ter-commit, dan retry id yang sama kemudian 422 unique.
+        // W33-BE-04: DbRetry TIDAK me-retry 1062/23000, jadi race unique-id
+        // antara validasi `unique` dan insert harus dipetakan ke 422,
+        // bukan 500 (pola sama AdminAccessController).
+        try {
         DbRetry::run(fn () => DB::transaction(function () use ($data, $schemeLabel, $catLabel): void {
             $program = Program::create([
                 'id' => $data['id'],
@@ -105,6 +110,14 @@ class ProgramAdminController extends Controller
                 ]);
             }
         }));
+        } catch (QueryException $e) {
+            if (str_contains($e->getMessage(), 'Duplicate entry') || str_contains($e->getMessage(), 'UNIQUE constraint')) {
+                throw ValidationException::withMessages([
+                    'id' => 'ID program "'.$data['id'].'" sudah dipakai. Pilih ID lain.',
+                ]);
+            }
+            throw $e;
+        }
 
         return redirect()
             ->route('admin.programs')
@@ -144,6 +157,16 @@ class ProgramAdminController extends Controller
             // cek tabrakan. Di sini cek tabrakan terjadi SEBELUM save di
             // dalam transaksi: ValidationException me-rollback semuanya.
             DbRetry::run(fn () => DB::transaction(function () use ($program, $data): void {
+                // W33-BE-01: kunci SEMUA batch program (urut id) sebelum
+                // program — urutan kanonik batch→program sama dengan
+                // RegistrationIntakeService. Sebelumnya program→batch pertama
+                // saja: inversi urutan + disiplin timpang vs API.
+                $lockedBatches = ProgramBatch::query()
+                    ->where('program_id', $program->getKey())
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
                 $lockedProgram = Program::query()
                     ->whereKey($program->getKey())
                     ->lockForUpdate()
@@ -152,7 +175,7 @@ class ProgramAdminController extends Controller
                 $hasBatch = ! empty($data['batch_label']) && ! empty($data['batch_place']);
 
                 $firstBatch = $hasBatch
-                    ? $lockedProgram->batches()->orderBy('id')->lockForUpdate()->first()
+                    ? ($lockedBatches->first() ?? $lockedProgram->batches()->orderBy('id')->lockForUpdate()->first())
                     : null;
 
                 $newLabel = $hasBatch ? trim((string) $data['batch_label']) : '';

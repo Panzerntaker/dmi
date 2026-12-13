@@ -286,6 +286,9 @@ WORKERS_STOPPED=0
 MIGRATE_OK=0
 recover_app() {
     local rc=$?
+    # W33-BE-07: trap EXIT pertama (rm $WORK) tertimpa trap ini — bersihkan
+    # di sini juga supaya direktori kerja deploy tidak tertinggal di /tmp.
+    rm -rf "$WORK"
     if [ "$DOWN_ATTEMPTED" = "1" ] && [ "$MIGRATE_OK" = "1" ]; then
         note "trap: mengembalikan aplikasi (artisan up + reload $FPM_SERVICE)"
         ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan up >/dev/null 2>&1 || true; systemctl reload '$FPM_SERVICE' >/dev/null 2>&1 || true" || true
@@ -374,6 +377,8 @@ fi
 
 # Window HUNT-BACKEND-W21-04 sudah lewat (worker hidup lagi di atas) — matikan
 # trap recovery supaya EXIT normal sesudahnya tidak menyentuh apa pun.
+# W33-BE-07: bersihkan $WORK di jalur sukses (trap EXIT pertama sudah tertimpa).
+rm -rf "$WORK"
 trap - EXIT
 
 

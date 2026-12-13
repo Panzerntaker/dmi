@@ -7,9 +7,11 @@ use App\Http\Resources\InquiryResource;
 use App\Models\Inquiry;
 use App\Rules\NotDisposableEmail;
 use App\Services\IdentifierService;
+use App\Support\DbRetry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -80,9 +82,14 @@ class InquiryController extends Controller
             'status' => ['required', Rule::in(Inquiry::STATUSES)],
         ]);
 
-        $inquiry = Inquiry::query()->whereKey($id)->firstOrFail();
-        $inquiry->status = $data['status'];
-        $inquiry->save();
+        // W33-BE-03: retry deadlock + lock baris (paritas jalur mutasi lain).
+        $inquiry = DbRetry::run(fn (): Inquiry => DB::transaction(function () use ($id, $data): Inquiry {
+            $locked = Inquiry::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+            $locked->status = $data['status'];
+            $locked->save();
+
+            return $locked;
+        }));
 
         return response()->json(new InquiryResource($inquiry->refresh()));
     }

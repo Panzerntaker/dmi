@@ -28,6 +28,9 @@ use Illuminate\Validation\ValidationException;
  */
 class RegistrationAdminController extends Controller
 {
+    /** Batas baris ekspor CSV pendaftaran (W33-BE-06). */
+    private const MAX_EXPORT_ROWS = 5000;
+
     public function __construct(
         private readonly BatchScheduleService $schedule,
         private readonly SeatQuotaService $seats,
@@ -247,6 +250,15 @@ class RegistrationAdminController extends Controller
         // dipanggil dua kali untuk log+audit, lalu stream men-traversal
         // lagi — 3x scan penuh per ekspor.
         $count = $rows->count();
+
+        // W33-BE-06: cap baris ekspor. Di atas batas ini admin harus
+        // mempersempit filter (per program/batch/status) — traversal penuh
+        // tanpa batas di halaman web bisa menahan worker FPM lama.
+        if ($count > self::MAX_EXPORT_ROWS) {
+            throw ValidationException::withMessages([
+                'scope' => 'Hasil ekspor '.$count.' baris melebihi batas '.self::MAX_EXPORT_ROWS.' baris. Persempit filter (program/batch/status) lalu coba lagi.',
+            ]);
+        }
 
         Log::info('registration.exported', [
             'uid' => (string) $request->user()?->uid,

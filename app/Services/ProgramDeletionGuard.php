@@ -77,6 +77,16 @@ class ProgramDeletionGuard
         DbRetry::run(fn () => DB::transaction(function () use ($program): void {
             // wave-13 TOCTOU: periksa ulang di dalam transaksi dengan lock.
             // canDelete() pemanggil bisa basi (registrasi masuk di antaranya).
+            // W33-BE-02: kunci batch program DULU (urut id), baru program —
+            // urutan kanonik batch→program yang sama dengan intake, supaya
+            // intake yang memegang batch tidak menunggu program yang kita
+            // pegang sambil kita menunggu batch-nya (siklus AB-BA).
+            ProgramBatch::query()
+                ->where('program_id', $program->getKey())
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
             $locked = Program::query()->whereKey($program->getKey())->lockForUpdate()->first();
             if ($locked === null) {
                 return;

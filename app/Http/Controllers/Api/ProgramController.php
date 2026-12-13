@@ -9,14 +9,19 @@ use App\Models\Program;
 use App\Models\Registration;
 use App\Services\ProgramDeletionGuard;
 use App\Support\DbRetry;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ProgramController extends Controller
 {
+    /** Kunci cache server varian publik GET /api/programs (W33-BE-08). */
+    public const API_PROGRAMS_CACHE_KEY = 'dmi:api:programs:public:v1';
+
     /**
      * GET /api/programs (publik) -> Program[]
      *
@@ -34,8 +39,26 @@ class ProgramController extends Controller
             && \App\Models\Admin::grantsAdmin($viewer)
             && $request->boolean('includeInactive');
 
+        // W33-BE-08: varian publik (bukan includeInactive) memakai cache
+        // server 30 detik — selaras header max-age=30. Mutasi program
+        // mem-flush kunci ini lewat Program::flushPublicCache().
+        if (! $includeInactive) {
+            $payload = Cache::remember(self::API_PROGRAMS_CACHE_KEY, 30, function (): array {
+                $cached = Program::query()
+                    ->where('active', true)
+                    ->with('batches')
+                    ->orderBy('title')
+                    ->get();
+
+                return ProgramResource::collection($cached)->resolve();
+            });
+
+            return response()->json($payload)
+                ->header('X-Public-Cache', '30')
+                ->header('Cache-Control', 'public, max-age=30');
+        }
+
         $programs = Program::query()
-            ->when(! $includeInactive, fn ($q) => $q->where('active', true))
             ->with('batches')
             ->orderBy('title')
             ->get();
@@ -44,12 +67,7 @@ class ProgramController extends Controller
         // payload memuat seats live, jadi max-age kecil + stale-while
         // revalidate tidak disematkan. Varian admin (includeInactive)
         // tidak pernah ter-cache bersama.
-        $response = response()->json(ProgramResource::collection($programs));
-        if (! $includeInactive) {
-            $response->header('X-Public-Cache', '30')->header('Cache-Control', 'public, max-age=30');
-        }
-
-        return $response;
+        return response()->json(ProgramResource::collection($programs));
     }
 
     /**
@@ -59,13 +77,23 @@ class ProgramController extends Controller
     {
         $data = $this->validateProgram($request);
 
-        $program = DbRetry::run(fn (): Program => DB::transaction(function () use ($data): Program {
-            $program = new Program($this->mapToColumns($data));
-            $program->save();
-            $this->syncBatches($program, $data);
+        // W33-BE-04: race unique-id antara validasi dan insert -> 422, bukan 500.
+        try {
+            $program = DbRetry::run(fn (): Program => DB::transaction(function () use ($data): Program {
+                $program = new Program($this->mapToColumns($data));
+                $program->save();
+                $this->syncBatches($program, $data);
 
-            return $program;
-        }));
+                return $program;
+            }));
+        } catch (QueryException $e) {
+            if (str_contains($e->getMessage(), 'Duplicate entry') || str_contains($e->getMessage(), 'UNIQUE constraint')) {
+                throw ValidationException::withMessages([
+                    'id' => 'ID program "'.$data['id'].'" sudah dipakai. Pilih ID lain.',
+                ]);
+            }
+            throw $e;
+        }
 
         return response()->json(new ProgramResource($program->load('batches')->refresh()), 201);
     }
@@ -83,6 +111,16 @@ class ProgramController extends Controller
             // tanpa lock, dua PUT paralel bisa sama-sama lolos cek tabrakan
             // label lalu menimpa migrasi `registrations.batch_label` satu
             // sama lain. Baris batch ikut dikunci di syncBatches().
+            // W33-BE-01: batch dikunci DULU di sini (urut id) sebelum program
+            // — urutan kanonik batch→program sama dengan intake. syncBatches
+            // tetap mengunci ulang (lockForUpdate kedua = no-op se-transaksi).
+            $lockedBatches = \App\Models\ProgramBatch::query()
+                ->where('program_id', $program->getKey())
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+            unset($lockedBatches);
+
             $locked = Program::query()
                 ->whereKey($program->getKey())
                 ->lockForUpdate()

@@ -108,7 +108,11 @@ class AuthController extends Controller
         // bisa melihat/membatalkannya di portal.
         app(\App\Services\RegistrationLinkageService::class)->claimForUser($user, 'api-login');
 
-        $token = $user->createToken($this->tokenName($request))->plainTextToken;
+        // W33-SEC-02: abilities eksplisit per peran. Member hanya `member`
+        // (token curian bukan akses admin walau lolos EnsureAdmin kelak),
+        // admin tetap `*` agar gerbang EnsureTokenAbility tak berubah.
+        $abilities = \App\Models\Admin::grantsAdmin($user) ? ['*'] : ['member'];
+        $token = $user->createToken($this->tokenName($request), $abilities)->plainTextToken;
         $this->pruneApiTokens($user);
 
         return response()->json([

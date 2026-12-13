@@ -80,6 +80,8 @@ class Program extends Model
         $flush = static function () use ($programId): void {
             Cache::forget(self::CACHE_PROGRAMS_KEY);
             Cache::forget(self::CACHE_CATEGORIES_KEY);
+            // W33-BE-08: varian publik API ikut ter-flush setiap mutasi program.
+            Cache::forget('dmi:api:programs:public:v1');
             if ($programId !== null && $programId !== '') {
                 Cache::forget('dmi:public:program:'.$programId.':v1');
             }
