@@ -160,6 +160,81 @@ if [ "$MODE" = "check" ]; then
     exit 0
 fi
 
+say "0c. Pre-check migrasi + maintenance mode SEBELUM rsync (W38 N-02)"
+# Rsync live non-atomik: tanpa down lebih dulu, pengunjung bisa menerima
+# campuran kode lama/baru (atau 500 di tengah) selama transfer. Bila ADA
+# migrasi yang belum jalan, situs dimatikan (down) SEBELUM berkas pertama
+# ditulis; trap recover_app yang sama menjaga pemulihan di titik mana pun.
+# Diagnosis pending TIDAK memakai `migrate:status` kode lama di server —
+# migrasi baru dari commit ini belum ada di server sehingga tak terlihat.
+# Bandingkan berkas migrasi repo (WORK) dengan tabel `migrations` server.
+PENDING=0
+REPO_MIGRATIONS="$(find "$WORK/database/migrations" -maxdepth 1 -name '*.php' -printf '%f\n' | sed 's/\.php$//' | sort)"
+SERVER_MIGRATIONS="$(ssh "$TARGET" "mysql -N -B dharmasagi -e 'SELECT migration FROM migrations' 2>/dev/null | sort" || true)"
+if [ -z "$SERVER_MIGRATIONS" ]; then
+    die "tidak bisa membaca tabel migrations di server — deploy dibatalkan sebelum menulis apa pun"
+fi
+MISSING_MIGRATIONS="$(comm -23 <(printf '%s\n' "$REPO_MIGRATIONS") <(printf '%s\n' "$SERVER_MIGRATIONS"))"
+if [ -n "$MISSING_MIGRATIONS" ]; then
+    PENDING=1
+    note "migrasi baru terdeteksi: $(printf '%s' "$MISSING_MIGRATIONS" | tr '\n' ' ')"
+fi
+
+# Flag + trap dipasang sejak dini (sebelum down/rsync) dengan semantik sama
+# persis seperti sebelumnya: trap hanya menyalakan aplikasi bila MIGRATE_OK=1.
+DOWN_ATTEMPTED=0
+WORKERS_STOPPED=0
+MIGRATE_OK=0
+recover_app() {
+    local rc=$?
+    rm -rf "$WORK"
+    if [ "$DOWN_ATTEMPTED" = "1" ] && [ "$MIGRATE_OK" = "1" ]; then
+        note "trap: mengembalikan aplikasi (artisan up + reload $FPM_SERVICE)"
+        ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan up >/dev/null 2>&1 || true; systemctl reload '$FPM_SERVICE' >/dev/null 2>&1 || true" || true
+        DOWN_ATTEMPTED=0
+        if [ "$WORKERS_STOPPED" = "1" ]; then
+            note "trap: menyalakan ulang worker/scheduler"
+            ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer >/dev/null 2>&1 || true" || true
+            WORKERS_STOPPED=0
+        fi
+    elif [ "$DOWN_ATTEMPTED" = "1" ]; then
+        note "trap: migrasi BELUM selesai — aplikasi DIBIARKAN dalam maintenance mode"
+        note "      skema mungkin setengah jalan. Pulihkan:"
+        note "      ssh $TARGET \"cd $DEST && sudo -u '$WEB_USER' $PHP_BIN artisan migrate --force && sudo -u '$WEB_USER' $PHP_BIN artisan up\""
+        note "      atau restore arsip dmi-backup terakhir (deploy/BACKUP-RESTORE.md)."
+        if [ "$WORKERS_STOPPED" = "1" ]; then
+            note "      worker/scheduler tetap berhenti — nyalakan lagi setelah pemulihan:"
+            note "      ssh $TARGET \"systemctl start dmi-queue-worker dmi-scheduler.timer\""
+        fi
+    elif [ "$WORKERS_STOPPED" = "1" ]; then
+        note "trap: worker/scheduler masih berhenti — menyalakan ulang"
+        ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer >/dev/null 2>&1 || true" || true
+        WORKERS_STOPPED=0
+    fi
+    exit "$rc"
+}
+trap recover_app EXIT
+
+if [ "$PENDING" = "1" ]; then
+    note "ada migrasi pending -> backup penuh + maintenance mode SEBELUM rsync"
+    ssh "$TARGET" "/usr/local/bin/dmi-backup.sh" || die "backup pra-migrasi gagal — deploy dibatalkan sebelum menulis berkas"
+    DOWN_ATTEMPTED=1
+    WORKERS_STOPPED=1
+    ssh "$TARGET" "systemctl stop dmi-queue-worker >/dev/null 2>&1 || true; systemctl stop dmi-scheduler.timer >/dev/null 2>&1 || true" || true
+    if ! ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan down --retry=60"; then
+        if ssh "$TARGET" "test -f '$DEST/storage/framework/down'"; then
+            die "artisan down gagal setelah penanda maintenance tertulis — deploy dihentikan, situs dibiarkan down (lihat instruksi trap)"
+        fi
+        DOWN_ATTEMPTED=0
+        ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer >/dev/null 2>&1 || true" || true
+        WORKERS_STOPPED=0
+        die "artisan down gagal — deploy dibatalkan sebelum menyentuh berkas"
+    fi
+    note "situs dalam maintenance mode — rsync aman dari campuran kode"
+else
+    note "tidak ada migrasi pending; rsync berjalan tanpa down (campuran kode sesaat tetap mungkin, tanpa perubahan skema)"
+fi
+
 say "1. Sinkronisasi berkas (--no-owner --no-group)"
 note "prune: $([ "$PRUNE" -eq 1 ] && echo ya || echo tidak)"
 "${RSYNC[@]}" "$WORK/" "$TARGET:$DEST/"
@@ -235,114 +310,74 @@ if [ "$REMOTE_CNF_HASH" = "$LOCAL_CNF_SHA" ]; then
 else
     note "99-dmi-stb.cnf berbeda/hilang (server ${REMOTE_CNF_HASH:-hilang}, repo $LOCAL_CNF_SHA) -> sinkronkan"
     scp -q "$WORK/deploy/mariadb-stb.cnf" "$TARGET:/tmp/99-dmi-stb.cnf.new"
+    # W38 N-01: `mariadbd --validate-config` TIDAK bisa jadi gate di server
+    # hidup (mencoba start penuh, menunggu lock aria 30 dtk, selalu gagal —
+    # terverifikasi di STB). Jaring nyatanya = simpan cnf lama, pasang kandidat,
+    # restart, verifikasi variabel; gagal -> rollback cnf lama + restart lagi.
+    ssh "$TARGET" "test -f /etc/mysql/mariadb.conf.d/99-dmi-stb.cnf && cp /etc/mysql/mariadb.conf.d/99-dmi-stb.cnf /tmp/99-dmi-stb.cnf.bak || true"
     ssh "$TARGET" "set -e
         install -m 644 /tmp/99-dmi-stb.cnf.new /etc/mysql/mariadb.conf.d/99-dmi-stb.cnf
         rm -f /tmp/99-dmi-stb.cnf.new
-        mariadbd --validate-config
         systemctl restart mariadb
         for i in 1 2 3 4 5 6 7 8 9 10; do systemctl is-active --quiet mariadb && break; sleep 1; done
         systemctl is-active mariadb
-        mariadb -N -B -e \"SELECT CONCAT(@@global.time_zone,'|',@@global.innodb_lock_wait_timeout,'|',@@global.max_connections)\"
-    " | tee /tmp/dmi-cnf-verify.txt
-    grep -qx '+00:00|20|40' /tmp/dmi-cnf-verify.txt || die "verifikasi cnf pasca-restart gagal: $(cat /tmp/dmi-cnf-verify.txt)"
+        mariadb -N -B -e \"SELECT CONCAT(@@global.time_zone,'|',@@global.innodb_lock_wait_timeout,'|',@@global.max_connections)\" 2>/dev/null || printf 'gagal-query\n'
+    " | tee /tmp/dmi-cnf-verify.txt || true
+    if ! grep -qx '+00:00|20|40' /tmp/dmi-cnf-verify.txt; then
+        note "verifikasi cnf kandidat gagal ($(cat /tmp/dmi-cnf-verify.txt)) -> rollback cnf lama"
+        ssh "$TARGET" "if [ -f /tmp/99-dmi-stb.cnf.bak ]; then install -m 644 /tmp/99-dmi-stb.cnf.bak /etc/mysql/mariadb.conf.d/99-dmi-stb.cnf; systemctl restart mariadb; fi; rm -f /tmp/99-dmi-stb.cnf.bak" || true
+        die "verifikasi cnf pasca-restart gagal — cnf lama dipulihkan, deploy dibatalkan sebelum migrasi"
+    fi
+    ssh "$TARGET" "rm -f /tmp/99-dmi-stb.cnf.bak"
     note "cnf terpasang + mariadb restart; variabel terverifikasi +00:00|20|40"
 fi
 
 
-say "4. Migrasi & bangun cache Laravel (MARIA-P1-3: backup+maintenance bila ada pending)"
-# Cek pending migration SEBELUM migrate di server tujuan. Bila tidak ada
-# pending, jalur lama dipertahankan — deploy kode saja tidak boleh
-# mengunci situs. Bila ADA pending, DDL MariaDB autocommit: wajib backup
-# penuh + artisan down dulu. Trap EXIT mengembalikan aplikasi (`up` +
-# reload FPM) HANYA bila migrasi + cache sudah selesai; kalau tidak, situs
-# dibiarkan down supaya opcache (validate_timestamps=0) tidak menyajikan
-# kode baru di atas skema setengah jalan.
-# W20-P2-PENDING-GREP-DETECTION: `--pending=1` keluar 1 bila ADA pending
-# (StatusCommand.php:87 `return $this->option('pending')`). Opsi ini
-# VALUE_OPTIONAL, jadi `--pending` TANPA nilai = null -> exit 0 (tidak
-# berguna; diverifikasi lewat ArgvInput). Kegagalan lain = berhenti, jangan
-# pernah dianggap "tidak ada pending".
-if ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan migrate:status --pending=1 >/dev/null 2>&1"; then
-    PENDING=0
-else
-    RC_PENDING=$?
-    if [ "$RC_PENDING" -eq 1 ]; then
-        PENDING=1
-    else
-        die "migrate:status gagal (exit $RC_PENDING) — deploy dihentikan sebelum menyentuh skema"
+# W38 N-03: unit systemd + skrip backup + pool FPM wajib dari repo (sebelumnya
+# hanya dipasang manual sekali — drift antara deploy/ dan server tak terlihat).
+# Pola sama dengan cnf: hash sama -> tanpa tulis; berubah -> install +
+# daemon-reload + restart unit terkait (pool berubah -> reload FPM agar
+# opcache.validate_timestamps=0 memuat pool baru).
+say "3c. Sinkronisasi unit systemd & pool FPM (hanya bila berubah)"
+sync_unit() {
+    local src="$1" dest="$2" mode="$3" restart_arg="$4"
+    local rh lh
+    rh="$(ssh "$TARGET" "test -f '$dest' && sha256sum '$dest' | cut -d' ' -f1 || echo hilang")"
+    lh="$(sha256sum "$WORK/$src" | cut -d' ' -f1)"
+    if [ "$rh" = "$lh" ]; then
+        note "$(basename "$dest") sudah sama dengan repo — tanpa tulis"
+        return 0
     fi
-fi
-
-# W20-P2-DEPLOY-TRAP-ORDER: flag dinyalakan SEBELUM `artisan down`, supaya
-# ssh yang putus setelah berkas maintenance tertulis tidak meninggalkan situs
-# dalam mode maintenance tanpa jejak.
-DOWN_ATTEMPTED=0
-# HUNT-BACKEND-05: flag stop worker/scheduler dinyalakan SEBELUM stop, sama
-# seperti DOWN_ATTEMPTED, supaya trap selalu bisa menyalakan ulang keduanya.
-WORKERS_STOPPED=0
-# W20-P2-DEPLOY-TRAP-UPS-HALF-MIGRATED: pisahkan "migrasi belum selesai" dari
-# "migrasi selesai, langkah berikutnya gagal". Trap hanya menyalakan aplikasi
-# kalau skema sudah final — DDL MariaDB autocommit bisa berhenti di tengah.
-MIGRATE_OK=0
-recover_app() {
-    local rc=$?
-    # W33-BE-07: trap EXIT pertama (rm $WORK) tertimpa trap ini — bersihkan
-    # di sini juga supaya direktori kerja deploy tidak tertinggal di /tmp.
-    rm -rf "$WORK"
-    if [ "$DOWN_ATTEMPTED" = "1" ] && [ "$MIGRATE_OK" = "1" ]; then
-        note "trap: mengembalikan aplikasi (artisan up + reload $FPM_SERVICE)"
-        ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan up >/dev/null 2>&1 || true; systemctl reload '$FPM_SERVICE' >/dev/null 2>&1 || true" || true
-        DOWN_ATTEMPTED=0
-        if [ "$WORKERS_STOPPED" = "1" ]; then
-            note "trap: menyalakan ulang worker/scheduler"
-            ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer >/dev/null 2>&1 || true" || true
-            WORKERS_STOPPED=0
-        fi
-    elif [ "$DOWN_ATTEMPTED" = "1" ]; then
-        note "trap: migrasi BELUM selesai — aplikasi DIBIARKAN dalam maintenance mode"
-        note "      skema mungkin setengah jalan. Pulihkan:"
-        note "      ssh $TARGET \"cd $DEST && sudo -u '$WEB_USER' $PHP_BIN artisan migrate --force && sudo -u '$WEB_USER' $PHP_BIN artisan up\""
-        note "      atau restore arsip dmi-backup terakhir (deploy/BACKUP-RESTORE.md)."
-        if [ "$WORKERS_STOPPED" = "1" ]; then
-            note "      worker/scheduler tetap berhenti — nyalakan lagi setelah pemulihan:"
-            note "      ssh $TARGET \"systemctl start dmi-queue-worker dmi-scheduler.timer\""
-        fi
-    elif [ "$WORKERS_STOPPED" = "1" ]; then
-        note "trap: worker/scheduler masih berhenti — menyalakan ulang"
-        ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer >/dev/null 2>&1 || true" || true
-        WORKERS_STOPPED=0
+    note "$(basename "$dest") berbeda/hilang (server ${rh:0:12}, repo ${lh:0:12}) -> pasang"
+    scp -q "$WORK/$src" "$TARGET:/tmp/dmi-unit.new"
+    ssh "$TARGET" "set -e; install -m $mode /tmp/dmi-unit.new '$dest'; rm -f /tmp/dmi-unit.new"
+    UNIT_CHANGED=1
+    if [ -n "$restart_arg" ]; then
+        UNITS_TO_RESTART="$UNITS_TO_RESTART $restart_arg"
     fi
-    exit "$rc"
 }
-trap recover_app EXIT
-if [ "$PENDING" = "1" ]; then
-    note "ada pending migration -> backup penuh + maintenance mode"
-    ssh "$TARGET" "/usr/local/bin/dmi-backup.sh" || die "backup pra-migrasi gagal — deploy dibatalkan sebelum migrate"
-    DOWN_ATTEMPTED=1
-    # HUNT-BACKEND-05: hentikan PENULIS latar sebelum down+migrate. Worker
-    # memakai config baru (sesi +00:00) setelah rsync, jadi baris yang
-    # ditulisnya sudah-UTC; UPDATE backfill tidak membedakannya dari baris
-    # lama T-7j. Timer dicegah memicu scheduler baru; service (oneshot)
-    # yang sedang jalan dibiarkan selesai sendiri.
-    WORKERS_STOPPED=1
-    ssh "$TARGET" "systemctl stop dmi-queue-worker >/dev/null 2>&1 || true; systemctl stop dmi-scheduler.timer >/dev/null 2>&1 || true" || true
-    if ! ssh "$TARGET" "cd '$DEST' && sudo -u '$WEB_USER' $PHP_BIN artisan down --retry=60"; then
-        # Bedakan dua kasus: 'down' gagal sebelum menulis penanda (situs masih
-        # hidup, aman) vs ssh putus setelah penanda tertulis (situs bisa saja
-        # sudah maintenance). Hanya yang kedua diserahkan ke trap.
-        if ssh "$TARGET" "test -f '$DEST/storage/framework/down'"; then
-            die "artisan down gagal setelah penanda maintenance tertulis — deploy dihentikan, situs dibiarkan down (lihat instruksi trap)"
-        fi
-        DOWN_ATTEMPTED=0
-        if [ "$WORKERS_STOPPED" = "1" ]; then
-            ssh "$TARGET" "systemctl start dmi-queue-worker dmi-scheduler.timer >/dev/null 2>&1 || true" || true
-            WORKERS_STOPPED=0
-        fi
-        die "artisan down gagal — deploy dibatalkan sebelum menyentuh skema"
-    fi
-else
-    note "tidak ada pending migration; migrate --force tetap dijalankan (no-op aman) tanpa down"
+UNIT_CHANGED=0
+UNITS_TO_RESTART=""
+sync_unit deploy/dmi-queue-worker.service /etc/systemd/system/dmi-queue-worker.service 644 dmi-queue-worker.service
+sync_unit deploy/dmi-scheduler.service /etc/systemd/system/dmi-scheduler.service 644 ""
+sync_unit deploy/dmi-scheduler.timer /etc/systemd/system/dmi-scheduler.timer 644 dmi-scheduler.timer
+sync_unit deploy/dmi-tunnel.service /etc/systemd/system/dmi-tunnel.service 644 dmi-tunnel.service
+sync_unit deploy/dmi-backup.service /etc/systemd/system/dmi-backup.service 644 ""
+sync_unit deploy/dmi-backup.timer /etc/systemd/system/dmi-backup.timer 644 dmi-backup.timer
+sync_unit deploy/dmi-backup.sh /usr/local/bin/dmi-backup.sh 750 ""
+sync_unit deploy/php-fpm-dmi.conf /etc/php/8.3/fpm/pool.d/dmi.conf 644 ""
+if [ "$UNIT_CHANGED" = "1" ]; then
+    ssh "$TARGET" "set -e; systemctl daemon-reload"
+    note "systemctl daemon-reload"
 fi
+# Restart unit yang berubah DITUNDA ke langkah 5 (sesudah up+start worker):
+# pada jalur pending, worker sudah distop di 0c — restart di sini akan
+# menghidupkannya kembali sebelum migrasi selesai (W38 N-02 urutan).
+
+
+say "4. Migrasi & bangun cache Laravel (MARIA-P1-3: backup+maintenance bila ada pending)"
+# Pending/backup/down sudah ditangani di langkah 0c SEBELUM rsync (W38 N-02);
+# di sini hanya migrasi + pembangunan cache. Flag/trap yang sama berlaku.
 ssh "$TARGET" "set -e
     cd '$DEST'
     sudo -u '$WEB_USER' $PHP_BIN artisan migrate --force
@@ -375,6 +410,13 @@ if [ "$WORKERS_STOPPED" = "1" ]; then
     WORKERS_STOPPED=0
 fi
 
+# W38 N-03: restart unit yang berubah (ditunda dari 3c, lihat catatan di sana).
+if [ -n "$UNITS_TO_RESTART" ]; then
+    # shellcheck disable=SC2086 — daftar unit dibangun skrip ini sendiri.
+    ssh "$TARGET" "set -e; systemctl restart $UNITS_TO_RESTART"
+    note "unit di-restart:$UNITS_TO_RESTART"
+fi
+
 # Window HUNT-BACKEND-W21-04 sudah lewat (worker hidup lagi di atas) — matikan
 # trap recovery supaya EXIT normal sesudahnya tidak menyentuh apa pun.
 # Cleanup $WORK ada di akhir skrip: step 6-7 masih membaca berkas dari $WORK.
@@ -384,12 +426,23 @@ trap 'rm -rf "$WORK"' EXIT
 
 
 say "6. Smoke test"
-STATUS="$(ssh "$TARGET" "curl -s -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/")"
-API="$(ssh "$TARGET" "curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' http://$SMOKE_HOST/api/programs")"
+# W38 N-04: timeout eksplisit (--max-time) agar curl macet tidak menggantung
+# deploy; tambah /up dan is-active keenam service — commit deployed hanya
+# ditulis bila SEMUA hijau.
+STATUS="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/")"
+API="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'Accept: application/json' http://$SMOKE_HOST/api/programs")"
+UPCODE="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/up")"
 note "GET /             -> $STATUS"
 note "GET /api/programs -> $API"
+note "GET /up           -> $UPCODE"
 [ "$STATUS" = "200" ] || die "halaman utama mengembalikan $STATUS"
 [ "$API" = "200" ]    || die "/api/programs mengembalikan $API"
+[ "$UPCODE" = "200" ] || die "/up mengembalikan $UPCODE"
+for svc in php8.3-fpm nginx mariadb dmi-tunnel dmi-queue-worker dmi-scheduler.timer; do
+    state="$(ssh "$TARGET" "systemctl is-active '$svc' 2>/dev/null || echo tidak-aktif")"
+    note "service $svc -> $state"
+    [ "$state" = "active" ] || die "service $svc tidak active ($state)"
+done
 
 ssh "$TARGET" "printf '%s %s\n' '$COMMIT' \"\$(date -u +%Y-%m-%dT%H:%M:%SZ)\" > '$DEST/storage/app/deployed-commit'"
 

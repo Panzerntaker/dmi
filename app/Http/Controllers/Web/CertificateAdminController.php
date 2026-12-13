@@ -209,7 +209,7 @@ class CertificateAdminController extends Controller
             'certId' => ['required', 'string', 'max:32'],
             'holder' => ['required', 'string', 'min:2', 'max:120'],
             'scheme' => ['required', 'string', 'max:140'],
-            'unitGroup' => ['nullable', 'string', 'max:40'],
+            'unitGroup' => ['required', 'string', 'max:40'],
             'issued' => ['required', 'date_format:Y-m-d'],
             'assessor' => ['required', 'string', 'max:120'],
             'regBnsp' => ['required', 'string', 'max:60'],

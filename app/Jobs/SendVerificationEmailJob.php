@@ -30,6 +30,14 @@ class SendVerificationEmailJob implements ShouldQueue
 
     public function handle(MailBudget $budget): void
     {
+        // W38 (W37-O-02): gate delivery_configured paritas Enrolled — tanpa
+        // delivery nyata jangan kirim; refund 1x lalu selesai.
+        if (! (bool) config('mail.delivery_configured', false)) {
+            $budget->refund($this->budgetToken);
+
+            return;
+        }
+
         $user = User::query()->find($this->userId);
 
         if ($user === null) {

@@ -30,6 +30,14 @@ class SendPasswordResetLinkJob implements ShouldQueue
 
     public function handle(MailBudget $budget): void
     {
+        // W38 (W37-O-02): gate delivery_configured paritas Enrolled — tanpa
+        // delivery nyata broker tidak dipanggil (tidak ada token terbuat).
+        if (! (bool) config('mail.delivery_configured', false)) {
+            $budget->refund($this->budgetToken);
+
+            return;
+        }
+
         try {
             $status = Password::sendResetLink(['email' => $this->email]);
         } catch (\Throwable $e) {
