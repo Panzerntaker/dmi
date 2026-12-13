@@ -89,7 +89,13 @@ class EmailVerificationController extends Controller
         // dijanjikan bila mail.delivery_configured true (dijaga di view).
         $budget = app(\App\Support\MailBudget::class);
 
-        if (! $budget->reserve()) {
+        try {
+            $reserved = $budget->reserve();
+        } catch (\Throwable $e) {
+            report($e);
+            $reserved = null;
+        }
+        if ($reserved === null) {
             return back()->with('status', 'Pengiriman email sedang penuh hari ini. Coba lagi besok atau hubungi admin admisi.');
         }
 

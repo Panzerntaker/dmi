@@ -263,12 +263,17 @@ class ProgramAdminController extends Controller
             'active' => ['nullable', 'boolean'],
         ]);
 
-        $program->fill([
-            'price' => (int) $data['price'],
-            'fee_uji' => (int) $data['fee_uji'],
-            'fee_latih' => (int) $data['fee_latih'],
-            'active' => (bool) ($data['active'] ?? false),
-        ])->save();
+        // W29-BE-07: price-only dalam transaksi terkunci (paritas jalur penuh).
+        DbRetry::run(fn () => DB::transaction(function () use ($program, $data): void {
+            $locked = Program::query()->whereKey($program->getKey())->lockForUpdate()->firstOrFail();
+            $locked->fill([
+                'price' => (int) $data['price'],
+                'fee_uji' => (int) $data['fee_uji'],
+                'fee_latih' => (int) $data['fee_latih'],
+                'active' => (bool) ($data['active'] ?? false),
+            ])->save();
+            $program->setRawAttributes($locked->getAttributes(), true);
+        }));
 
         return back()->with('status', 'Program '.$program->title.' diperbarui.');
     }
@@ -278,9 +283,14 @@ class ProgramAdminController extends Controller
      */
     public function toggleProgram(string $id): RedirectResponse
     {
-        $program = Program::query()->findOrFail($id);
-        $program->active = ! $program->active;
-        $program->save();
+        // W29-BE-07: flip di dalam kunci agar toggle paralel tidak hilang.
+        $program = DbRetry::run(fn (): Program => DB::transaction(function () use ($id): Program {
+            $locked = Program::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+            $locked->active = ! $locked->active;
+            $locked->save();
+
+            return $locked;
+        }));
 
         return back()->with(
             'status',

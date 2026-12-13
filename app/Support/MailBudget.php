@@ -59,7 +59,10 @@ final class MailBudget
             return null;
         }
         $parts = explode('|', $token, 2);
-        if (count($parts) !== 2 || ! preg_match('/^mail-budget:\d{4}-\d{2}-\d{2}$/', $parts[0])) {
+        // W29-BE-06: bagian acak wajib 32-hex (bin2hex(random_bytes(16))).
+        if (count($parts) !== 2
+            || ! preg_match('/^mail-budget:\d{4}-\d{2}-\d{2}$/', $parts[0])
+            || ! preg_match('/^[0-9a-f]{32}$/', $parts[1])) {
             return null;
         }
 
@@ -141,7 +144,12 @@ final class MailBudget
         }
         $this->_lastReserveKey = null;
 
-        $this->withLock(function () use ($key): bool {
+        // W29-BE-06: token sekali pakai lintas proses — refund kedua no-op.
+        $redeemedKey = 'mail-budget:redeemed:'.hash('sha256', (string) $token);
+        $this->withLock(function () use ($key, $redeemedKey): bool {
+            if (! Cache::add($redeemedKey, 1, now()->addDay())) {
+                return true;
+            }
             $used = (int) Cache::get($key, 0);
 
             if ($used > 0) {

@@ -57,8 +57,8 @@ class ExpireRegistrationHolds extends Command
             }
 
             foreach ($batch as $row) {
-                $didExpire = \App\Support\DbRetry::run(function () use ($row, $seats, &$released): bool {
-                    return DB::transaction(function () use ($row, $seats, &$released): bool {
+                $didExpire = \App\Support\DbRetry::run(function () use ($row, $seats): bool {
+                    return DB::transaction(function () use ($row, $seats): bool {
                     // MARIA-P1-5: batch dulu (kanonik), baru registrasi.
                     $seats->lockBatchByLabel($row->program_id, $row->batch_label);
                     // Kunci baris supaya tidak balapan dengan pembayaran yang masuk
@@ -77,13 +77,15 @@ class ExpireRegistrationHolds extends Command
 
                     $locked->forceFill(['status' => Registration::STATUS_EXPIRED])->save();
                     $seats->releaseSeats($locked->program_id, $locked->batch_label);
-                    $released++;
 
                     return true;
                     });
                 });
 
                 if ($didExpire) {
+                    // W29-BE-04: counter hanya di jalur commit sukses — retry
+                    // deadlock tidak lagi menggelembungkan audit count.
+                    $released++;
                     Log::info('registration.hold_expired', [
                         'reg_code' => $row->reg_code,
                         'program_id' => $row->program_id,

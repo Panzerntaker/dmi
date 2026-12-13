@@ -200,10 +200,11 @@ class AuthController extends Controller
             ]);
         }
 
+        $cancelOutcome = null;
         if (in_array($registration->status, Registration::HOLDING_STATUSES, true)) {
             $paidDuringCancel = false;
-            DbRetry::run(function () use ($registration, $seats, &$paidDuringCancel): void {
-                DB::transaction(function () use ($registration, $seats, &$paidDuringCancel): void {
+            DbRetry::run(function () use ($registration, $seats, &$paidDuringCancel, &$cancelOutcome): void {
+                DB::transaction(function () use ($registration, $seats, &$paidDuringCancel, &$cancelOutcome): void {
                     $peek = Registration::query()->whereKey($registration->reg_code)->firstOrFail();
                     $seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
                     $locked = Registration::query()->whereKey($registration->reg_code)->lockForUpdate()->firstOrFail();
@@ -214,8 +215,10 @@ class AuthController extends Controller
                         return;
                     }
                     if (! in_array($locked->status, Registration::HOLDING_STATUSES, true)) {
+                        $cancelOutcome = 'already_inactive:'.$locked->status;
                         return;
                     }
+                    $cancelOutcome = 'cancelled';
                     $previousStatus = $locked->status;
                     $locked->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
                     $seats->syncForStatusTransition(
@@ -234,8 +237,11 @@ class AuthController extends Controller
             }
         }
 
-        if (! in_array($registration->status, Registration::HOLDING_STATUSES, true)) {
-            return back()->with('status', 'Pendaftaran '.$registration->reg_code.' berstatus '.$registration->status.' dan tidak ada kursi yang perlu dikembalikan.');
+        // W29-BE-05: pesan dari outcome terkunci, bukan snapshot luar.
+        if ($cancelOutcome === null || str_starts_with($cancelOutcome, 'already_inactive')) {
+            $lockedStatus = $cancelOutcome !== null ? substr($cancelOutcome, strlen('already_inactive:')) : $registration->status;
+
+            return back()->with('status', 'Pendaftaran '.$registration->reg_code.' berstatus '.$lockedStatus.' dan tidak ada kursi yang perlu dikembalikan.');
         }
 
         return back()->with('status', 'Pendaftaran '.$registration->reg_code.' telah dibatalkan dan kursi dikembalikan ke jadwal.');

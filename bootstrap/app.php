@@ -100,9 +100,11 @@ return Application::configure(basePath: dirname(__DIR__))
         );
 
         $exceptions->render(function (AuthenticationException $e, Request $request) {
-            if ($request->is('api/*')) {
+            if ($request->is('api/*') || $request->expectsJson()) {
                 return response()->json([
-                    'message' => 'Sesi tidak valid atau sudah berakhir. Silakan masuk kembali.',
+                    'message' => $request->is('api/*')
+                        ? 'Sesi tidak valid atau sudah berakhir. Silakan masuk kembali.'
+                        : 'Unauthenticated.',
                 ], 401);
             }
 

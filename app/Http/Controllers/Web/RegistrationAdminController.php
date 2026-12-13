@@ -366,12 +366,9 @@ class RegistrationAdminController extends Controller
             DbRetry::run(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
             DB::transaction(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
             $reg0 = Registration::query()->whereKey($regCode)->firstOrFail();
-            $this->seats->lockBatchByLabel($reg0->program_id, $reg0->batch_label);
             $programPeek = Program::query()->with('batches')->find($reg0->program_id);
             $nextPeek = $this->schedule->findNextAvailableBatch($programPeek, (string) $reg0->batch_label, $todayIso);
-            if ($nextPeek !== null) {
-                $this->seats->lockBatchByLabel($reg0->program_id, $nextBatchLabel = $nextPeek->label);
-            }
+            $this->lockTwoBatchesCanonical($reg0->program_id, (string) $reg0->batch_label, $nextPeek?->label !== null ? (string) $nextPeek->label : null);
             $registration = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
             $participantName = $registration->full_name;
             $program = Program::query()->with('batches')->find($registration->program_id);
@@ -439,6 +436,25 @@ class RegistrationAdminController extends Controller
         }
 
         return back()->with('status', $participantName.' dipindahkan ke batch '.$movedToLabel.'.');
+    }
+
+    // W29-BE-08: kunci dua batch urut key terkecil dulu cegah AB-BA.
+    private function lockTwoBatchesCanonical(string $programId, string $oldLabel, ?string $newLabel): void
+    {
+        $labels = array_values(array_unique(array_filter([$oldLabel, $newLabel], static fn ($l) => $l !== null && $l !== '')));
+        if ($labels === []) {
+            return;
+        }
+        $batches = \App\Models\ProgramBatch::query()
+            ->where('program_id', $programId)
+            ->whereIn('label', $labels)
+            ->orderBy('id')
+            ->pluck('label')
+            ->all();
+        $ordered = array_merge($batches, array_diff($labels, $batches));
+        foreach ($ordered as $label) {
+            $this->seats->lockBatchByLabel($programId, $label);
+        }
     }
 
 }

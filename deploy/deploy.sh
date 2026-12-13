@@ -109,12 +109,12 @@ fi
 # skrip ini hanya smoke-test dua URL, jadi regresi logika lolos selama halaman
 # utama masih 200.
 if [ "$RUN_TESTS" -eq 1 ]; then
-    say "0b. Gate tes (php artisan test)"
-    if ! TZ=Asia/Jakarta "$PHP_BIN" artisan test >/tmp/dmi-deploy-tests.log 2>&1; then # MARIA-P1-2: gate jalan di TZ OS WIB seperti STB
+    say "0b. Gate tes (paratest -p4, exit code langsung)"
+    if ! TZ=Asia/Jakarta "$PHP_BIN" vendor/bin/paratest -p4 --no-progress >/tmp/dmi-deploy-tests.log 2>&1; then
         tail -30 /tmp/dmi-deploy-tests.log >&2
         die "suite tes gagal — deploy dibatalkan (log: /tmp/dmi-deploy-tests.log)"
     fi
-    note "$(grep -E '^  Tests:' /tmp/dmi-deploy-tests.log | tail -1 | sed 's/^ *//')"
+    note "$(grep -E '^(OK|Tests:|FAILURES|ERRORS)' /tmp/dmi-deploy-tests.log | tail -1 | sed 's/^ *//')"
 fi
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/dmi-deploy.XXXXXX")"

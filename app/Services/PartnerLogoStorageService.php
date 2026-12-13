@@ -46,7 +46,8 @@ class PartnerLogoStorageService
             return $this->storeDataUrl($raw, $slug);
         }
 
-        if (preg_match('/^(https?:\/\/|\/images\/)/i', $raw) === 1 && strlen($raw) <= 500) {
+        // Passthrough hanya path lokal terkelola; URL eksternal wajib upload/data-URL agar selalu lewat writeSafeBinary.
+        if (preg_match('/^\/(?:images|storage)\//i', $raw) === 1 && strlen($raw) <= 500) {
             return $raw;
         }
 
@@ -151,6 +152,8 @@ class PartnerLogoStorageService
             throw ValidationException::withMessages([
                 $errorKey => 'Isi berkas gambar tidak cocok dengan format '.$ext.'.',
             ]);
+        } else {
+            $binary = $this->reencodeRaster($binary, $ext);
         }
 
         File::ensureDirectoryExists(Storage::disk('public')->path('partners'));
@@ -170,6 +173,29 @@ class PartnerLogoStorageService
     private function storageDir(): string
     {
         return storage_path('app/public/partners');
+    }
+
+    // Re-encode via GD bila ada: buang trailing payload polyglot. Tanpa GD, binary asli (gate signature+getimagesize di atas tetap berlaku).
+    private function reencodeRaster(string $binary, string $ext): string
+    {
+        if (! function_exists('imagecreatefromstring')) {
+            return $binary;
+        }
+        $img = @imagecreatefromstring($binary);
+        if ($img === false) {
+            return $binary;
+        }
+        ob_start();
+        $ok = match ($ext) {
+            'png' => imagepng($img),
+            'jpg' => imagejpeg($img, null, 90),
+            'webp' => function_exists('imagewebp') && imagewebp($img),
+            default => false,
+        };
+        $out = ob_get_clean();
+        imagedestroy($img);
+
+        return $ok !== false && is_string($out) && $out !== '' ? $out : $binary;
     }
 
     private function matchesRasterSignature(string $binary, string $ext): bool

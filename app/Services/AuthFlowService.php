@@ -127,7 +127,12 @@ class AuthFlowService
             // di-refund dan dilaporkan; respons generik tidak berubah.
             // wave-19 F4: token reservasi diserahkan ke job — worker
             // adalah proses lain dan refund() tanpa token kini no-op.
-            $token = $this->budget->reserve();
+            try {
+                $token = $this->budget->reserve();
+            } catch (\Throwable $e) {
+                report($e);
+                $token = null;
+            }
             if ($token !== null) {
                 try {
                     dispatch(new SendVerificationEmailJob((int) $user->getKey(), $token))->onConnection('database');
@@ -320,7 +325,13 @@ class AuthFlowService
             return 'unavailable';
         }
 
-        if (! $this->budget->reserve()) {
+        try {
+            $reserved = $this->budget->reserve();
+        } catch (\Throwable $e) {
+            report($e);
+            $reserved = null;
+        }
+        if ($reserved === null) {
             return 'budget_exhausted';
         }
 

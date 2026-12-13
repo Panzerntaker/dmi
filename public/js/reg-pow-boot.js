@@ -12,6 +12,23 @@
         // Submit sebelum PoW selesai tidak boleh terkirim dengan answer kosong:
         // tahan submit, selesaikan solver sinkron, lalu lanjutkan sekali.
         if (form) {
+            var setSubmitDisabled = function (disabled) {
+                form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (btn) {
+                    btn.disabled = disabled;
+                });
+            };
+            var unlockSubmit = function () {
+                setSubmitDisabled(false);
+            };
+            var finishSolve = function () {
+                solved = true;
+                if (status) status.textContent = 'Verifikasi anti-bot selesai.';
+                unlockSubmit();
+            };
+            var lockSubmit = function () {
+                setSubmitDisabled(true);
+            };
+            lockSubmit();
             form.addEventListener('submit', function (event) {
                 if (solved || pendingSubmit) {
                     return;
@@ -21,6 +38,7 @@
                     return;
                 }
                 event.preventDefault();
+                lockSubmit();
                 if (!window.DmiPow) {
                     if (status) status.textContent = 'Menghitung verifikasi…';
                     pendingSubmit = true;
@@ -30,12 +48,13 @@
                 var nonce = window.DmiPow.solve(challenge, difficulty);
                 if (!nonce) {
                     pendingSubmit = false;
+                    unlockSubmit();
                     if (status) status.textContent = 'Gagal menghitung verifikasi. Muat ulang halaman.';
                     return;
                 }
                 if (answer) answer.value = nonce;
-                solved = true;
-                if (status) status.textContent = 'Verifikasi anti-bot selesai.';
+                finishSolve();
+                lockSubmit();
                 form.requestSubmit();
             });
         }
@@ -58,10 +77,15 @@
                     return;
                 }
                 if (answer) answer.value = nonce;
-                solved = true;
-                if (status) status.textContent = 'Verifikasi anti-bot selesai.';
+                if (typeof finishSolve === 'function') {
+                    finishSolve();
+                } else {
+                    solved = true;
+                    if (status) status.textContent = 'Verifikasi anti-bot selesai.';
+                }
                 if (pendingSubmit && form) {
                     pendingSubmit = false;
+                    lockSubmit();
                     form.requestSubmit();
                 }
             }, 0);

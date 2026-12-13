@@ -35,7 +35,7 @@ class CertificateBundleService
         // wave-18 L3-DUGAAN-1: tambahkan zero-width/Unicode whitespace
         // (U+200B ZWSP, U+FEFF, U+0085 NEL, U+202E bidi) ke kelas prefix —
         // hardening murah untuk sel yang diawali karakter tak-tampak.
-        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|\x{200B}|[\x00-\x20\x0B\x0C\xA0])*?[=+\-@|%]/u', $text) === 1) {
+        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|\x{200B}|[\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}])*?[=+\-@|%]/u', $text) === 1) {
             return "'".$text;
         }
 
@@ -153,28 +153,34 @@ class CertificateBundleService
         // sehingga record tetap dibangun satu-per-satu dan dibuang
         // setelah ditulis sebagai fragmen JSON/CSV di bawah.
         $count = 0;
-        $manifestHandle = fopen('php://temp', 'r+');
-        $csvHandle = fopen('php://temp', 'r+');
-        fwrite($csvHandle, "\xEF\xBB\xBF");
-        $this->writeCsvHeader($csvHandle);
-        foreach ($source as $cert) {
-            $row = $toRecord($cert);
-            $count++;
-            if ($count === 1) {
-                fwrite($manifestHandle, "[\n");
-            } else {
-                fwrite($manifestHandle, ",\n");
+        // File temp sungguhan + ZipArchive::addFile: isi bundle tidak pernah
+        // dimuat utuh ke memori (addFromString lama membatalkan lazy()).
+        $csvPath = (string) tempnam(sys_get_temp_dir(), 'dmi-bundle-csv-');
+        $fragPath = (string) tempnam(sys_get_temp_dir(), 'dmi-bundle-frag-');
+        $manifestPath = (string) tempnam(sys_get_temp_dir(), 'dmi-bundle-manifest-');
+        $csvHandle = fopen($csvPath, 'r+');
+        $manifestHandle = fopen($fragPath, 'r+');
+        try {
+            fwrite($csvHandle, "\xEF\xBB\xBF");
+            $this->writeCsvHeader($csvHandle);
+            foreach ($source as $cert) {
+                $row = $toRecord($cert);
+                $count++;
+                if ($count === 1) {
+                    fwrite($manifestHandle, "[\n");
+                } else {
+                    fwrite($manifestHandle, ",\n");
+                }
+                fwrite($manifestHandle, json_encode($row, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                $this->writeCsvRow($csvHandle, $row);
             }
-            fwrite($manifestHandle, json_encode($row, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            $this->writeCsvRow($csvHandle, $row);
-        }
-        if ($count === 0) {
-            fwrite($manifestHandle, "[\n]\n");
-        } else {
-            fwrite($manifestHandle, "\n]\n");
-        }
-        rewind($manifestHandle);
-        rewind($csvHandle);
+            if ($count === 0) {
+                fwrite($manifestHandle, "[\n]\n");
+            } else {
+                fwrite($manifestHandle, "\n]\n");
+            }
+            rewind($manifestHandle);
+            rewind($csvHandle);
 
         $manifestHead = [
             'institution' => (string) config('dmi.name', 'PT. Dharma Masagi Indonesia'),
@@ -194,19 +200,23 @@ class CertificateBundleService
             throw new \RuntimeException('Gagal membuat arsip ZIP bundle sertifikat.');
         }
 
-        // manifest.json: head + fragmen certificates yang sudah ditulis
-        // streaming. Bentuk akhir byte-identik dengan json_encode lama
-        // untuk head; array certificates diganti fragmen mentah agar
-        // memori tetap datar meski bundle besar.
+        // manifest.json utuh ditulis ke file temp lalu addFile — head +
+        // fragmen certificates stream copy, tanpa memuat isi ke memori.
         $manifestJson = json_encode($manifestHead, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $manifestJson = substr($manifestJson, 0, -2).",\n  \"certificates\": ";
-        $manifestJson .= (string) stream_get_contents($manifestHandle)."\n}\n";
+        $mh = fopen($manifestPath, 'w');
+        fwrite($mh, $manifestJson);
+        stream_copy_to_stream($manifestHandle, $mh);
+        fwrite($mh, "\n}\n");
+        fclose($mh);
         fclose($manifestHandle);
-
-        $zip->addFromString('manifest.json', $manifestJson);
-        $csv = (string) stream_get_contents($csvHandle);
+        $manifestHandle = null;
+        fflush($csvHandle);
         fclose($csvHandle);
-        $zip->addFromString('data.csv', $csv);
+        $csvHandle = null;
+
+        $zip->addFile($manifestPath, 'manifest.json');
+        $zip->addFile($csvPath, 'data.csv');
         $zip->addFromString('README.txt', $this->buildReadme($manifestHead + ['count' => $count]));
         $zip->close();
 
@@ -216,6 +226,19 @@ class CertificateBundleService
             'relativePath' => $relativePath,
             'count' => $count,
         ];
+        } finally {
+            if (isset($csvHandle) && is_resource($csvHandle)) {
+                fclose($csvHandle);
+            }
+            if (isset($manifestHandle) && is_resource($manifestHandle)) {
+                fclose($manifestHandle);
+            }
+            foreach ([$csvPath, $fragPath, $manifestPath] as $tmp) {
+                if (is_file($tmp)) {
+                    unlink($tmp);
+                }
+            }
+        }
     }
 
     /** @param  resource  $handle */

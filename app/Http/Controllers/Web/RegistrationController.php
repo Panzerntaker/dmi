@@ -65,7 +65,7 @@ class RegistrationController extends Controller
                 user: $request->user(),
                 ip: $request->ip(),
             );
-        } catch (ValidationException $e) {
+        } catch (\Throwable $e) {
             $this->captcha->releaseRegistrationChallenge($request);
             throw $e;
         }

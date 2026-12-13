@@ -108,19 +108,30 @@ class OrchOrphanUploadCleanupTest extends TestCase
     {
         $this->adminToken();
 
-        // URL string dari pengguna (bukan file baru) tidak boleh dihapus
-        // oleh kompensasi — file tidak ada di disk managed, dan URL eksternal
-        // tidak pernah disentuh deleteManagedLogo.
+        // Path lokal terkelola dari pengguna (bukan file baru) tidak boleh
+        // dihapus oleh kompensasi — file tidak ditulis lane ini.
         Partner::creating(static function (): void {
             throw new \RuntimeException('simulated create failure');
         });
 
         $response = $this->postJson('/api/partners', [
             'name' => 'Mitra Gagal URL Uji',
-            'logoUrl' => 'https://example.com/logo.png',
+            'logoUrl' => '/images/partners/managed-logo.png',
         ]);
 
         $response->assertStatus(500);
         $this->assertDatabaseMissing('partners', ['name' => 'Mitra Gagal URL Uji']);
+    }
+
+    public function test_external_logo_url_is_rejected(): void
+    {
+        $this->adminToken();
+
+        $this->postJson('/api/partners', [
+            'name' => 'Mitra URL Eksternal',
+            'logoUrl' => 'https://example.com/logo.png',
+        ])->assertStatus(422)->assertJsonValidationErrors('logoUrl');
+
+        $this->assertDatabaseMissing('partners', ['name' => 'Mitra URL Eksternal']);
     }
 }

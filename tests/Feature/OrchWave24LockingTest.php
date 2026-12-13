@@ -69,11 +69,16 @@ class OrchWave24LockingTest extends TestCase
         $fnPos = strpos($src, 'function rescheduleRegistration');
         $this->assertNotFalse($fnPos);
         $method = substr($src, $fnPos);
-        $posLockNext = strpos($method, 'lockBatchByLabel($reg0->program_id, $nextBatchLabel = $nextPeek->label');
+        $posLockNext = strpos($method, 'lockTwoBatchesCanonical($reg0->program_id');
         $posLockReg = strpos($method, 'whereKey($regCode)->lockForUpdate()');
-        $this->assertNotFalse($posLockNext, 'reschedule web harus mengunci batch tujuan via lockBatchByLabel sebelum registrasi');
+        $this->assertNotFalse($posLockNext, 'reschedule web harus mengunci kedua batch kanonik via lockTwoBatchesCanonical sebelum registrasi');
         $this->assertNotFalse($posLockReg);
         $this->assertLessThan($posLockReg, $posLockNext, 'batch tujuan dikunci SEBELUM registrasi (urutan kanonik MARIA-P1-5)');
+        $helperPos = strpos($method, 'function lockTwoBatchesCanonical');
+        $this->assertNotFalse($helperPos);
+        $helper = substr($method, $helperPos);
+        $this->assertStringContainsString('lockBatchByLabel($programId, $label)', $helper, 'helper kanonik mengunci batch via lockBatchByLabel');
+        $this->assertStringContainsString("orderBy('id')", $helper, 'urutan kunci batch kanonik menurut id menaik (W29-BE-08)');
     }
 
     private function makeRegistration(string $label, string $status, array $overrides = []): Registration

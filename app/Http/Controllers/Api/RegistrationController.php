@@ -7,6 +7,7 @@ use App\Http\Requests\RegistrationRequest;
 use App\Http\Resources\RegistrationResource;
 use App\Models\Program;
 use App\Models\Registration;
+use App\Services\AuditLogger;
 use App\Services\BatchScheduleService;
 use App\Services\RegistrationIntakeService;
 use App\Services\SeatQuotaService;
@@ -45,6 +46,7 @@ class RegistrationController extends Controller
         private readonly BatchScheduleService $schedule,
         private readonly VerificationSecurityService $captcha,
         private readonly MailBudget $mailBudget,
+        private readonly AuditLogger $audit,
     ) {
     }
 
@@ -301,6 +303,7 @@ class RegistrationController extends Controller
         Registration::query()->where('reg_code', $regCode)->firstOrFail();
 
         $previousStatusForMail = '';
+        $previousNoteForAudit = '';
         $becameEnrolled = false;
         // Seluruh pembacaan status + akuntansi kursi terjadi DI DALAM transaksi
         // dengan lockForUpdate(). Dulu status dibaca di luar transaksi tanpa
@@ -311,18 +314,20 @@ class RegistrationController extends Controller
         // W26-C-02: reaktivasi/pindah batch admin bisa menabrak
         // uniq_reg_active_email — seragamkan ke 422 seperti intake.
         try {
-            $registration = DbRetry::run(function () use ($data, $regCode, &$previousStatusForMail): Registration {
-            return DB::transaction(function () use ($data, $regCode, &$previousStatusForMail): Registration {
+            $registration = DbRetry::run(function () use ($data, $regCode, &$previousStatusForMail, &$previousNoteForAudit): Registration {
+            return DB::transaction(function () use ($data, $regCode, &$previousStatusForMail, &$previousNoteForAudit): Registration {
             // MARIA-P1-5: batch dulu (batch lama + tujuan bila pindah), baru registrasi.
             $peek = Registration::query()->whereKey($regCode)->firstOrFail();
-            $this->seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
-            if (array_key_exists('batchLabel', $data)) {
-                $this->seats->lockBatchByLabel($peek->program_id, trim((string) $data['batchLabel']));
-            }
+            $this->lockTwoBatchesCanonical(
+                $peek->program_id,
+                (string) $peek->batch_label,
+                array_key_exists('batchLabel', $data) ? trim((string) $data['batchLabel']) : null,
+            );
             /** @var Registration $locked */
             $locked = Registration::query()->whereKey($regCode)->lockForUpdate()->firstOrFail();
 
             $previousStatus = $locked->status;
+            $previousNoteForAudit = (string) $locked->admin_note;
             $previousBatchLabel = $locked->batch_label;
 
             if (array_key_exists('status', $data)) {
@@ -435,6 +440,15 @@ class RegistrationController extends Controller
             ]);
         }
 
+        // W29-BE-09: audit eksplisit paritas web (middleware dedupe via flag).
+        $this->audit->record(
+            'registration.status_changed',
+            'registration',
+            $registration->reg_code,
+            ['status' => $previousStatusForMail, 'admin_note' => $previousNoteForAudit],
+            ['status' => $registration->status, 'admin_note' => (string) $registration->admin_note],
+        );
+
         $becameEnrolled = $registration->status === Registration::STATUS_PAID
             && $previousStatusForMail !== '' && $previousStatusForMail !== Registration::STATUS_PAID;
         if ($becameEnrolled) {
@@ -445,5 +459,24 @@ class RegistrationController extends Controller
         }
 
         return response()->json(new RegistrationResource($registration->refresh()));
+    }
+
+    // W29-BE-08: kunci dua batch urut key terkecil dulu cegah AB-BA.
+    private function lockTwoBatchesCanonical(string $programId, string $oldLabel, ?string $newLabel): void
+    {
+        $labels = array_values(array_unique(array_filter([$oldLabel, $newLabel], static fn ($l) => $l !== null && $l !== '')));
+        if ($labels === []) {
+            return;
+        }
+        $batches = \App\Models\ProgramBatch::query()
+            ->where('program_id', $programId)
+            ->whereIn('label', $labels)
+            ->orderBy('id')
+            ->pluck('label')
+            ->all();
+        $ordered = array_merge($batches, array_diff($labels, $batches));
+        foreach ($ordered as $label) {
+            $this->seats->lockBatchByLabel($programId, $label);
+        }
     }
 }

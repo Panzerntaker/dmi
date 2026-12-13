@@ -38,6 +38,13 @@ class SendRegistrationEnrolledEmailJob implements ShouldQueue
             return;
         }
 
+        // W29-BE-02: jangan kirim bila status berubah sebelum worker pickup.
+        if ($registration->status !== Registration::STATUS_PAID) {
+            $budget->refund($this->budgetToken);
+
+            return;
+        }
+
         if (! (bool) config('mail.delivery_configured', false)) {
             $budget->refund($this->budgetToken);
 

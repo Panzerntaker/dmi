@@ -47,9 +47,6 @@ final class RegistrationIntakeService
         ?User $user = null,
         ?string $ip = null,
     ): Registration {
-        $this->assertProgramOpen($program);
-        $this->assertBatchSelectable($program, $batchIndex);
-
         $email = strtolower(trim((string) $input['email']));
         $ipHash = self::ipHash($ip);
 
@@ -122,6 +119,19 @@ final class RegistrationIntakeService
         // indeks baru. Batch null (program tanpa batch) tidak punya baris
         // untuk dikunci dan tidak punya kursi yang diperebutkan — lewati.
         $this->seats->lockBatchRow($batch);
+
+        // W29-BE-03: revalidasi dari snapshot terkunci — snapshot pemanggil
+        // bisa basi (program dinonaktifkan / batch berakhir setelah dimuat).
+        $lockedProgram = Program::query()->whereKey($program->id)->lockForUpdate()->first();
+        $this->assertProgramOpen($lockedProgram ?? $program);
+        $this->assertBatchSelectable($program, $batchIndex);
+
+        // W29-BE-01: serial per akun untuk cek lintas-kohort (cap holds &
+        // telepon lintas batch tidak lagi bisa lolos dua request paralel).
+        $userUidLocked = (string) ($user?->uid ?? '');
+        if ($userUidLocked !== '') {
+            User::query()->where('uid', $userUidLocked)->lockForUpdate()->first();
+        }
 
         $this->assertNoActiveDuplicate($program, $batchLabel, $email);
         $this->assertNoActivePhoneDuplicate($program, $phoneNorm);
