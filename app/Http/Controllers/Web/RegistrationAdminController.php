@@ -249,7 +249,10 @@ class RegistrationAdminController extends Controller
         // $rows->count() (LazyCollection: traversal penuh + filter PHP)
         // dipanggil dua kali untuk log+audit, lalu stream men-traversal
         // lagi — 3x scan penuh per ekspor.
-        $count = $rows->count();
+        // W34-BE-02: count pendahuluan DIBATASI take(MAX+1) — cap ditegakkan
+        // tanpa traversal penuh. Stream tetap memakai $rows penuh untuk
+        // kasus sah (<= MAX), jadi variabel count terpisah.
+        $count = $rows->take(self::MAX_EXPORT_ROWS + 1)->count();
 
         // W33-BE-06: cap baris ekspor. Di atas batas ini admin harus
         // mempersempit filter (per program/batch/status) — traversal penuh

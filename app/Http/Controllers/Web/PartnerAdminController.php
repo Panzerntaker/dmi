@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Partner;
 use App\Services\PartnerLogoStorageService;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Panel admin web — domain partner (TODO100 #21: pecahan dari Web\AdminController, nol perubahan perilaku).
@@ -41,6 +43,18 @@ class PartnerAdminController extends Controller
 
         try {
             $partner = Partner::createFromInput($data);
+        } catch (QueryException $e) {
+            // W34: race slug/id antara exists-loop dan insert (dua POST
+            // paralel) -> 422, bukan 500. File logo sesi ini tetap dibersihkan.
+            if (($data['logoUrl'] ?? null) !== $submittedLogoUrl) {
+                $this->logoStorage->deleteManagedLogo($data['logoUrl'] ?? null);
+            }
+            if (str_contains($e->getMessage(), 'Duplicate entry') || str_contains($e->getMessage(), 'UNIQUE constraint')) {
+                throw ValidationException::withMessages([
+                    'name' => 'Mitra dengan nama/kode tersebut sudah ada. Muat ulang halaman lalu coba lagi.',
+                ]);
+            }
+            throw $e;
         } catch (\Throwable $e) {
             // TODO100 #59 (OPFOR124-03): jangan tinggalkan file logo yatim
             // bila create gagal; hapus hanya file baru sesi ini.

@@ -15,8 +15,10 @@ use Symfony\Component\HttpFoundation\Response;
  * diterima penuh di semua rute API admin karena satu-satunya gerbang adalah
  * peran (`EnsureAdmin`). Bearer token = akses penuh.
  *
- * Token hasil login selalu diterbitkan `['*']`, dan `PersonalAccessToken::can`
- * memperlakukan `'*'` sebagai lolos semua kemampuan — jadi token produksi
+ * Token hasil login diterbitkan per peran sejak W33: admin `['*']`,
+ * member `['member']` — lihat Api\AuthController::login. Token `'*'` lama
+ * (pre-W33) yang masih hidup tetap lolos, dan `PersonalAccessToken::can`
+ * memperlakukan `'*'` sebagai lolos semua kemampuan, jadi token produksi
  * yang ada tetap lolos tanpa perubahan penerbitan. Yang tertutup adalah
  * token sempit (kosong/`programs:read`/apa pun selain `admin`/`*`) milik
  * akun admin, bila kelak diterbitkan atau dicuri.

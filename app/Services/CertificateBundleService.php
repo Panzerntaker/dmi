@@ -40,7 +40,9 @@ class CertificateBundleService
         // hardening murah untuk sel yang diawali karakter tak-tampak.
         // W33-SEC-01: LRM/RLM/U+2060/soft-hyphen + seluruh rentang bidi
         // U+202A..U+202E ikut prefix (sebelumnya klaim komentar > regex).
-        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|\x{200B}|\x{00AD}|\x{200E}|\x{200F}|\x{2060}|[\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}])*?[=+\-@|%]/u', $text) === 1) {
+        // W34-SEC-02: sel diawali pemisah ';'/',' lalu formula juga wajib
+        // prefix — locale pemisah ';' membelah sel menjadi sel kedua.
+        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|\x{200B}|\x{00AD}|\x{200E}|\x{200F}|\x{2060}|[;,][\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}\x{00AD}\x{200B}\x{200E}\x{200F}\x{2060}\x{FEFF}\x{85}]*|[\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}])*?[=+\-@|%;,]/u', $text) === 1) {
             return "'".$text;
         }
 

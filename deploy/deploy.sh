@@ -378,7 +378,9 @@ fi
 # Window HUNT-BACKEND-W21-04 sudah lewat (worker hidup lagi di atas) — matikan
 # trap recovery supaya EXIT normal sesudahnya tidak menyentuh apa pun.
 # Cleanup $WORK ada di akhir skrip: step 6-7 masih membaca berkas dari $WORK.
-trap - EXIT
+# W34-BE-03: pasang ulang trap cleanup pertama (bukan hapus trap) supaya
+# kegagalan sesudah titik ini (smoke die, set -e step 7) tetap membersihkan.
+trap 'rm -rf "$WORK"' EXIT
 
 
 say "6. Smoke test"

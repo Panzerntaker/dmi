@@ -287,7 +287,16 @@ class ProgramAdminController extends Controller
         ]);
 
         // W29-BE-07: price-only dalam transaksi terkunci (paritas jalur penuh).
+        // W34-BE-01: kunci batch program DULU (urut id) — disiplin kanonik
+        // batch→program sama dengan full update, walau jalur ini tak
+        // menulis batch (penyeragaman urutan, bukan perbaikan deadlock).
         DbRetry::run(fn () => DB::transaction(function () use ($program, $data): void {
+            ProgramBatch::query()
+                ->where('program_id', $program->getKey())
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
             $locked = Program::query()->whereKey($program->getKey())->lockForUpdate()->firstOrFail();
             $locked->fill([
                 'price' => (int) $data['price'],
@@ -307,7 +316,15 @@ class ProgramAdminController extends Controller
     public function toggleProgram(string $id): RedirectResponse
     {
         // W29-BE-07: flip di dalam kunci agar toggle paralel tidak hilang.
+        // W34-BE-01: batch dikunci dulu (urut id) — disiplin kanonik sama
+        // dengan jalur cepat harga & full update.
         $program = DbRetry::run(fn (): Program => DB::transaction(function () use ($id): Program {
+            ProgramBatch::query()
+                ->where('program_id', $id)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
             $locked = Program::query()->whereKey($id)->lockForUpdate()->firstOrFail();
             $locked->active = ! $locked->active;
             $locked->save();
