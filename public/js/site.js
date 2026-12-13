@@ -176,7 +176,16 @@
             var drawerLink = drawerBackdrop.querySelector('[data-drawer-full-link]');
             if (drawerLink) {
                 var href = String(p.url || '');
-                drawerLink.setAttribute('href', (href.startsWith('/') && !href.startsWith('//')) ? href : '#');
+                var safeHref = '#';
+                try {
+                    var u = new URL(href, window.location.origin);
+                    if (u.origin === window.location.origin && !href.startsWith('//')) {
+                        safeHref = u.pathname + u.search + u.hash;
+                    }
+                } catch (e) {
+                    safeHref = '#';
+                }
+                drawerLink.setAttribute('href', safeHref);
             }
 
             var specs = [
@@ -206,6 +215,10 @@
                             esc(u.code) + '</code><span>' + esc(u.title) + '</span></div><span class="mono" style="color:var(--ink-muted);font-size:10.5px">' +
                             esc(u.type) + '</span></div>';
                     }).join('') + '</div>';
+            } else if (p.scheme === 'bnsp') {
+                unitsWrap.innerHTML =
+                    '<div class="curriculum-box"><h3 class="mono" style="color:var(--ink-muted);margin-bottom:4px">Unit Kompetensi SKKNI</h3>' +
+                    '<p style="font-size:13px;color:var(--ink-soft)">Daftar unit kompetensi sedang diperbarui oleh admisi TUK. Hubungi admisi bila membutuhkan rincian skema.</p></div>';
             } else {
                 unitsWrap.innerHTML =
                     '<div class="curriculum-box"><h3 class="mono" style="color:var(--ink-muted);margin-bottom:4px">Status Sertifikasi · Non-BNSP</h3>' +
@@ -213,11 +226,16 @@
             }
 
             drawerBackdrop.querySelector('[data-drawer-curr-count]').textContent = String((p.curriculum || []).length);
-            drawerBackdrop.querySelector('[data-drawer-curriculum]').innerHTML = (p.curriculum || []).map(function (day) {
-                var items = (day.items || []).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('');
-                return '<div class="curriculum-box"><h4 style="font-size:13px;margin-bottom:6px">' + esc(day.day) +
-                    '</h4><ul style="margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-soft)">' + items + '</ul></div>';
-            }).join('');
+            var currWrap = drawerBackdrop.querySelector('[data-drawer-curriculum]');
+            if (p.curriculum && p.curriculum.length > 0) {
+                currWrap.innerHTML = p.curriculum.map(function (day) {
+                    var items = (day.items || []).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('');
+                    return '<div class="curriculum-box"><h4 style="font-size:13px;margin-bottom:6px">' + esc(day.day) +
+                        '</h4><ul style="margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-soft)">' + items + '</ul></div>';
+                }).join('');
+            } else {
+                currWrap.innerHTML = '<p style="font-size:12.5px;color:var(--ink-muted)">Kurikulum sesi sedang disusun oleh admisi TUK.</p>';
+            }
 
             var batchesBox = drawerBackdrop.querySelector('[data-drawer-batches]');
             if (p.batches && p.batches.length > 0) {
@@ -254,12 +272,36 @@
             var p = currentProgram;
             closeDrawer();
 
-            regBackdrop.querySelector('[data-reg-subtitle]').textContent = p.title + ' / ' + p.schemeLabel;
-            regBackdrop.querySelector('[data-reg-program-id]').value = p.id;
+            var subtitleEl = regBackdrop.querySelector('[data-reg-subtitle]');
+            if (subtitleEl) {
+                subtitleEl.textContent = p.title + ' / ' + p.schemeLabel;
+            }
+            var progInput = regBackdrop.querySelector('[data-reg-program-id]');
+            if (progInput) {
+                progInput.value = p.id;
+            }
             var batchSel = regBackdrop.querySelector('[data-reg-batch]');
+            var feesBox = regBackdrop.querySelector('[data-reg-fees]');
+            var submitBtn = regBackdrop.querySelector('button[type="submit"]');
+            // Tamu (@guest) tidak punya <form> di modal — cukup subtitle,
+            // tidak boleh crash menyentuh selector form yang null.
+            if (!batchSel || !feesBox) {
+                regBackdrop.classList.add('is-open');
+                document.body.style.overflow = 'hidden';
+                return;
+            }
+            var allClosed = p.batches && p.batches.length > 0 && p.batches.every(function (b) { return b.closed; });
+            var firstOpen = -1;
             if (p.batches && p.batches.length > 0) {
+                for (var bi = 0; bi < p.batches.length; bi++) {
+                    if (!p.batches[bi].closed) { firstOpen = bi; break; }
+                }
+                var chosen = currentBatchIndex;
+                if (chosen < 0 || chosen >= p.batches.length || p.batches[chosen].closed) {
+                    chosen = firstOpen;
+                }
                 batchSel.innerHTML = p.batches.map(function (b, idx) {
-                    return '<option value="' + idx + '"' + (idx === currentBatchIndex ? ' selected' : '') + (b.closed ? ' disabled' : '') + '>' +
+                    return '<option value="' + idx + '"' + (idx === chosen ? ' selected' : '') + (b.closed ? ' disabled' : '') + '>' +
                         esc(b.label) + ' · ' + esc(b.place) + ' (' + (b.closed ? 'sudah selesai' : b.seats + ' kursi') + ')</option>';
                 }).join('');
             } else {
@@ -271,8 +313,17 @@
                   '<div style="display:flex;justify-content:space-between;color:var(--ink-soft)"><span>Biaya pelatihan</span><span>' + rp(p.feeLatih) + '</span></div>'
                 : '<div style="display:flex;justify-content:space-between;color:var(--ink-soft)"><span>Biaya pelatihan</span><span>' + rp(p.feeLatih) + '</span></div>' +
                   '<div style="display:flex;justify-content:space-between;color:var(--ink-soft)"><span>Biaya uji kompetensi</span><span>Tidak termasuk</span></div>';
-            regBackdrop.querySelector('[data-reg-fees]').innerHTML = feeLines +
+            feesBox.innerHTML = feeLines +
                 '<div style="display:flex;justify-content:space-between;font-weight:700;color:var(--ink);padding-top:6px;border-top:1px solid var(--line)"><span>Total</span><span>' + rp(p.price) + '</span></div>';
+
+            if (submitBtn) {
+                if (allClosed) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Semua batch selesai';
+                } else {
+                    submitBtn.disabled = false;
+                }
+            }
 
             regBackdrop.classList.add('is-open');
             document.body.style.overflow = 'hidden';

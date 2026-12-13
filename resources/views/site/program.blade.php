@@ -29,12 +29,15 @@
 
                 <h3 style="font-size:18px;margin-top:24px">Persyaratan</h3>
                 <ul class="detail-list u-mt-10" >
-                    @foreach (($program->requirements_json ?? []) as $requirement)
+                    @forelse (($program->requirements_json ?? []) as $requirement)
                         <li><span>{{ $requirement }}</span></li>
-                    @endforeach
+                    @empty
+                        <li><span>Daftar persyaratan sedang diperbarui oleh admisi TUK.</span></li>
+                    @endforelse
                 </ul>
 
                 <h3 style="font-size:18px;margin-top:24px">Unit kompetensi ({{ count($program->units_json ?? []) }})</h3>
+                @if (!empty($program->units_json))
                 <div class="table-wrap u-mt-10" >
                     <table class="data">
                         <thead>
@@ -51,10 +54,13 @@
                         </tbody>
                     </table>
                 </div>
+                @else
+                    <p style="font-size:14px;color:var(--ink-soft);margin-top:10px">Daftar unit kompetensi SKKNI sedang diperbarui oleh admisi TUK. Hubungi admisi bila membutuhkan rincian skema.</p>
+                @endif
 
                 <h3 style="font-size:18px;margin-top:28px">Kurikulum</h3>
                 <div style="display:grid;gap:14px;margin-top:12px">
-                    @foreach (($program->curriculum_json ?? []) as $session)
+                    @forelse (($program->curriculum_json ?? []) as $session)
                         <div class="panel">
                             <span class="mono">{{ $session['day'] ?? 'Sesi' }}</span>
                             <ul class="detail-list u-mt-10" >
@@ -63,7 +69,9 @@
                                 @endforeach
                             </ul>
                         </div>
-                    @endforeach
+                    @empty
+                        <p style="font-size:14px;color:var(--ink-soft)">Kurikulum sesi sedang disusun oleh admisi TUK.</p>
+                    @endforelse
                 </div>
 
                 <h3 style="font-size:18px;margin-top:28px">Metode pelaksanaan</h3>

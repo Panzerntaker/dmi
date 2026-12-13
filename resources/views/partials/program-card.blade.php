@@ -2,8 +2,9 @@
     /** @var \App\Models\Program $program */
     $index = $index ?? 1;
     $batches = $program->batches ?? collect();
-    $nextBatch = $batches->first();
-    $lowSeats = $nextBatch !== null && (int) $nextBatch->seats <= 5;
+    $nextBatch = $batches->first(fn ($b) => ! $b->isFinished()) ?? $batches->first();
+    $nextFinished = $nextBatch !== null && $nextBatch->isFinished();
+    $lowSeats = $nextBatch !== null && ! $nextFinished && (int) $nextBatch->seats <= 5;
     $searchText = strtolower(implode(' ', [
         $program->title,
         $program->scheme_code,
@@ -48,8 +49,8 @@
                 </div>
                 <div>
                     <span class="program__batch-k">Kuota kursi</span>
-                    <span class="program__batch-v tabular {{ $lowSeats ? 'program__batch-v--warn' : 'program__batch-v--ok' }}">
-                        {{ (int) $nextBatch->seats > 0 ? 'Tersisa '.$nextBatch->seats.' kursi' : 'Penuh' }}
+                    <span class="program__batch-v tabular {{ $nextFinished ? '' : ($lowSeats ? 'program__batch-v--warn' : 'program__batch-v--ok') }}">
+                        {{ $nextFinished ? 'Jadwal selesai' : ((int) $nextBatch->seats > 0 ? 'Tersisa '.$nextBatch->seats.' kursi' : 'Penuh') }}
                     </span>
                     <span class="program__batch-place">
                         {{ $program->scheme === 'bnsp' ? 'Online + Uji TUK' : 'Online live' }}

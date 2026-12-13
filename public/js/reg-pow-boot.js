@@ -30,7 +30,13 @@
             };
             lockSubmit();
             form.addEventListener('submit', function (event) {
-                if (solved || pendingSubmit) {
+                if (solved) {
+                    // Klik ganda setelah solved: kunci submitter agar tidak
+                    // ada POST kedua yang ditolak 422 replay.
+                    window.setTimeout(lockSubmit, 0);
+                    return;
+                }
+                if (pendingSubmit) {
                     return;
                 }
                 if (answer && answer.value !== '') {

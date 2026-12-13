@@ -25,7 +25,7 @@
                 // jadwal mana yang sudah selesai dan selalu memilih indeks 0.
                 'closed' => $b->isFinished(),
             ])->values()->all(),
-            'url' => route('program', ['program' => $p->id]),
+            'url' => route('program', ['program' => $p->id], false),
         ];
     })->values();
 @endphp

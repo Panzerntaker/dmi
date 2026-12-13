@@ -2153,7 +2153,12 @@ html.dark .modal-card { border-color: rgba(44, 71, 112, 0.75); }
 
 html.dark .dialog__foot { background: rgba(12, 26, 48, 0.8); }
 
+.dialog__body > * {
+  flex-shrink: 0;
+}
+
 .spec-grid-6 {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
@@ -2619,7 +2624,7 @@ html.dark .alert--warn {
 
 .program-editor__grid { grid-template-columns: 1fr; }
 
-.theme-fab { left: 14px; bottom: 14px; width: 40px; height: 40px; }
+.theme-fab { left: 8px; bottom: 8px; width: 32px; height: 32px; }
 
 .section__right { text-align: left; }}
 
