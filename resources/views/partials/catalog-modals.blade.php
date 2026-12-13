@@ -153,7 +153,7 @@
                 <div class="field" style="margin-bottom:0" data-reg-pow-box
                      data-reg-pow-challenge="{{ $regCaptcha['challenge'] }}"
                      data-reg-pow-difficulty="{{ $regCaptcha['difficulty'] }}">
-                    <label for="modalChallengeAnswer">{{ $regCaptcha['prompt'] }}</label>
+                    <label>{{ $regCaptcha['prompt'] }}</label>
                     <span data-reg-pow-status style="display:block;font-size:12px;color:var(--ink-muted)">Menghitung verifikasi…</span>
                     <input type="hidden" name="_challenge_token" value="{{ $regCaptcha['token'] }}">
                     <input type="hidden" name="_challenge_answer" value="" data-reg-pow-answer>

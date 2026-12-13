@@ -17,6 +17,7 @@ use App\Jobs\SendRegistrationEnrolledEmailJob;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -118,6 +119,11 @@ class RegistrationController extends Controller
                 user: $request->user(),
                 ip: $request->ip(),
             );
+        } catch (ValidationException $e) {
+            // Token PoW sudah terverifikasi sebelum intake; refund agar
+            // retry terkoreksi bisa memakai token sama (sukses tetap klaim).
+            $this->captcha->releaseRegistrationChallenge($request);
+            throw $e;
         } finally {
             if ($idemLock !== null) {
                 $idemLock->release();
@@ -174,14 +180,16 @@ class RegistrationController extends Controller
     /**
      * GET /api/registrations/me (auth) -> Registration[]
      */
-    public function mine(Request $request): JsonResponse
+    public function mine(Request $request): AnonymousResourceCollection
     {
+        $perPage = min(500, max(1, (int) $request->input('per_page', 100)));
+
         $registrations = Registration::query()
             ->where('user_uid', $request->user()->uid)
             ->orderByDesc('created_at')
-            ->get();
+            ->paginate($perPage);
 
-        return response()->json(RegistrationResource::collection($registrations));
+        return RegistrationResource::collection($registrations);
     }
 
     /**
@@ -216,22 +224,31 @@ class RegistrationController extends Controller
         // lockForUpdate(). Tanpa itu, dua request bersamaan sama-sama melihat
         // status 'pending' lalu sama-sama memanggil releaseSeats() -> kursi
         // kembali dua kali (lost update pada kuota batch).
-        DbRetry::run(fn () => DB::transaction(function () use ($registration): void {
-            // MARIA-P1-5: batch dulu, baru registrasi (kanonik intake).
-            $peek = Registration::query()->whereKey($registration->reg_code)->firstOrFail();
-            $this->seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
-            $locked = Registration::query()
-                ->whereKey($registration->reg_code)
-                ->lockForUpdate()
-                ->firstOrFail();
+        $paidDuringCancel = false;
+        DbRetry::run(function () use ($registration, &$paidDuringCancel): void {
+            DB::transaction(function () use ($registration, &$paidDuringCancel): void {
+                // MARIA-P1-5: batch dulu, baru registrasi (kanonik intake).
+                $peek = Registration::query()->whereKey($registration->reg_code)->firstOrFail();
+                $this->seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
+                $locked = Registration::query()
+                    ->whereKey($registration->reg_code)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            $previousStatus = $locked->status;
+                $previousStatus = $locked->status;
 
-            if ($previousStatus === Registration::STATUS_CANCELLED) {
-                return;
-            }
+                if ($previousStatus === Registration::STATUS_CANCELLED) {
+                    return;
+                }
 
-            $locked->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
+                // W28-BE-01: recheck paid di dalam lock — admin bisa saja
+                // menetapkan paid antara peek luar dan lock ini.
+                if ($previousStatus === Registration::STATUS_PAID) {
+                    $paidDuringCancel = true;
+                    return;
+                }
+
+                $locked->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
 
             // Jangan panggil releaseSeats() langsung: baris yang sudah `expired`
             // kursinya sudah dikembalikan scheduler, jadi pembatalan di sini
@@ -243,7 +260,14 @@ class RegistrationController extends Controller
                 $previousStatus,
                 Registration::STATUS_CANCELLED,
             );
-        }));
+            });
+        });
+
+        if ($paidDuringCancel) {
+            return response()->json([
+                'message' => 'Pendaftaran lunas tidak dapat dibatalkan sendiri. Hubungi admisi/admin.',
+            ], 422);
+        }
 
         return response()->json(new RegistrationResource($registration->refresh()));
     }
@@ -251,11 +275,13 @@ class RegistrationController extends Controller
     /**
      * GET /api/registrations (admin) -> Registration[]
      */
-    public function index(): JsonResponse
+    public function index(Request $request): AnonymousResourceCollection
     {
-        $registrations = Registration::query()->orderByDesc('created_at')->get();
+        $perPage = min(500, max(1, (int) $request->input('per_page', 100)));
 
-        return response()->json(RegistrationResource::collection($registrations));
+        $registrations = Registration::query()->orderByDesc('created_at')->paginate($perPage);
+
+        return RegistrationResource::collection($registrations);
     }
 
     /**

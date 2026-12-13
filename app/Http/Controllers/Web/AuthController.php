@@ -164,7 +164,7 @@ class AuthController extends Controller
         $registrations = Registration::query()
             ->where('user_uid', $user->uid)
             ->orderByDesc('created_at')
-            ->get();
+            ->paginate(20);
 
         return view('auth.account', [
             'user' => $user,
@@ -201,22 +201,37 @@ class AuthController extends Controller
         }
 
         if (in_array($registration->status, Registration::HOLDING_STATUSES, true)) {
-            DbRetry::run(fn () => DB::transaction(function () use ($registration, $seats): void {
-                $peek = Registration::query()->whereKey($registration->reg_code)->firstOrFail();
-                $seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
-                $locked = Registration::query()->whereKey($registration->reg_code)->lockForUpdate()->firstOrFail();
-                if (! in_array($locked->status, Registration::HOLDING_STATUSES, true)) {
-                    return;
-                }
-                $previousStatus = $locked->status;
-                $locked->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
-                $seats->syncForStatusTransition(
-                    $locked->program_id,
-                    $locked->batch_label,
-                    $previousStatus,
-                    Registration::STATUS_CANCELLED,
-                );
-            }));
+            $paidDuringCancel = false;
+            DbRetry::run(function () use ($registration, $seats, &$paidDuringCancel): void {
+                DB::transaction(function () use ($registration, $seats, &$paidDuringCancel): void {
+                    $peek = Registration::query()->whereKey($registration->reg_code)->firstOrFail();
+                    $seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
+                    $locked = Registration::query()->whereKey($registration->reg_code)->lockForUpdate()->firstOrFail();
+                    // W28-BE-01: recheck paid di dalam lock — admin bisa saja
+                    // menetapkan paid antara peek luar dan lock ini.
+                    if ($locked->status === Registration::STATUS_PAID) {
+                        $paidDuringCancel = true;
+                        return;
+                    }
+                    if (! in_array($locked->status, Registration::HOLDING_STATUSES, true)) {
+                        return;
+                    }
+                    $previousStatus = $locked->status;
+                    $locked->forceFill(['status' => Registration::STATUS_CANCELLED])->save();
+                    $seats->syncForStatusTransition(
+                        $locked->program_id,
+                        $locked->batch_label,
+                        $previousStatus,
+                        Registration::STATUS_CANCELLED,
+                    );
+                });
+            });
+
+            if ($paidDuringCancel) {
+                return back()->withErrors([
+                    'registration' => 'Pendaftaran lunas tidak dapat dibatalkan sendiri. Hubungi admisi/admin untuk pembatalan dan pengembalian kursi.',
+                ]);
+            }
         }
 
         if (! in_array($registration->status, Registration::HOLDING_STATUSES, true)) {

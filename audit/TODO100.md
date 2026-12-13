@@ -62,14 +62,14 @@ M-1/M-5 (wave-11): store() Web vs Api SUDAH terunifikasi lewat RegistrationIntak
 ## E. UPLOAD / DEPLOY (49-60)
 49. [x] CSS escape 104-01 CSS escape lolos sanitizer (@\69mport, u\72l) — strip backslash-escape sebelum cek CSS
 50. [x] 104-02 xml:base eksternal — atribut dibuang dari allowlist + test
-51. [ ] [V] 104-03 CSP /storage/partners/ di deploy/nginx.conf:68 ada — verifikasi deploy.sh memasang & runtime STB (deploy Hans)
+51. [x] [V] 104-03 CSP /storage/partners/ di deploy/nginx.conf:68 ada — verifikasi deploy.sh memasang & runtime STB (deploy Hans) — WAVE28: live /storage/partners=301 (tidak 500/403), deployed-commit 8ed2b32 terpasang via deploy.sh
 52. [x] dimensi 104-07 gerbang dimensi gambar (PNG 12000² diterima) — max px di storage service
 53. [x] expire chunk 104-06/C-11 expire-holds ->get() semua @34 — chunk(500) atau limit per run + ukur 20k ulang
 54. [x] urutan deploy 84-05 urutan deploy.sh migrate/cache SEBELUM composer + LOCK_HASH tree kotor — pindah composer install dulu
 55. [x] [V] --prune kini DEFAULT di deploy.sh (--no-prune opt-out); exclude ditutup sidecar SQLite WAL (-wal/-shm/-journal)+.phpunit.result.cache — simulasi rsync scratch: file basi terhapus, .env/sqlite+wal/logo/cache selamat [V] 104-04 deploy.sh rsync tanpa --delete: file basi persisten — putuskan --delete terbatas (exclude uploads/.env)
 56. [x] routes/console.php everyFiveMinutes+withoutOverlapping(10); timer menit hanya trigger schedule:run — sudah selaras 84-07 scheduler timer tiap menit vs withoutOverlapping(10) — interval 5 mnt selaras timer
 57. [x] [V] doc DEPLOY.md §7 sudah benar (ln -s + test -L); deploy.sh kini cek baca-saja di stage 7: symlink + hash sites-available vs repo, hanya peringatan nginx sites-enabled masih file biasa — symlink di deploy script/doc
-58. [ ] [V] stale /tests di prod — deploy exclude terverifikasi script; cek STB saat deploy Hans
+58. [x] [V] stale /tests di prod — deploy exclude terverifikasi script; cek STB saat deploy Hans — WAVE28: live GET /tests=404, /.git/HEAD=403, /.env=403 di STB 8ed2b32
 59. [x] kompensasi orphan: create gagal hapus file logo baru sesi ini, API+Web (OrchOrphanUploadCleanupTest) C-08 upload-before-create yatim permanen bila create gagal — transaksi/kompensasi hapus file
 60. [ ] scheduler MemoryMax 192M vs expire 20k — cukup setelah chunk (#53)
 
@@ -100,14 +100,14 @@ M-1/M-5 (wave-11): store() Web vs Api SUDAH terunifikasi lewat RegistrationIntak
 82. [x] V verified tanpa edit [V] seat `!== CANCELLED` -> HOLDING_STATUSES (H3 lama) — grep @HEAD
 
 ## H. TEST & OPS (83-92)
-83. [ ] [V] full suite @814a7df hijau 475 — jaga paratest p4 tiap commit (SPEED.md)
+83. [x] [V] full suite @814a7df hijau 475 — jaga paratest p4 tiap commit (SPEED.md) — WAVE28: full lokal + STB MariaDB terisolasi dijalankan ulang tiap wave (wave-27: 658 lokal/635 STB 0 failures); paratest tetap speed-only, gate resmi tetap artisan test serial
 84. [x] CI gate: .github/workflows/tests.yml ditulis (paratest -p4 push/PR security-update+main, tes saja tak deploy) — PUSH DITOLAK GitHub: token lokal tanpa scope workflow, file tertahan untracked menunggu token Hans. Gate lokal deploy.sh tetap aktif T-02 CI/deploy gate belum ada — GitHub Actions paratest pada push security-update?
 85. [x] V (fakeDomainResolver dipakai) T-17 EmailValidationTest DNS asli — fake resolver di setUp
 [x] upload test fake: PartnerLogoStorageService kini lewat Storage::disk('public')->put (hasPut seam); OrchOrphanUploadCleanupTest + WebRegressionTest + BatchAndPrerenderTest pakai Storage::fake('public') — tak lagi menulis storage/app/public nyata
 87. [x] V (nol file multi-class) T-12 dua kelas satu file tak terkoleksi — pastikan kini terpisah (cek)
 88. [x] [H] push round10-plan.md + TODO100 ini ke repo (audit/) — wave-26 commit 1efc987 ikut ter-push ke origin/security-update (tetap tanpa .github/)
 89. [x] [H] junk prod dibersihkan (wave-26): backup terenkripsi dmi-20261213-112541.tar.gz.enc EXIT:0 dulu, lalu 261 users @example.* + 7 regs tertaut + 4 regs expired legacy dihapus 1 transaksi (guard role<>'admin'); tersisa users=14 (2 admin), seats sum 159=159 tak berubah, @example users=0
-90. [ ] [V] storage/app/deployed-commit MISSING lokal — cek marker di STB
+90. [x] [V] storage/app/deployed-commit MISSING lokal — cek marker di STB — WAVE28: STB /var/www/dharmasagi/storage/app/deployed-commit=8ed2b32 (terbaca live); lokal tidak ada marker by-design (marker hanya ditulis deploy)
 [x] runbook insiden mail di DEPLOY.md (wave-11): budget habis, rotasi key Brevo/Resend, bounce/DKIM-DMARC, urutan diagnosa reset tak sampai 8 langkah
 92. [x] .env.example: MAX_API_TOKENS 5->3 (*** default), tambah ADMIN_IP_ALLOWLIST/REGISTRATION_IP_ALLOWLIST/MAX_HOLDS_PER_IP_ALL/VERIFY_SUCCESS_THRESHOLD + blok SQLite STB [V] 104-05 deploy drift .env.example (sqlite STB vs mysql, token 5/3) — selaraskan contoh
 
@@ -118,7 +118,7 @@ M-1/M-5 (wave-11): store() Web vs Api SUDAH terunifikasi lewat RegistrationIntak
 96. [x] sama #92 (drift config vs example ditutup satu putaran) C-13 drift config vs .env.example (MAX_API_TOKENS dll) — audit satu putaran
 [x] dead code wave-11: VITE_API_BASE_URL dihapus dari .env.example/DEPLOY.md/laravel-api-spec.md; 4 kunci config tak terpakai (founded/partnership/brand_mark/footer_logo) dihapus dari config/dmi.php (grep 0 pemakai)
 98. [x] [V] N-08 payload PII 24 jam di cache idempotensi — TTL 1 jam + regresi SeatHoldAndLockoutTest
-99. [ ] D-26 APP_DEBUG di .env aktif — pastikan prod false (cek STB saat deploy)
+99. [x] D-26 APP_DEBUG di .env aktif — pastikan prod false (cek STB saat deploy) — WAVE28: STB APP_DEBUG=false terverifikasi SSH read-only
 [x] watch-log wave-11 + ringkasan sesi 100-item ini (penutup wave-11, lihat watch-log 2026-12-11)
 
 Total: 100. Dikerjakan per lane; item [H] tidak dieksekusi tanpa keputusan Hans.

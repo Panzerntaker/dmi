@@ -72,8 +72,8 @@ class RegistrationLinkageTest extends TestCase
         $mine = $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/registrations/me')->assertOk();
 
-        $this->assertCount(1, $mine->json());
-        $this->assertSame('linked@example.com', $mine->json('0.email'));
+        $this->assertCount(1, $mine->json('data'));
+        $this->assertSame('linked@example.com', $mine->json('data.0.email'));
     }
 
     public function test_guest_registration_is_rejected_without_token(): void
@@ -192,7 +192,7 @@ class RegistrationLinkageTest extends TestCase
             ->assertOk()
             ->json();
 
-        $this->assertCount(0, $mine, 'Login tanpa verifikasi email tidak boleh mengklaim baris tamu.');
+        $this->assertCount(0, $mine['data'], 'Login tanpa verifikasi email tidak boleh mengklaim baris tamu.');
         $this->assertSame('', (string) Registration::query()->whereKey($regCode)->value('user_uid'));
     }
 
@@ -222,8 +222,8 @@ class RegistrationLinkageTest extends TestCase
             ->assertOk()
             ->json();
 
-        $this->assertCount(1, $mine);
-        $this->assertSame($regCode, $mine[0]['regCode']);
+        $this->assertCount(1, $mine['data']);
+        $this->assertSame($regCode, $mine['data'][0]['regCode']);
         $this->assertSame(
             (string) $user->uid,
             (string) Registration::query()->whereKey($regCode)->value('user_uid')

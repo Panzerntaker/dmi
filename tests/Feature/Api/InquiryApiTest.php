@@ -52,8 +52,8 @@ class InquiryApiTest extends TestCase
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/inquiries')
             ->assertOk()
-            ->assertJsonCount(1)
-            ->assertJsonPath('0.name', 'Rizky Hidayat');
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Rizky Hidayat');
     }
 
     public function test_admin_updates_inquiry_status(): void

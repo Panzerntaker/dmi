@@ -106,7 +106,7 @@ class OrchRoleOnlyAdminTest extends TestCase
             ->getJson('/api/registrations/me')
             ->assertOk();
 
-        $this->assertSame('MEMO-INTERNAL-RAHASIA', $me->json('0.adminNote'));
+        $this->assertSame('MEMO-INTERNAL-RAHASIA', $me->json('data.0.adminNote'));
 
         Program::query()->whereKey('bi-analyst')->update(['active' => false]);
 

@@ -9,6 +9,7 @@ use App\Rules\NotDisposableEmail;
 use App\Services\IdentifierService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\Rule;
 
 /**
@@ -61,11 +62,13 @@ class InquiryController extends Controller
     /**
      * GET /api/inquiries (admin) -> Inquiry[]
      */
-    public function index(): JsonResponse
+    public function index(Request $request): AnonymousResourceCollection
     {
-        $inquiries = Inquiry::query()->orderByDesc('created_at')->get();
+        $perPage = min(500, max(1, (int) $request->input('per_page', 100)));
 
-        return response()->json(InquiryResource::collection($inquiries));
+        $inquiries = Inquiry::query()->orderByDesc('created_at')->paginate($perPage);
+
+        return InquiryResource::collection($inquiries);
     }
 
     /**

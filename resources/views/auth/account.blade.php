@@ -59,7 +59,7 @@
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-            <h3 class="mono" style="color:var(--ink-muted)">Riwayat Pendaftaran Saya ({{ $registrations->count() }})</h3>
+            <h3 class="mono" style="color:var(--ink-muted)">Riwayat Pendaftaran Saya ({{ $registrations->total() }})</h3>
             <a href="{{ route('home') }}#katalog" style="font-size:12.5px;font-weight:600;color:var(--accent-strong)">+ Daftar skema lain</a>
         </div>
 
@@ -111,6 +111,9 @@
                     </article>
                 @endforeach
             </div>
+            @if ($registrations->hasPages())
+                <div style="margin-top:16px">{{ $registrations->links() }}</div>
+            @endif
         @endif
     </div>
 </section>

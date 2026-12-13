@@ -381,6 +381,45 @@ class OrchWave27RegistrationCaptchaTest extends TestCase
         $this->assertSame($before, $budget->used());
     }
 
+    public function test_web_intake_validation_failure_does_not_burn_captcha_token(): void
+    {
+        $this->withoutRegistrationCaptcha();
+        $user = $this->account('retry.intake.web@example.com');
+        $captcha = $this->solvedRegistrationCaptcha((string) $user->uid);
+
+        // batchIndex di luar rentang lolos validator max:50 tapi ditolak
+        // assertBatchSelectable intake — token sudah terverifikasi sebelum itu.
+        // first dengan batchIndex sama: retry memakai token sama persis.
+        $this->actingAs($user)
+            ->post('/daftar', $this->payload($user, $captcha + ['batchIndex' => 99]))
+            ->assertSessionHasErrors('batchIndex');
+        $this->assertSame(0, Registration::query()->count());
+
+        $this->actingAs($user)
+            ->post('/daftar', $this->payload($user, $captcha + ['batchIndex' => 0]))
+            ->assertRedirect();
+        $this->assertSame(1, Registration::query()->count());
+    }
+
+    public function test_api_intake_validation_failure_does_not_burn_captcha_token(): void
+    {
+        $this->withoutRegistrationCaptcha();
+        $user = $this->account('retry.intake.api@example.com');
+        $captcha = $this->solvedRegistrationCaptcha((string) $user->uid);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/registrations', $this->payload($user, $captcha + ['batchIndex' => 99]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['batchIndex']);
+        $this->assertSame(0, Registration::query()->count());
+
+        $second = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/registrations', $this->payload($user, $captcha + ['batchIndex' => 0]))
+            ->assertCreated()
+            ->assertJsonPath('regCode', Registration::query()->firstOrFail()->reg_code);
+        $this->assertSame(1, Registration::query()->count());
+    }
+
     public function test_guest_web_registration_redirect_carries_notice(): void
     {
         $this->post('/daftar', [

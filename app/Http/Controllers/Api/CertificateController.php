@@ -11,6 +11,7 @@ use App\Services\VerificationSecurityService;
 use App\Support\DbRetry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -95,11 +96,13 @@ class CertificateController extends Controller
     /**
      * GET /api/certificates (admin) -> Certificate[]
      */
-    public function index(): JsonResponse
+    public function index(Request $request): AnonymousResourceCollection
     {
-        $certificates = Certificate::query()->orderByDesc('issued')->orderByDesc('created_at')->get();
+        $perPage = min(500, max(1, (int) $request->input('per_page', 100)));
 
-        return response()->json(CertificateResource::collection($certificates));
+        $certificates = Certificate::query()->orderByDesc('issued')->orderByDesc('created_at')->paginate($perPage);
+
+        return CertificateResource::collection($certificates);
     }
 
     /**

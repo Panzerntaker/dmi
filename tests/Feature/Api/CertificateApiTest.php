@@ -60,7 +60,7 @@ class CertificateApiTest extends TestCase
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/certificates')
             ->assertOk()
-            ->assertJsonCount(2);
+            ->assertJsonCount(2, 'data');
     }
 
     public function test_member_cannot_list_certificates(): void

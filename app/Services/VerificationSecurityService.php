@@ -459,6 +459,26 @@ class VerificationSecurityService
         return $this->verifyRegistrationFallback($challengeToken, $challengeAnswer, $userUid);
     }
 
+    /**
+     * Refund klaim single-use token PoW pendaftaran: dipakai pemanggil yang
+     * intakenya MELEMPAR ValidationException setelah verifikasi lolos, agar
+     * retry terkoreksi dengan token sama bisa berjalan. Token yang dipakai
+     * untuk submit sukses TIDAK direfund — replay tetap 422.
+     */
+    public function releaseRegistrationChallenge(Request $request): void
+    {
+        if ($this->isTurnstileConfigured()) {
+            return;
+        }
+
+        $rawToken = $request->input('_challenge_token')
+            ?? $request->header('X-Registration-Challenge-Token');
+        $token = is_string($rawToken) ? trim($rawToken) : '';
+        if ($token !== '') {
+            Cache::forget('dmi:reg:pow:used:'.hash('sha256', $token));
+        }
+    }
+
     private function verifyRegistrationFallback(string $token, string $answer, string $userUid): bool
     {
         if (! str_contains($token, '.')) {

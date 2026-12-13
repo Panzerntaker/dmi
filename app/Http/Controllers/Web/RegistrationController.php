@@ -54,13 +54,21 @@ class RegistrationController extends Controller
 
         $program = Program::query()->findOrFail($request->input('programId'));
 
-        $registration = $this->intake->register(
-            program: $program,
-            batchIndex: $request->batchIndex(),
-            input: $request->intakePayload(),
-            user: $request->user(),
-            ip: $request->ip(),
-        );
+        // Intake yang menolak SETELAH captcha lolos tidak boleh membakar
+        // token sekali pakai: refund agar retry terkoreksi bisa memakai token
+        // sama. Submit sukses tetap mengklaimnya (replay ditolak).
+        try {
+            $registration = $this->intake->register(
+                program: $program,
+                batchIndex: $request->batchIndex(),
+                input: $request->intakePayload(),
+                user: $request->user(),
+                ip: $request->ip(),
+            );
+        } catch (ValidationException $e) {
+            $this->captcha->releaseRegistrationChallenge($request);
+            throw $e;
+        }
 
         return redirect()
             ->route('program', ['program' => $program->id])

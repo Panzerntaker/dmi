@@ -125,9 +125,8 @@ class RegistrationApiTest extends TestCase
             ->assertCreated();
 
         $mine = $this->actingAs($user, 'sanctum')->getJson('/api/registrations/me')->assertOk()->json();
-
-        $this->assertCount(1, $mine);
-        $this->assertSame($user->uid, $mine[0]['userId']);
+        $this->assertCount(1, $mine['data']);
+        $this->assertSame($user->uid, $mine['data'][0]['userId']);
     }
 
     public function test_owner_can_cancel_and_seat_is_released(): void
@@ -174,8 +173,8 @@ class RegistrationApiTest extends TestCase
         $regCode = Registration::query()->firstOrFail()->reg_code;
 
         $list = $this->actingAs($admin, 'sanctum')->getJson('/api/registrations')->assertOk();
-        $this->assertCount(1, $list->json());
-        $this->assertArrayHasKey('adminNote', $list->json('0'));
+        $this->assertCount(1, $list->json('data'));
+        $this->assertArrayHasKey('adminNote', $list->json('data.0'));
 
         $this->actingAs($admin, 'sanctum')
             ->patchJson("/api/registrations/{$regCode}", [
@@ -245,15 +244,15 @@ class RegistrationApiTest extends TestCase
             ->getJson('/api/registrations/me')
             ->assertOk();
 
-        $this->assertCount(1, $mine->json());
-        $this->assertArrayNotHasKey('adminNote', $mine->json('0'));
+        $this->assertCount(1, $mine->json('data'));
+        $this->assertArrayNotHasKey('adminNote', $mine->json('data.0'));
         $this->assertStringNotContainsString('INTERNAL', $mine->getContent());
 
         // Admin tetap melihat memo tersebut pada daftar admin.
         $list = $this->actingAs($admin, 'sanctum')->getJson('/api/registrations')->assertOk();
         $this->assertSame(
             'INTERNAL: jangan dikonfirmasi sebelum pelunasan.',
-            $list->json('0.adminNote')
+            $list->json('data.0.adminNote')
         );
     }
 
