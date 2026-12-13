@@ -38,12 +38,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // Middleware Laravel ini membandingkan `password_hash_web` di sesi
         // dengan hash user sekarang, lalu logout bila berbeda.
         $middleware->priority([
-            \App\Http\Middleware\RedirectGuestToLoginWithNotice::class,
             \Illuminate\Cookie\Middleware\EncryptCookies::class,
             \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
             \Illuminate\Session\Middleware\StartSession::class,
             \Illuminate\View\Middleware\ShareErrorsFromSession::class,
             \Illuminate\Session\Middleware\AuthenticateSession::class,
+            \App\Http\Middleware\RedirectGuestToLoginWithNotice::class,
             \Illuminate\Auth\Middleware\Authenticate::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             \Illuminate\Auth\Middleware\Authorize::class,
