@@ -340,7 +340,7 @@ class AuthFlowService
         } catch (\Throwable $e) {
             report($e);
             // SMTP mati tidak boleh membakar jatah harian.
-            $this->budget->refund();
+            $this->budget->refund($reserved);
 
             return 'send_failed';
         }

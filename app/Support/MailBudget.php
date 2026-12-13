@@ -38,7 +38,9 @@ final class MailBudget
 
     public function key(): string
     {
-        return 'mail-budget:'.now()->format('Y-m-d');
+        // Hari anggaran mengikuti WIB: jendela provider dan operasional
+        // admisi lokal reset tengah malam, bukan 07:00 WIB ala UTC.
+        return 'mail-budget:'.now('Asia/Jakarta')->format('Y-m-d');
     }
 
     /**

@@ -104,7 +104,7 @@ class EmailVerificationController extends Controller
         } catch (\Throwable $e) {
             report($e);
             // SMTP mati tidak boleh membakar jatah harian.
-            $budget->refund();
+            $budget->refund($reserved);
 
             return back()->with('status', 'Email verifikasi gagal dikirim. Coba lagi beberapa saat atau hubungi admin admisi.');
         }

@@ -322,6 +322,7 @@
                     submitBtn.textContent = 'Semua batch selesai';
                 } else {
                     submitBtn.disabled = false;
+                    submitBtn.textContent = 'Kirim Pendaftaran';
                 }
             }
 
