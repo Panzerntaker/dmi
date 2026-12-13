@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\Schedule;
 // (STB: cache=12 dengan 8 expired) tanpa prune terjadwal. Harian cukup.
 Schedule::command('cache:prune-stale-tags')->daily();
 
+// Retensi audit 365 hari — tanpa prune tabel tumbuh tanpa batas.
+Schedule::command('audit:prune')->daily();
+
 Schedule::command('registrations:expire-holds')
     ->everyFiveMinutes()
     // TTL mutex pendek: kalau proses mati di tengah jalan, kunci hilang

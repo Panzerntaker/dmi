@@ -47,7 +47,7 @@ class CertificateBundleService
         // berdelimiter sehingga ini murni defense-depth tanpa mengubah CSV sah.
         // W36-SEC-02: kontrol C1 U+0080..U+009F di depan + TAB/CR/LF mid-sel
         // sebelum formula ikut pola W35 (parser TSV/mentah tanpa quoting).
-        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|[\x{80}-\x{9F}]|\x{200B}|\x{00AD}|\x{200E}|\x{200F}|\x{2060}|[;,][\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}\x{00AD}\x{200B}\x{200E}\x{200F}\x{2060}\x{FEFF}\x{85}]*|[^;,]*[;,][^;,]*|[^;,]*[\t\r\n][^;,]*|[\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}])*?[=+\-@|%;,]/u', $text) === 1) {
+        if ($text !== '' && preg_match('/^(?:["][^;,]*|\x{FEFF}|\x{85}|[\x{80}-\x{9F}]|\x{200B}|\x{00AD}|\x{200C}|\x{200D}|\x{200E}|\x{200F}|\x{2060}|\x{205F}|\x{1680}|\x{180E}|[;,][\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}\x{00AD}\x{200B}\x{200E}\x{200F}\x{2060}\x{FEFF}\x{85}\x{205F}\x{1680}\x{180E}]*|[^;,]*[;,][^;,]*|[^;,]*[\t\r\n][^;,]*|[\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}\x{00AD}\x{200C}\x{200D}\x{200E}\x{200F}\x{180E}])*?[=+\-@|%;,]/u', $text) === 1) {
             return "'".$text;
         }
 

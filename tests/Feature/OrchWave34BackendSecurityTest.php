@@ -24,8 +24,10 @@ class OrchWave34BackendSecurityTest extends TestCase
         // Bukan formula: teks biasa dengan pemisah di tengah tidak berubah.
         $this->assertSame('halo; dunia', $svc->csvCell('halo; dunia'));
         $this->assertSame('nama, lengkap', $svc->csvCell('nama, lengkap'));
-        // Diawali kutip: aman apa adanya (fputcsv meng-quote field).
-        $this->assertSame('"=cmd', $svc->csvCell('"=cmd'));
+        // W37: diawali kutip lalu formula juga wajib ter-prefix —
+        // menyelaraskan dengan kelas defense-depth W35/W36 (parser mentah
+        // tanpa quoting tetap mengeksekusi). Kontrak W34 lama terbalik.
+        $this->assertSame('\'"=cmd', $svc->csvCell('"=cmd'));
     }
 
     public function test_export_row_cap_counts_with_take_before_full_traversal(): void

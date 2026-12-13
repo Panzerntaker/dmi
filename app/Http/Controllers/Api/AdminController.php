@@ -76,7 +76,7 @@ class AdminController extends Controller
                 $admin = Admin::create([
                     'uid' => $uid,
                     'email' => $email,
-                    'label' => trim((string) ($data['label'] ?? '')),
+                    'label' => trim(strip_tags((string) ($data['label'] ?? ''))),
                     'added_by' => (string) ($request->user()->email ?: $request->user()->uid),
                 ]);
 

@@ -106,7 +106,8 @@ class ProgramController extends Controller
         $program = Program::query()->findOrFail($id);
         $data = $this->validateProgram($request, $id);
 
-        DbRetry::run(fn () => DB::transaction(function () use ($program, $data): void {
+        try {
+            DbRetry::run(fn () => DB::transaction(function () use ($program, $data): void {
             // Kunci baris program selama rename batch berjalan (W54-03):
             // tanpa lock, dua PUT paralel bisa sama-sama lolos cek tabrakan
             // label lalu menimpa migrasi `registrations.batch_label` satu
@@ -132,7 +133,18 @@ class ProgramController extends Controller
 
             // Pertahankan instance pemanggil tetap segar untuk respons.
             $program->setRawAttributes($locked->getAttributes(), true);
-        }));
+            }));
+        } catch (QueryException $e) {
+            // W37-M-01: rename label batch bisa menabrak
+            // uniq_reg_active_email -> 422, bukan 500.
+            if (! Registration::isDuplicateActiveEmail($e)) {
+                throw $e;
+            }
+
+            throw ValidationException::withMessages([
+                'batches.*.label' => 'Email peserta sudah terdaftar aktif di batch tujuan. Batalkan pendaftaran aktifnya lebih dulu, atau gunakan label batch lain.',
+            ]);
+        }
 
         return response()->json(new ProgramResource($program->load('batches')->refresh()));
     }
@@ -158,7 +170,18 @@ class ProgramController extends Controller
             ], 409);
         }
 
-        $guard->delete($program);
+        try {
+            $guard->delete($program);
+        } catch (\RuntimeException $e) {
+            // W37-H-01: blocker muncul di antara canDelete() dan lock txn.
+            if (! str_starts_with($e->getMessage(), 'Program tidak dapat dihapus:')) {
+                throw $e;
+            }
+
+            return response()->json([
+                'message' => 'Program tidak dapat dihapus karena masih memiliki data terkait. Nonaktifkan saja atau pindahkan datanya lebih dulu.',
+            ], 409);
+        }
 
         return response()->json(null, 204);
     }
@@ -180,9 +203,12 @@ class ProgramController extends Controller
             'schemeCode' => ['required', 'string', 'max:200'],
             'cat' => ['required', Rule::in(['data', 'rpl', 'bisnis'])],
             'catLabel' => ['required', 'string', 'max:80'],
-            'price' => ['required', 'integer', 'min:0', 'max:4294967295'],
-            'feeUji' => ['sometimes', 'integer', 'min:0', 'max:4294967295'],
-            'feeLatih' => ['sometimes', 'integer', 'min:0', 'max:4294967295'],
+            // Cap 100M paritas web: feeUji+feeLatih <= 200M jauh di bawah
+            // unsignedInteger total_price; cap 4294967295 lama memungkinkan
+            // jumlah komponen overflow -> 500 saat intake (W37 overflow).
+            'price' => ['required', 'integer', 'min:0', 'max:100000000'],
+            'feeUji' => ['sometimes', 'integer', 'min:0', 'max:100000000'],
+            'feeLatih' => ['sometimes', 'integer', 'min:0', 'max:100000000'],
             'jp' => ['required', 'integer', 'min:1', 'max:65535'],
             'unitGroup' => ['sometimes', 'string', 'max:40'],
             'audience' => ['required', 'string', 'max:2000'],

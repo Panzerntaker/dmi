@@ -302,7 +302,7 @@ class AuthFlowService
             return ['status' => 'invalid', 'userId' => null];
         }
 
-        LoginLockout::clear((string) $data['email']);
+        LoginLockout::clear(LoginLockout::normalizeEmail((string) $data['email']));
 
         return ['status' => 'reset', 'userId' => $resettingUserId];
     }

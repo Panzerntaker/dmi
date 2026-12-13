@@ -153,7 +153,7 @@ class PartnerLogoStorageService
                 $errorKey => 'Isi berkas gambar tidak cocok dengan format '.$ext.'.',
             ]);
         } else {
-            $binary = $this->reencodeRaster($binary, $ext);
+            $binary = $this->stripRasterTrailer($this->reencodeRaster($binary, $ext), $ext);
         }
 
         File::ensureDirectoryExists(Storage::disk('public')->path('partners'));
@@ -196,6 +196,36 @@ class PartnerLogoStorageService
         imagedestroy($img);
 
         return $ok !== false && is_string($out) && $out !== '' ? $out : $binary;
+    }
+
+    // Tanpa GD, binary asli tetap bisa membawa trailer polyglot setelah
+    // akhir format (W38 proof). Potong di akhir struktur formatnya.
+    private function stripRasterTrailer(string $binary, string $ext): string
+    {
+        if ($ext === 'png' && str_starts_with($binary, "\x89PNG\r\n\x1a\n")) {
+            $off = 8;
+            $len = strlen($binary);
+            while ($off + 8 <= $len) {
+                $chunkLen = unpack('N', substr($binary, $off, 4))[1];
+                $type = substr($binary, $off + 4, 4);
+                $off += 12 + $chunkLen;
+                if ($type === 'IEND') {
+                    return substr($binary, 0, min($off, $len));
+                }
+            }
+        } elseif ($ext === 'jpg') {
+            $pos = strrpos($binary, "\xFF\xD9");
+            if ($pos !== false) {
+                return substr($binary, 0, $pos + 2);
+            }
+        } elseif ($ext === 'webp' && strlen($binary) >= 12 && substr($binary, 0, 4) === 'RIFF') {
+            $size = unpack('V', substr($binary, 4, 4))[1] + 8;
+            if ($size > 0 && $size < strlen($binary)) {
+                return substr($binary, 0, $size);
+            }
+        }
+
+        return $binary;
     }
 
     private function matchesRasterSignature(string $binary, string $ext): bool

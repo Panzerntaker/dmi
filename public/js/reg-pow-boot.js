@@ -7,6 +7,7 @@
         var difficulty = parseInt(box.getAttribute('data-reg-pow-difficulty'), 10) || 0;
         var solved = false;
         var pendingSubmit = false;
+        var pendingSubmitter = null;
 
         var form = box.closest('form');
         // Submit sebelum PoW selesai tidak boleh terkirim dengan answer kosong:
@@ -51,6 +52,7 @@
                     return;
                 }
                 pendingSubmit = true;
+                pendingSubmitter = event.submitter || null;
                 var nonce = window.DmiPow.solve(challenge, difficulty);
                 if (!nonce) {
                     pendingSubmit = false;
@@ -61,7 +63,7 @@
                 if (answer) answer.value = nonce;
                 finishSolve();
                 lockSubmit();
-                form.requestSubmit();
+                form.requestSubmit(pendingSubmitter || undefined);
             });
         }
 
@@ -92,7 +94,7 @@
                 if (pendingSubmit && form) {
                     pendingSubmit = false;
                     lockSubmit();
-                    form.requestSubmit();
+                    form.requestSubmit(pendingSubmitter || undefined);
                 }
             }, 0);
         };

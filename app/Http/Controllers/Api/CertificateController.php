@@ -47,6 +47,7 @@ class CertificateController extends Controller
                 $payload = [
                     'message' => 'Verifikasi keamanan diperlukan setelah beberapa pencarian sertifikat dari koneksi Anda.',
                     'turnstileRequired' => true,
+                    'turnstileConfigured' => $turnstileConfigured,
                 ];
 
                 if ($turnstileConfigured) {
@@ -72,6 +73,7 @@ class CertificateController extends Controller
             $payload = [
                 'message' => 'Sertifikat tidak ditemukan.',
                 'turnstileRequired' => $turnstileRequired,
+                'turnstileConfigured' => $turnstileConfigured,
             ];
 
             if ($turnstileRequired) {

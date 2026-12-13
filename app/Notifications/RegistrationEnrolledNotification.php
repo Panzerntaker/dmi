@@ -4,7 +4,6 @@ namespace App\Notifications;
 
 use App\Models\Registration;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -12,8 +11,13 @@ use Illuminate\Notifications\Notification;
  * Konfirmasi resmi terdaftar (Enrolled) di kelas — BUKAN struk pembayaran.
  * Enrolled = Registration::STATUS_PAID (EnrolledGroupService). Dikirim oleh
  * SendRegistrationEnrolledEmailJob setelah transisi status admin.
+ *
+ * SENGAJA tidak ShouldQueue (W37-K-01): job pengirim sudah antrean
+ * (tries=1); notifikasi queued di dalamnya mengantrekan job kedua
+ * SendQueuedNotifications yang mewarisi --tries worker (3) sehingga
+ * kegagalan SMTP transient mengirim email ganda. Satu antrean, satu tries.
  */
-class RegistrationEnrolledNotification extends Notification implements ShouldQueue
+class RegistrationEnrolledNotification extends Notification
 {
     use Queueable;
 

@@ -156,7 +156,8 @@ class ProgramAdminController extends Controller
             // di DB; dan tanpa lock, rename paralel bisa sama-sama lolos
             // cek tabrakan. Di sini cek tabrakan terjadi SEBELUM save di
             // dalam transaksi: ValidationException me-rollback semuanya.
-            DbRetry::run(fn () => DB::transaction(function () use ($program, $data): void {
+            try {
+                DbRetry::run(fn () => DB::transaction(function () use ($program, $data): void {
                 // W33-BE-01: kunci SEMUA batch program (urut id) sebelum
                 // program — urutan kanonik batch→program sama dengan
                 // RegistrationIntakeService. Sebelumnya program→batch pertama
@@ -274,7 +275,18 @@ class ProgramAdminController extends Controller
                 }
 
                 $program->setRawAttributes($lockedProgram->getAttributes(), true);
-            }));
+                }));
+            } catch (QueryException $e) {
+                // W37-M-01: rename label batch bisa menabrak
+                // uniq_reg_active_email -> 422, bukan 500.
+                if (! Registration::isDuplicateActiveEmail($e)) {
+                    throw $e;
+                }
+
+                throw ValidationException::withMessages([
+                    'batch_label' => 'Email peserta sudah terdaftar aktif di batch tujuan. Batalkan pendaftaran aktifnya lebih dulu, atau gunakan label batch lain.',
+                ]);
+            }
 
             return back()->with('status', 'Program '.$program->title.' diperbarui.');
         }
@@ -354,7 +366,18 @@ class ProgramAdminController extends Controller
         }
 
         $title = $program->title;
-        $guard->delete($program);
+        try {
+            $guard->delete($program);
+        } catch (\RuntimeException $e) {
+            // W37-H-01: blocker muncul di antara canDelete() dan lock txn.
+            if (! str_starts_with($e->getMessage(), 'Program tidak dapat dihapus:')) {
+                throw $e;
+            }
+
+            return back()->withErrors([
+                'program' => 'Program "'.$title.'" masih memiliki pendaftaran aktif atau sertifikat terbit dan tidak bisa dihapus. Nonaktifkan saja agar tidak tampil di katalog.',
+            ]);
+        }
 
         return back()->with('status', 'Program "'.$title.'" dihapus dari katalog.');
     }

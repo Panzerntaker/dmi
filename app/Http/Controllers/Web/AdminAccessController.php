@@ -58,7 +58,7 @@ class AdminAccessController extends Controller
                 Admin::create([
                     'uid' => $uid,
                     'email' => $email,
-                    'label' => trim((string) $data['label']),
+                    'label' => trim(strip_tags((string) $data['label'])),
                     'added_by' => (string) ($request->user()?->email ?: $request->user()?->uid),
                 ]);
 
@@ -78,7 +78,7 @@ class AdminAccessController extends Controller
         $this->audit->record('admin.granted', 'admin', $email, [], [
             'uid' => $uid,
             'email' => $email,
-            'label' => trim((string) $data['label']),
+            'label' => trim(strip_tags((string) $data['label'])),
         ]);
 
         return back()->with('status', 'Administrator '.$email.' ditambahkan ke daftar akses.');

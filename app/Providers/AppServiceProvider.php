@@ -7,6 +7,7 @@ use App\Models\Partner;
 use App\Models\Certificate;
 use App\Models\Registration;
 use App\Services\BatchScheduleService;
+use App\Support\LoginLockout;
 use App\Database\ImmediateSqliteConnection;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
@@ -174,7 +175,8 @@ class AppServiceProvider extends ServiceProvider
                 }
                 $email = str_replace('.', '', $local).'@gmail.com';
             }
-            $byEmail = 'reg:email:'.(is_string($email) && trim($email) !== '' ? strtolower(trim($email)) : 'ip:'.(string) $request->ip());
+            // Bucket = normalizeEmail (NFKC/fullwidth/case) supaya varian unicode mailbox sama berbagi jatah; gmail sudah dikanonikalisasi di atas.
+            $byEmail = 'reg:email:'.(is_string($email) && trim($email) !== '' ? LoginLockout::normalizeEmail($email) : 'ip:'.(string) $request->ip());
 
             // Kuota per IP dulu 10/jam dengan jendela bergulir: di balik NAT
             // sekolah/kantor satu pengguna bisa memblokir pendaftaran seluruh

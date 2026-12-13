@@ -205,6 +205,7 @@
                             </div>
                         @elseif (!empty($regCaptcha) && ($regCaptcha['mode'] ?? '') === 'turnstile')
                             <div class="cf-turnstile" data-sitekey="{{ $regCaptcha['siteKey'] }}" data-theme="auto"></div>
+                            <script nonce="@cspNonce" src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
                         @endif
                         @error('_challenge')<p style="color:var(--danger, #b42318);font-size:13px">{{ $message }}</p>@enderror
 
