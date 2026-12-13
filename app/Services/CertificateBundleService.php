@@ -42,7 +42,10 @@ class CertificateBundleService
         // U+202A..U+202E ikut prefix (sebelumnya klaim komentar > regex).
         // W34-SEC-02: sel diawali pemisah ';'/',' lalu formula juga wajib
         // prefix — locale pemisah ';' membelah sel menjadi sel kedua.
-        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|\x{200B}|\x{00AD}|\x{200E}|\x{200F}|\x{2060}|[;,][\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}\x{00AD}\x{200B}\x{200E}\x{200F}\x{2060}\x{FEFF}\x{85}]*|[\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}])*?[=+\-@|%;,]/u', $text) === 1) {
+        // W35-SEC-02: pemisah ';'/',' di tengah sel lalu formula (x;=cmd) juga
+        // wajib prefix untuk parser tanpa quoting; fputcsv meng-quote field
+        // berdelimiter sehingga ini murni defense-depth tanpa mengubah CSV sah.
+        if ($text !== '' && preg_match('/^(?:\x{FEFF}|\x{85}|\x{200B}|\x{00AD}|\x{200E}|\x{200F}|\x{2060}|[;,][\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}\x{00AD}\x{200B}\x{200E}\x{200F}\x{2060}\x{FEFF}\x{85}]*|[^;,]*[;,][^;,]*|[\x00-\x20\x0B\x0C\xA0\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{3000}\x{202A}-\x{202E}])*?[=+\-@|%;,]/u', $text) === 1) {
             return "'".$text;
         }
 

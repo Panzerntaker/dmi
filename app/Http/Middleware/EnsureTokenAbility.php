@@ -58,7 +58,19 @@ class EnsureTokenAbility
         // luar hanya menghasilkan null lewat `Model::__get`.
         $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
 
-        if ($token instanceof \Laravel\Sanctum\PersonalAccessToken && ! $token->can($ability)) {
+        // W35-SEC-01: abilities NULL (baris warisan/manual; login tak pernah
+        // menerbitkan NULL) membuat can() vendor melempar TypeError -> 500.
+        // Tangkap khusus itu dan perlakukan sebagai kosong: 403 fail-closed.
+        // Mock actingAs test hanya menjawab can() — jangan baca propertinya.
+        $denied = false;
+        if ($token instanceof \Laravel\Sanctum\PersonalAccessToken) {
+            try {
+                $denied = ! $token->can($ability);
+            } catch (\TypeError) {
+                $denied = true;
+            }
+        }
+        if ($denied) {
             return response()->json([
                 'message' => 'Token tidak memiliki izin untuk sumber daya ini.',
             ], 403);

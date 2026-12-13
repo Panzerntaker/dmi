@@ -164,6 +164,16 @@ class AppServiceProvider extends ServiceProvider
         // mendapat jatah sendiri.
         RateLimiter::for('registrations', function (Request $request): array {
             $email = $request->input('email');
+            // W35-SEC-03: kanonikalisasi gmail/googlemail untuk bucket saja —
+            // varian dot/plus mailbox yang sama berbagi jatah per-email yang sama.
+            if (is_string($email) && preg_match('/^([^@\s]+)@(gmail\.com|googlemail\.com)$/i', trim($email), $m) === 1) {
+                $local = strtolower($m[1]);
+                $plusAt = strpos($local, '+');
+                if ($plusAt !== false) {
+                    $local = substr($local, 0, $plusAt);
+                }
+                $email = str_replace('.', '', $local).'@gmail.com';
+            }
             $byEmail = 'reg:email:'.(is_string($email) && trim($email) !== '' ? strtolower(trim($email)) : 'ip:'.(string) $request->ip());
 
             // Kuota per IP dulu 10/jam dengan jendela bergulir: di balik NAT
