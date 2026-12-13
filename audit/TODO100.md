@@ -105,7 +105,7 @@ M-1/M-5 (wave-11): store() Web vs Api SUDAH terunifikasi lewat RegistrationIntak
 85. [x] V (fakeDomainResolver dipakai) T-17 EmailValidationTest DNS asli — fake resolver di setUp
 [x] upload test fake: PartnerLogoStorageService kini lewat Storage::disk('public')->put (hasPut seam); OrchOrphanUploadCleanupTest + WebRegressionTest + BatchAndPrerenderTest pakai Storage::fake('public') — tak lagi menulis storage/app/public nyata
 87. [x] V (nol file multi-class) T-12 dua kelas satu file tak terkoleksi — pastikan kini terpisah (cek)
-88. [ ] [H] push round10-plan.md + TODO100 ini ke repo (audit/) 
+88. [x] [H] push round10-plan.md + TODO100 ini ke repo (audit/) — wave-26 commit 1efc987 ikut ter-push ke origin/security-update (tetap tanpa .github/)
 89. [x] [H] junk prod dibersihkan (wave-26): backup terenkripsi dmi-20261213-112541.tar.gz.enc EXIT:0 dulu, lalu 261 users @example.* + 7 regs tertaut + 4 regs expired legacy dihapus 1 transaksi (guard role<>'admin'); tersisa users=14 (2 admin), seats sum 159=159 tak berubah, @example users=0
 90. [ ] [V] storage/app/deployed-commit MISSING lokal — cek marker di STB
 [x] runbook insiden mail di DEPLOY.md (wave-11): budget habis, rotasi key Brevo/Resend, bounce/DKIM-DMARC, urutan diagnosa reset tak sampai 8 langkah
