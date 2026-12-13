@@ -377,8 +377,7 @@ fi
 
 # Window HUNT-BACKEND-W21-04 sudah lewat (worker hidup lagi di atas) — matikan
 # trap recovery supaya EXIT normal sesudahnya tidak menyentuh apa pun.
-# W33-BE-07: bersihkan $WORK di jalur sukses (trap EXIT pertama sudah tertimpa).
-rm -rf "$WORK"
+# Cleanup $WORK ada di akhir skrip: step 6-7 masih membaca berkas dari $WORK.
 trap - EXIT
 
 
@@ -412,3 +411,7 @@ case "$NGINX_STATE" in
 esac
 
 say "Selesai — $COMMIT terpasang di $TARGET:$DEST"
+
+# W33-BE-07: bersihkan $WORK di jalur sukses (trap EXIT pertama sudah
+# tertimpa trap recover_app; jalur gagal dibersihkan recover_app).
+rm -rf "$WORK"

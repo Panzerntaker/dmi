@@ -147,9 +147,10 @@ class OrchWave33BackendSecurityTest extends TestCase
         $recover = substr($src, $recoverPos, $recoverEnd - $recoverPos);
         $this->assertStringContainsString('rm -rf "$WORK"', $recover, 'recover_app wajib membersihkan $WORK.');
 
-        $trapOffPos = strpos($src, 'trap - EXIT');
-        $beforeTrapOff = substr($src, max(0, $trapOffPos - 600), 600);
-        $this->assertStringContainsString('rm -rf "$WORK"', $beforeTrapOff, 'Jalur sukses wajib membersihkan $WORK sebelum trap dimatikan.');
+        // Jalur sukses: rm $WORK harus ada SESUDAH step 7 (nginx.conf masih
+        // dibaca dari $WORK) — posisinya di ekor file, bukan sebelum trap - EXIT.
+        $tail = substr($src, -700);
+        $this->assertStringContainsString('rm -rf "$WORK"', $tail, 'Jalur sukses wajib membersihkan $WORK di akhir skrip (sesudah step nginx).');
     }
 
     public function test_public_api_programs_index_uses_short_server_cache(): void
