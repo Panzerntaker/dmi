@@ -62,7 +62,8 @@ class ActiveEmailIndexTest extends TestCase
             $this->markTestSkipped('Semantik parsial MySQL diuji lewat generated column.');
         }
 
-        $this->post('/daftar', $this->payload('kontak@example.com'))->assertRedirect();
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'kontak@example.com']))
+            ->post('/daftar', $this->payload('kontak@example.com'))->assertRedirect();
 
         $key = DB::selectOne(
             'SELECT active_email_key FROM registrations WHERE email = ? LIMIT 1',
@@ -90,7 +91,8 @@ class ActiveEmailIndexTest extends TestCase
      */
     public function test_database_rejects_second_active_row_and_message_is_recognised(): void
     {
-        $this->post('/daftar', $this->payload('balapan@example.com'))->assertRedirect();
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'balapan@example.com']))
+            ->post('/daftar', $this->payload('balapan@example.com'))->assertRedirect();
 
         $batch = Registration::query()->where('email', 'balapan@example.com')->value('batch_label');
 
@@ -132,12 +134,13 @@ class ActiveEmailIndexTest extends TestCase
     public function test_same_email_may_register_again_after_cancellation(): void
     {
         $payload = $this->payload('ulang2@example.com');
-        $this->post('/daftar', $payload)->assertRedirect();
+        $user = \App\Models\User::factory()->create(['email' => 'ulang2@example.com']);
+        $this->actingAs($user)->post('/daftar', $payload)->assertRedirect();
 
         Registration::query()->where('email', 'ulang2@example.com')
             ->update(['status' => Registration::STATUS_CANCELLED]);
 
-        $this->post('/daftar', $payload)->assertRedirect();
+        $this->actingAs($user)->post('/daftar', $payload)->assertRedirect();
 
         $this->assertSame(
             2,

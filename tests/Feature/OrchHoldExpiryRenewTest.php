@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\Registration;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -33,6 +34,14 @@ class OrchHoldExpiryRenewTest extends TestCase
         config(['dmi.registration_ip_allowlist' => ['127.0.0.1']]);
     }
 
+    private function reg(): \Illuminate\Testing\TestResponse
+    {
+        $user = User::query()->where('email', 'kedaluwarsa@example.com')->first()
+            ?? User::factory()->create(['email' => 'kedaluwarsa@example.com']);
+
+        return $this->actingAs($user, 'sanctum')->postJson('/api/registrations', $this->payload());
+    }
+
     private function payload(): array
     {
         return [
@@ -48,7 +57,7 @@ class OrchHoldExpiryRenewTest extends TestCase
 
     public function test_same_email_may_register_again_after_prior_row_expired(): void
     {
-        $first = $this->postJson('/api/registrations', $this->payload());
+        $first = $this->reg();
         $first->assertCreated();
 
         $reg = Registration::query()->where('email', 'kedaluwarsa@example.com')->firstOrFail();
@@ -57,7 +66,7 @@ class OrchHoldExpiryRenewTest extends TestCase
             'hold_expires_at' => now()->subHour(),
         ]);
 
-        $second = $this->postJson('/api/registrations', $this->payload());
+        $second = $this->reg();
         $second->assertCreated();
 
         $this->assertSame(
@@ -74,13 +83,13 @@ class OrchHoldExpiryRenewTest extends TestCase
 
     public function test_active_hold_cannot_be_extended_by_reregistering(): void
     {
-        $this->postJson('/api/registrations', $this->payload())->assertCreated();
+        $this->reg()->assertCreated();
 
         $reg = Registration::query()->where('email', 'kedaluwarsa@example.com')->firstOrFail();
         $originalExpiry = $reg->hold_expires_at;
 
         // Percobaan kedua saat hold aktif: bukan "renew", harus ditolak.
-        $this->postJson('/api/registrations', $this->payload())->assertStatus(422);
+        $this->reg()->assertStatus(422);
 
         $reg->refresh();
         $this->assertTrue(

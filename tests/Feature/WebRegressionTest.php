@@ -32,7 +32,8 @@ class WebRegressionTest extends TestCase
             ->firstOrFail();
         $batch->forceFill(['seats' => 0])->save();
 
-        $this->post('/daftar', [
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'penuh@example.com']))
+            ->post('/daftar', [
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'name' => 'Calon Penuh',
@@ -56,7 +57,8 @@ class WebRegressionTest extends TestCase
             ->firstOrFail();
         $batch->forceFill(['seats' => 1])->save();
 
-        $this->post('/daftar', [
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'kursi@example.com']))
+            ->post('/daftar', [
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'name' => 'Peserta Kursi',
@@ -512,7 +514,8 @@ class WebRegressionTest extends TestCase
 
     public function test_registration_flashes_whatsapp_ping_receipt(): void
     {
-        $response = $this->post('/daftar', [
+        $response = $this->actingAs(\App\Models\User::factory()->create(['email' => 'rina@example.com']))
+            ->post('/daftar', [
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'name' => 'Rina Sartika',

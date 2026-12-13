@@ -119,6 +119,19 @@
 
                     @include('partials.flash')
 
+                    @guest
+                        {{-- Wave-26: pendaftaran wajib akun — tamu melihat CTA, bukan form. --}}
+                        <p style="font-size:14px;line-height:1.6;margin:0 0 14px">
+                            Pendaftaran program membutuhkan akun. Masuk dengan akun Anda, atau buat akun
+                            terlebih dahulu — formulir akan memakai email akun Anda secara otomatis.
+                        </p>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap">
+                            <a class="btn btn--ghost" href="{{ route('register') }}">Buat Akun</a>
+                            <a class="btn btn--accent" href="{{ route('login') }}">Masuk</a>
+                        </div>
+                    @endguest
+
+                    @auth
                     <form method="POST" action="{{ route('daftar.store') }}">
                         @csrf
                         <input type="hidden" name="programId" value="{{ $program->id }}">
@@ -149,7 +162,7 @@
 
                         <div class="field">
                             <label for="regEmail">Email *</label>
-                            <input id="regEmail" name="email" type="email" required maxlength="160" value="{{ old('email', auth()->user()?->email) }}">
+                            <input id="regEmail" name="email" type="email" required maxlength="160" value="{{ auth()->user()?->email }}" readonly>
                         </div>
 
                         <div class="field">
@@ -175,6 +188,7 @@
 
                         <button class="btn btn--accent" type="submit" style="width:100%" @disabled($allBatchesFinished)>Kirim pendaftaran</button>
                     </form>
+                    @endauth
                 </div>
             </aside>
         </div>

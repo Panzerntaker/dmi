@@ -27,7 +27,7 @@ M-1/M-5 (wave-11): store() Web vs Api SUDAH terunifikasi lewat RegistrationIntak
 19. [x] IP allowlist API F-13/71-06 IP allowlist hanya web; API admin lolos dari IP mana pun — tegakkan di grup api/admin juga?
 20. [x] dedupe audit: AuditLogger set atribut, middleware skip generik bila eksplisit tercatat (OrchAuditDedupeTest, AdminAuditTest diperbarui) 71-02 audit double-record + aksi gagal tercatat — dedupe middleware vs manual
 21. [x] Web/AdminController 1620 baris dipecah per domain (TODO100 wave-9B): Dashboard, RegistrationAdmin, CertificateAdmin, InquiryAdmin, AdminAccess, ProgramAdmin, PartnerAdmin — blok metode verbatim, route table identik (26 routes JSON diff kosong), catch-all notFound jadi closure abort(404). Suite 528/2640/2sk sebelum&sesudah. Lanjutan wave-12 lane 2+6: AuthController Web 507->321 & Api 565->283 dengan bisnis bersama AuthFlowService (323 baris) — register/forgot/reset/login/resend/syncAdminRole, divergensi transport didokumentasikan di docblock service; RegistrationAdminController 714->361 dengan EnrolledGroupService + RegistrationExportService. nol-duplikasi-tersisa di antrean besar selain ProgramAdmin/CertificateAdmin (tak disentuh wave ini)
-22. [ ] capacity CRUD admin belum ada (ADM-05 lama) — keputusan Hans
+22. [x] capacity CRUD admin web dipisah dari seats (wave-26 keputusan owner): input batch_capacity eksplisit terpisah dari batch_seats (sisa), capacity<held ditolak 422 paritas API syncBatches, effective capacity=max(capacity, seats+held); test OrchWave26AuthRegistrationTest::test_admin_web_capacity_*
 23. [x] [V] capacity tak pernah turun di bawah held: API syncBatches 422 eksplisit (wave-6 OrchCapacityBelowHeldTest), web updateProgram full capacity=max(seats+held, capacityLama) — terbaca @HEAD updateByAdmin: turunkan capacity di bawah terdaftar harus ditolak/dikunci
 24. [ ] [H] M2FA/TOTP admin (round10 §3) — keputusan Hans, jangan implement tanpa go
 [x] [V] EnsureAdmin uid-authoritative terverifikasi @80d623b: AdminAuthorityTest hijau; prod admins cocok uid+email+role (tak disentuh, read-only)
@@ -49,7 +49,7 @@ M-1/M-5 (wave-11): store() Web vs Api SUDAH terunifikasi lewat RegistrationIntak
 
 ## D. CERT / VERIFY (39-48)
 39. [ ] [H] 73-05/83-06 ASSESSOR-NAME-PUBLIC plaintext — keputusan bisnis (masking?)
-40. [ ] [H] 103-02/73-01 VERIFY_CHALLENGE_LEGACY_IDS default OFF — rekomendasi ON di prod
+40. [x] [H] 103-02/73-01 VERIFY_CHALLENGE_LEGACY_IDS ON di prod — terverifikasi STB runtime bool(true) di services.turnstile.challenge_legacy_ids (wave-26, /var/www/dharmasagi/.env VERIFY_CHALLENGE_LEGACY_IDS=true)
 [x] [V] NFKC re-probe wave-11: OrchLegacyCertUnicodeGateTest hijau @80d623b (FE63/fullwidth terblokir di gate legacy)
 42. [x] cache header programs 103-04/73-06 programs scrape 47KB/30 tanpa throttle/cache — Cache-Control + throttle ringan
 43. [x] PoW token diikat certId sha1 (makeFallbackChallenge/verifyChallenge cert param, API+Web) (OrchPowCertBindingTest) B-07 PoW token tak terikat certId (stateless HMAC, panen tantangan) — ikat token->certId?
@@ -106,7 +106,7 @@ M-1/M-5 (wave-11): store() Web vs Api SUDAH terunifikasi lewat RegistrationIntak
 [x] upload test fake: PartnerLogoStorageService kini lewat Storage::disk('public')->put (hasPut seam); OrchOrphanUploadCleanupTest + WebRegressionTest + BatchAndPrerenderTest pakai Storage::fake('public') — tak lagi menulis storage/app/public nyata
 87. [x] V (nol file multi-class) T-12 dua kelas satu file tak terkoleksi — pastikan kini terpisah (cek)
 88. [ ] [H] push round10-plan.md + TODO100 ini ke repo (audit/) 
-89. [ ] [H] bersihkan junk prod 261 users @example.* — keputusan Hans
+89. [x] [H] junk prod dibersihkan (wave-26): backup terenkripsi dmi-20261213-112541.tar.gz.enc EXIT:0 dulu, lalu 261 users @example.* + 7 regs tertaut + 4 regs expired legacy dihapus 1 transaksi (guard role<>'admin'); tersisa users=14 (2 admin), seats sum 159=159 tak berubah, @example users=0
 90. [ ] [V] storage/app/deployed-commit MISSING lokal — cek marker di STB
 [x] runbook insiden mail di DEPLOY.md (wave-11): budget habis, rotasi key Brevo/Resend, bounce/DKIM-DMARC, urutan diagnosa reset tak sampai 8 langkah
 92. [x] .env.example: MAX_API_TOKENS 5->3 (*** default), tambah ADMIN_IP_ALLOWLIST/REGISTRATION_IP_ALLOWLIST/MAX_HOLDS_PER_IP_ALL/VERIFY_SUCCESS_THRESHOLD + blok SQLite STB [V] 104-05 deploy drift .env.example (sqlite STB vs mysql, token 5/3) — selaraskan contoh

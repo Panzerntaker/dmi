@@ -77,11 +77,20 @@ class Program extends Model
 
     public static function flushPublicCache(?string $programId = null): void
     {
-        Cache::forget(self::CACHE_PROGRAMS_KEY);
-        Cache::forget(self::CACHE_CATEGORIES_KEY);
-        if ($programId !== null && $programId !== '') {
-            Cache::forget('dmi:public:program:'.$programId.':v1');
-        }
+        $flush = static function () use ($programId): void {
+            Cache::forget(self::CACHE_PROGRAMS_KEY);
+            Cache::forget(self::CACHE_CATEGORIES_KEY);
+            if ($programId !== null && $programId !== '') {
+                Cache::forget('dmi:public:program:'.$programId.':v1');
+            }
+        };
+
+        // W26-C-01: di dalam transaksi, flush harus menunggu commit —
+        // rollback sesudah Cache::forget tidak bisa mengembalikan cache,
+        // dan pembaca di antaranya mengisi ulang cache dengan nilai
+        // pra-rollback (stale sampai TTL). Di luar transaksi callback
+        // afterCommit berjalan langsung, jadi cabang ini cukup aman.
+        \Illuminate\Support\Facades\DB::afterCommit($flush);
     }
 
     protected static function booted(): void

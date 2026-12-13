@@ -53,14 +53,21 @@ final class RegistrationIntakeService
         $email = strtolower(trim((string) $input['email']));
         $ipHash = self::ipHash($ip);
 
-        // Akun yang sudah masuk hanya boleh mendaftarkan emailnya sendiri.
-        // Tanpa ini, pengguna ber-token bisa membuat baris atas nama email orang
-        // lain: kursi tertahan di hold 15 menit dan email korban terblokir dari
-        // pendaftaran, padahal baris itu tercatat milik penyerang
-        // (TEMUAN: EMAIL-FOREIGN-LINK).
-        if ($user !== null && strtolower(trim((string) $user->email)) !== $email) {
+        // Wave-26 keputusan owner: pendaftaran WAJIB punya akun. Route sudah
+        // memasang auth; ini pagar kedua bila service dipanggil tanpa login.
+        if ($user === null) {
             throw ValidationException::withMessages([
-                'email' => 'Email pendaftaran harus sama dengan email akun yang sedang masuk.',
+                'email' => 'Pendaftaran wajib menggunakan akun. Masuk atau buat akun terlebih dahulu.',
+            ]);
+        }
+
+        // EMAIL-FOREIGN-LINK: akun login WAJIB mendaftar memakai email akunnya
+        // sendiri. Tanpa ini, pengguna ber-token bisa membuat baris atas nama
+        // email orang lain: kursi tertahan di hold dan email korban terblokir
+        // dari pendaftaran, padahal baris itu tercatat milik penyerang.
+        if (strtolower(trim((string) $user->email)) !== $email) {
+            throw ValidationException::withMessages([
+                'email' => 'Email pendaftaran harus sesuai dengan email akun Anda.',
             ]);
         }
 
@@ -83,11 +90,8 @@ final class RegistrationIntakeService
     }
 
     /**
-     * Hash IP untuk bukti consent dan pembatasan hold per koneksi.
-     *
-     * Catatan: sha1 tanpa kunci masih dapat dibalik untuk ruang IPv4. Perbaikan
-     * ke HMAC-APP_KEY sengaja dipisah agar data consent lama tidak bercampur
-     * format dalam satu rilis.
+     * Hash IP untuk bukti consent. NAT-HOLD-LOCKOUT (Wave-26) memakai
+     * user_uid sebagai kunci hold; hash ini hanya bukti forensik consent.
      */
     public static function ipHash(?string $ip): string
     {
@@ -121,13 +125,15 @@ final class RegistrationIntakeService
 
         $this->assertNoActiveDuplicate($program, $batchLabel, $email);
         $this->assertNoActivePhoneDuplicate($program, $phoneNorm);
-        $this->assertIpHoldAllowance($program, $batchLabel, $ipHash);
-        $this->assertIpHoldAllowanceAllCohorts($ipHash);
-        // TODO100 #31 (EMAIL-SQUAT-BLOCK) — dicoba ditolak di intake, DIBATALKAN:
-        // alur sah "daftar sebagai guest lalu tautkan ke akun via kode"
-        // (AccountLinkTest/RegistrationLinkageTest) memakai pola yang sama
-        // persis. Trade-off tercatat di audit/TODO100.md #31: squat guest
-        // menahan kursi maks satu masa hold; menutupnya mematahkan klaim sah.
+        // NAT-HOLD-LOCKOUT (Wave-26): kunci hold per user_uid, bukan per IP —
+        // dua peserta login di balik NAT/Wi-Fi yang sama tidak lagi saling
+        // memblokir. $user dijamin non-null oleh register().
+        $userUid = (string) ($user?->uid ?? '');
+        $this->assertUserHoldAllowance($program, $batchLabel, $userUid);
+        $this->assertUserHoldAllowanceAllCohorts($userUid);
+        // EMAIL-SQUAT-BLOCK tertutup oleh kombinasi Wave-26: registrasi wajib
+        // akun + email wajib == email akun (register() di atas), sehingga
+        // jalur guest pengklaim email orang lain tidak ada lagi.
 
         // Kunci baris batch lalu klaim kursi sebelum menulis pendaftaran.
         // Kursi hanya DIPESAN: `hold_expires_at` mengembalikannya otomatis
@@ -187,46 +193,54 @@ final class RegistrationIntakeService
     }
 
     /**
-     * Batasi berapa banyak kursi yang bisa DIPESAN dari satu koneksi pada batch
-     * yang sama. Tanpa ini, hold berbatas waktu menjadi senjata: cukup beberapa
-     * IP untuk mengunci seluruh kuota selama satu jam.
+     * Batasi berapa banyak kursi yang bisa DIPESAN satu akun pada batch
+     * yang sama. Kunci per user_uid (NAT-HOLD-LOCKOUT): peserta lain di
+     * balik IP/NAT yang sama tidak ikut terblokir.
      */
-    private function assertIpHoldAllowance(Program $program, string $batchLabel, string $ipHash): void
+    private function assertUserHoldAllowance(Program $program, string $batchLabel, string $userUid): void
     {
+        if ($userUid === '') {
+            return;
+        }
+
         $held = Registration::query()
             ->where('program_id', $program->id)
             ->where('batch_label', $batchLabel)
-            ->where('consent_ip_hash', $ipHash)
+            ->where('user_uid', $userUid)
             ->whereIn('status', Registration::HOLDING_STATUSES)
             ->count();
 
         if ($held >= max(1, (int) config('dmi.max_holds_per_ip_batch', 1))) {
             throw ValidationException::withMessages([
-                'email' => 'Sudah ada pendaftaran aktif untuk jadwal ini dari koneksi Anda. Selesaikan atau batalkan dulu sebelum mendaftar lagi.',
+                'email' => 'Anda sudah memiliki pendaftaran aktif untuk jadwal ini. Selesaikan atau batalkan dulu sebelum mendaftar lagi.',
             ]);
         }
     }
 
     /**
-     * Plafon holds aktif per IP lintas semua kohort (TODO100 #29).
-     * Per-(program,batch) saja membiarkan satu IP menahan satu kursi di
-     * SETIAP kohort terbuka sekaligus (SEAT-HOARD-DENIAL terukur).
+     * Plafon holds aktif per akun lintas semua kohort (pengganti kunci
+     * per-IP SEAT-HOARD-DENIAL; per-(program,batch) saja membiarkan satu
+     * akun menahan satu kursi di SETIAP kohort terbuka sekaligus).
      */
-    private function assertIpHoldAllowanceAllCohorts(string $ipHash): void
+    private function assertUserHoldAllowanceAllCohorts(string $userUid): void
     {
+        if ($userUid === '') {
+            return;
+        }
+
         $cap = (int) config('dmi.max_holds_per_ip_all', 3);
         if ($cap <= 0) {
             return;
         }
 
         $held = Registration::query()
-            ->where('consent_ip_hash', $ipHash)
+            ->where('user_uid', $userUid)
             ->whereIn('status', Registration::HOLDING_STATUSES)
             ->count();
 
         if ($held >= $cap) {
             throw ValidationException::withMessages([
-                'email' => 'Sudah ada pendaftaran aktif dari koneksi Anda. Selesaikan atau batalkan dulu sebelum mendaftar lagi.',
+                'email' => 'Anda sudah memiliki pendaftaran aktif pada beberapa jadwal. Selesaikan atau batalkan dulu sebelum mendaftar lagi.',
             ]);
         }
     }

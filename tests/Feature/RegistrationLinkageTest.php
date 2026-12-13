@@ -30,6 +30,32 @@ class RegistrationLinkageTest extends TestCase
         ];
     }
 
+    private function legacyRow(string $email): string
+    {
+        $regCode = 'DMI-REG-202612-KL-'.strtoupper(substr(sha1($email), 0, 8));
+
+        Registration::create([
+            'reg_code' => $regCode,
+            'user_uid' => '',
+            'program_id' => 'bi-analyst',
+            'program_title' => 'Business Intelligence Analyst',
+            'scheme' => 'bnsp',
+            'batch_label' => \App\Models\ProgramBatch::query()
+                ->where('program_id', 'bi-analyst')->orderBy('sort_order')->value('label'),
+            'batch_place' => 'Lab TUK Bantargebang',
+            'full_name' => 'Peserta Legacy',
+            'email' => $email,
+            'phone' => '081234567890',
+            'affiliation' => 'Umum',
+            'total_price' => 575000,
+            'status' => Registration::STATUS_PENDING,
+            'hold_expires_at' => now()->addHour(),
+            'admin_note' => '',
+        ]);
+
+        return $regCode;
+    }
+
     public function test_registration_with_token_is_linked_to_the_user(): void
     {
         // Email akun harus sama dengan email pendaftaran (EMAIL-FOREIGN-LINK).
@@ -50,21 +76,22 @@ class RegistrationLinkageTest extends TestCase
         $this->assertSame('linked@example.com', $mine->json('0.email'));
     }
 
-    public function test_guest_registration_still_works_without_token(): void
+    public function test_guest_registration_is_rejected_without_token(): void
     {
-        $response = $this->postJson('/api/registrations', $this->payload('guest@example.com'));
+        // Wave-26 keputusan owner: pendaftaran WAJIB akun.
+        $this->postJson('/api/registrations', $this->payload('guest@example.com'))
+            ->assertStatus(401);
 
-        $response->assertCreated();
-        $this->assertSame('', $response->json('userId'));
+        $this->assertDatabaseCount('registrations', 0);
     }
 
-    public function test_invalid_token_is_treated_as_guest(): void
+    public function test_invalid_token_is_rejected(): void
     {
-        $response = $this->withHeader('Authorization', 'Bearer not-a-real-token')
-            ->postJson('/api/registrations', $this->payload('badtoken@example.com'));
+        $this->withHeader('Authorization', 'Bearer not-a-real-token')
+            ->postJson('/api/registrations', $this->payload('badtoken@example.com'))
+            ->assertStatus(401);
 
-        $response->assertCreated();
-        $this->assertSame('', $response->json('userId'));
+        $this->assertDatabaseCount('registrations', 0);
     }
 
     public function test_owner_can_cancel_own_registration(): void
@@ -107,9 +134,18 @@ class RegistrationLinkageTest extends TestCase
         // Setelah SMTP dikonfigurasi, akun tanpa verifikasi ditolak.
         config(['mail.delivery_configured' => true]);
 
+        // Wave-26: POST registrations kini juga di bawah verified.if_enforced,
+        // jadi baris kedua dibuat saat akun terverifikasi, lalu verifikasi
+        // dicabut untuk menguji gerbang cancel.
+        $user->forceFill(['email_verified_at' => now()])->save();
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+
         $regCode2 = $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/registrations', $this->payload('gate@example.com'))
             ->assertCreated()->json('regCode');
+
+        $user->forceFill(['email_verified_at' => null])->save();
+        \Illuminate\Support\Facades\Auth::forgetGuards();
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->patchJson("/api/registrations/{$regCode2}/cancel")
@@ -140,12 +176,9 @@ class RegistrationLinkageTest extends TestCase
 
         $user = User::factory()->create(['email' => 'klaim@example.com', 'password' => 'Rahasia123!']);
 
-        // Tamu mendaftar tanpa token, dari IP berbeda agar hold-cap per IP
-        // tidak ikut campur.
-        $regCode = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.61'])
-            ->post('/api/registrations', $this->payload('klaim@example.com'))
-            ->assertCreated()
-            ->json('regCode');
+        // Baris legacy era-guest (user_uid kosong), dibuat langsung karena
+        // HTTP guest ditolak sejak Wave-26.
+        $regCode = $this->legacyRow('klaim@example.com');
 
         $this->assertSame('', (string) Registration::query()->whereKey($regCode)->value('user_uid'));
 
@@ -177,10 +210,7 @@ class RegistrationLinkageTest extends TestCase
             'email_verified_at' => now(),
         ]);
 
-        $regCode = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.64'])
-            ->post('/api/registrations', $this->payload('klaim.verified@example.com'))
-            ->assertCreated()
-            ->json('regCode');
+        $regCode = $this->legacyRow('klaim.verified@example.com');
 
         $token = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.65'])
             ->postJson('/api/auth/login', ['email' => 'klaim.verified@example.com', 'password' => 'Rahasia123!'])

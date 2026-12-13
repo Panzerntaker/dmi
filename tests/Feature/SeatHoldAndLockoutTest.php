@@ -28,6 +28,16 @@ class SeatHoldAndLockoutTest extends TestCase
         $this->seedCatalog();
     }
 
+    private function accountFor(string $email): User
+    {
+        return User::factory()->create(['email' => $email]);
+    }
+
+    private function regAs(User $user, array $payload): \Illuminate\Testing\TestResponse
+    {
+        return $this->actingAs($user, 'sanctum')->postJson('/api/registrations', $payload);
+    }
+
     private function payload(array $overrides = []): array
     {
         return array_merge([
@@ -43,7 +53,7 @@ class SeatHoldAndLockoutTest extends TestCase
 
     public function test_registration_sets_hold_expiry_instead_of_permanent_claim(): void
     {
-        $response = $this->postJson('/api/registrations', $this->payload())->assertCreated();
+        $response = $this->regAs($this->accountFor('uji@example.com'), $this->payload())->assertCreated();
 
         $registration = Registration::query()->findOrFail($response->json('regCode'));
 
@@ -59,7 +69,7 @@ class SeatHoldAndLockoutTest extends TestCase
         $batch = ProgramBatch::query()->where('program_id', 'bi-analyst')->orderBy('sort_order')->first();
         $initial = (int) $batch->seats;
 
-        $this->postJson('/api/registrations', $this->payload())->assertCreated();
+        $this->regAs($this->accountFor('uji@example.com'), $this->payload())->assertCreated();
         $this->assertSame($initial - 1, (int) $batch->fresh()->seats);
 
         // Lewatkan masa hold.
@@ -80,7 +90,7 @@ class SeatHoldAndLockoutTest extends TestCase
         $batch = ProgramBatch::query()->where('program_id', 'bi-analyst')->orderBy('sort_order')->first();
         $initial = (int) $batch->seats;
 
-        $regCode = $this->postJson('/api/registrations', $this->payload())->assertCreated()->json('regCode');
+        $regCode = $this->regAs($this->accountFor('uji@example.com'), $this->payload())->assertCreated()->json('regCode');
 
         Registration::query()->whereKey($regCode)->update(['status' => Registration::STATUS_CONFIRMED]);
 
@@ -96,9 +106,11 @@ class SeatHoldAndLockoutTest extends TestCase
 
     public function test_duplicate_email_for_same_batch_is_rejected(): void
     {
-        $this->postJson('/api/registrations', $this->payload())->assertCreated();
+        $user = $this->accountFor('uji@example.com');
 
-        $this->postJson('/api/registrations', $this->payload(['name' => 'Nama Lain']))
+        $this->regAs($user, $this->payload())->assertCreated();
+
+        $this->regAs($user, $this->payload(['name' => 'Nama Lain']))
             ->assertStatus(422)
             ->assertJsonValidationErrors('email');
 
@@ -110,11 +122,13 @@ class SeatHoldAndLockoutTest extends TestCase
         // Retry yang sah mengirim BODY IDENTIK (termasuk telepon tetap).
         $payload = $this->payload(['email' => 'idem@example.com', 'phone' => '081200009991']);
 
-        $first = $this->withHeader('Idempotency-Key', 'kunci-uji-123')
+        $user = $this->accountFor('idem@example.com');
+
+        $first = $this->actingAs($user, 'sanctum')->withHeader('Idempotency-Key', 'kunci-uji-123')
             ->postJson('/api/registrations', $payload)
             ->assertCreated();
 
-        $second = $this->withHeader('Idempotency-Key', 'kunci-uji-123')
+        $second = $this->actingAs($user, 'sanctum')->withHeader('Idempotency-Key', 'kunci-uji-123')
             ->postJson('/api/registrations', $payload)
             ->assertCreated();
 
@@ -128,12 +142,14 @@ class SeatHoldAndLockoutTest extends TestCase
         // bukan 24 jam. Gunakan waktu aplikasinya, bukan tebakan isi cache.
         $payload = $this->payload(['email' => 'idem.ttl@example.com', 'phone' => '081200009992']);
 
-        $first = $this->withHeader('Idempotency-Key', 'kunci-ttl-uji')
+        $user = $this->accountFor('idem.ttl@example.com');
+
+        $first = $this->actingAs($user, 'sanctum')->withHeader('Idempotency-Key', 'kunci-ttl-uji')
             ->postJson('/api/registrations', $payload)
             ->assertCreated();
 
         Carbon::setTestNow(now()->addMinutes(59));
-        $second = $this->withHeader('Idempotency-Key', 'kunci-ttl-uji')
+        $second = $this->actingAs($user, 'sanctum')->withHeader('Idempotency-Key', 'kunci-ttl-uji')
             ->postJson('/api/registrations', $payload)
             ->assertCreated();
         $this->assertSame($first->json('regCode'), $second->json('regCode'));
@@ -142,7 +158,7 @@ class SeatHoldAndLockoutTest extends TestCase
 
         // Setelah 61 menit cache tidak ada lagi; retry yang sama kini
         // ditolak duplicate-email, membuktikan payload lama telah kedaluwarsa.
-        $this->withHeader('Idempotency-Key', 'kunci-ttl-uji')
+        $this->actingAs($user, 'sanctum')->withHeader('Idempotency-Key', 'kunci-ttl-uji')
             ->postJson('/api/registrations', $payload)
             ->assertStatus(422)
             ->assertJsonValidationErrors('email');
@@ -158,11 +174,10 @@ class SeatHoldAndLockoutTest extends TestCase
      */
     public function test_idempotency_key_with_different_payload_does_not_leak_other_peoples_data(): void
     {
-        // Dua klien di balik satu IP (NAT). Batas hold per IP dinaikkan supaya
-        // yang diuji murni perilaku cache idempotensi, bukan hold.
-        config(['dmi.max_holds_per_ip_batch' => 2]);
-
-        $first = $this->withHeader('Idempotency-Key', 'kunci-bersama')
+        // Dua akun di balik satu IP (NAT): kunci hold kini per user_uid,
+        // jadi keduanya boleh 201; yang diuji murni cache idempotensi.
+        $first = $this->actingAs($this->accountFor('orang.pertama@example.com'), 'sanctum')
+            ->withHeader('Idempotency-Key', 'kunci-bersama')
             ->postJson('/api/registrations', $this->payload([
                 'email' => 'orang.pertama@example.com',
                 'phone' => '081200009992',
@@ -170,7 +185,8 @@ class SeatHoldAndLockoutTest extends TestCase
             ]))
             ->assertCreated();
 
-        $second = $this->withHeader('Idempotency-Key', 'kunci-bersama')
+        $second = $this->actingAs($this->accountFor('orang.kedua@example.com'), 'sanctum')
+            ->withHeader('Idempotency-Key', 'kunci-bersama')
             ->postJson('/api/registrations', $this->payload([
                 'email' => 'orang.kedua@example.com',
                 'phone' => '081200009993',
@@ -189,7 +205,7 @@ class SeatHoldAndLockoutTest extends TestCase
         $payload = $this->payload();
         unset($payload['consent']);
 
-        $this->postJson('/api/registrations', $payload)
+        $this->regAs($this->accountFor('uji@example.com'), $payload)
             ->assertStatus(422)
             ->assertJsonValidationErrors('consent');
 
@@ -200,7 +216,7 @@ class SeatHoldAndLockoutTest extends TestCase
     {
         \App\Models\Program::query()->whereKey('bi-analyst')->update(['active' => false]);
 
-        $this->postJson('/api/registrations', $this->payload())
+        $this->regAs($this->accountFor('uji@example.com'), $this->payload())
             ->assertStatus(422)
             ->assertJsonValidationErrors('programId');
     }
@@ -210,12 +226,14 @@ class SeatHoldAndLockoutTest extends TestCase
         config(['cache.default' => 'array']);
         Cache::flush();
 
-        // 3 pendaftaran dengan email sama -> yang ke-4 ditolak walau beda batch.
+        // 3 pendaftaran email sama (akun sama, beda batch) -> ke-4 kena limit per email.
+        $user = $this->accountFor('sama@example.com');
         for ($i = 0; $i < 3; $i++) {
-            $this->postJson('/api/registrations', $this->payload(['email' => 'sama@example.com']));
+            $this->actingAs($user, 'sanctum')
+                ->postJson('/api/registrations', $this->payload(['email' => 'sama@example.com', 'programId' => ['bi-analyst', 'data-science', 'python-specialist'][$i]]));
         }
 
-        $blocked = $this->postJson('/api/registrations', $this->payload(['email' => 'sama@example.com']));
+        $blocked = $this->actingAs($user, 'sanctum')->postJson('/api/registrations', $this->payload(['email' => 'sama@example.com']));
         $this->assertSame(429, $blocked->getStatusCode(), 'Batas 3/jam per email tidak berlaku.');
     }
 
@@ -329,10 +347,12 @@ class SeatHoldAndLockoutTest extends TestCase
     {
         $payload = $this->payload(['email' => 'Balapan@Example.com']);
 
-        $this->post('/daftar', $payload)->assertRedirect();
+        $user = $this->accountFor('Balapan@Example.com');
+
+        $this->actingAs($user)->post('/daftar', $payload)->assertRedirect();
 
         // Pendaftaran kedua lewat jalur normal sudah ditolak aturan aplikasi.
-        $this->post('/daftar', $payload)->assertSessionHasErrors('email');
+        $this->actingAs($user)->post('/daftar', $payload)->assertSessionHasErrors('email');
 
         // Simulasikan penulis yang melewati pengecekan aplikasi: basis data
         // harus tetap menolak, bukan menyimpan baris kedua.
@@ -375,13 +395,14 @@ class SeatHoldAndLockoutTest extends TestCase
     public function test_email_can_register_again_after_the_previous_row_expires(): void
     {
         $payload = $this->payload(['email' => 'ulang@example.com']);
-        $this->post('/daftar', $payload)->assertRedirect();
+        $user = $this->accountFor('ulang@example.com');
+        $this->actingAs($user)->post('/daftar', $payload)->assertRedirect();
 
         $row = \App\Models\Registration::query()->where('email', 'ulang@example.com')->firstOrFail();
         $row->forceFill(['status' => \App\Models\Registration::STATUS_EXPIRED])->save();
 
         // Baris lama tidak lagi memegang kursi, jadi email yang sama boleh daftar lagi.
-        $this->post('/daftar', $payload)->assertRedirect();
+        $this->actingAs($user)->post('/daftar', $payload)->assertRedirect();
         $this->assertSame(2, \App\Models\Registration::query()->where('email', 'ulang@example.com')->count());
     }
 
@@ -417,19 +438,23 @@ class SeatHoldAndLockoutTest extends TestCase
      */
     public function test_one_ip_can_only_hold_one_seat_per_batch(): void
     {
+        // NAT-HOLD-LOCKOUT (Wave-26): kunci hold per user_uid. Dua akun
+        // berbeda dari IP/NAT yang sama TIDAK saling memblokir.
         $first = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.10'])
-            ->post('/daftar', $this->payload(['email' => 'hold1@example.com']));
-        $first->assertRedirect();
+            ->actingAs($this->accountFor('hold1@example.com'), 'sanctum')
+            ->postJson('/api/registrations', $this->payload(['email' => 'hold1@example.com']));
+        $first->assertCreated();
 
         $second = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.10'])
-            ->post('/daftar', $this->payload(['email' => 'hold2@example.com']));
+            ->actingAs($this->accountFor('hold2@example.com'), 'sanctum')
+            ->postJson('/api/registrations', $this->payload(['email' => 'hold2@example.com']));
+        $second->assertCreated();
 
-        $second->assertSessionHasErrors('email');
-
-        // IP lain tetap boleh mendaftar pada batch yang sama.
-        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.11'])
-            ->post('/daftar', $this->payload(['email' => 'hold3@example.com']))
-            ->assertRedirect();
+        // Akun yang SAMA tetap tidak boleh memegang kursi kedua di batch sama.
+        $third = $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.11'])
+            ->actingAs(User::query()->where('email', 'hold1@example.com')->firstOrFail(), 'sanctum')
+            ->postJson('/api/registrations', $this->payload(['email' => 'hold1@example.com']));
+        $third->assertStatus(422)->assertJsonValidationErrors('email');
     }
 
     /**

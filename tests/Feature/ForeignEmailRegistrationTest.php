@@ -44,7 +44,8 @@ class ForeignEmailRegistrationTest extends TestCase
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/registrations', $this->payload('korban.lain@example.com'))
             ->assertStatus(422)
-            ->assertJsonValidationErrors('email');
+            ->assertJsonValidationErrors('email')
+            ->assertJsonPath('errors.email.0', 'Email pendaftaran harus sesuai dengan email akun Anda.');
 
         $this->assertSame(0, Registration::query()->count());
     }
@@ -62,11 +63,21 @@ class ForeignEmailRegistrationTest extends TestCase
         $this->assertSame(1, Registration::query()->count());
     }
 
-    public function test_guest_registration_is_unaffected(): void
+    public function test_guest_registration_is_rejected(): void
     {
+        // Wave-26: pendaftaran wajib akun — tamu mendapat 401, bukan baris guest.
         $this->postJson('/api/registrations', $this->payload('tamu@example.com'))
-            ->assertCreated()
-            ->assertJsonPath('userId', '');
+            ->assertStatus(401);
+
+        $this->assertSame(0, Registration::query()->count());
+    }
+
+    public function test_guest_web_registration_redirects_to_login(): void
+    {
+        $this->post('/daftar', $this->payload('tamu.web@example.com'))
+            ->assertRedirect('/masuk');
+
+        $this->assertSame(0, Registration::query()->count());
     }
 
     public function test_web_registration_with_a_foreign_email_is_rejected(): void

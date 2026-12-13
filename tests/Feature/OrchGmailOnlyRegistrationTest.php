@@ -11,8 +11,8 @@ use Tests\TestCase;
  * ORCH-0652-RESEND/GMAIL — keputusan Hans: akun BARU wajib email @gmail.com.
  *
  * Batas yang disepakati: aturan hanya untuk pendaftaran akun (POST /api/auth/register
- * dan /daftar-akun). Login akun lama non-gmail, inquiry, pendaftaran peserta
- * tamu, dan akun admin lama TIDAK boleh ikut diblokir.
+ * dan /daftar-akun). Login akun lama non-gmail, inquiry, pendaftaran program
+ * oleh akun lama, dan akun admin lama TIDAK boleh ikut diblokir.
  *
  * Ekspektasi: FAIL di 75d7ec7 (semua domain diterima), PASS setelah patch 7269.
  */
@@ -107,13 +107,17 @@ class OrchGmailOnlyRegistrationTest extends TestCase
     }
 
     /**
-     * Guard: pendaftaran peserta oleh TAMU (tanpa akun) tidak dibatasi gmail.
+     * Guard: akun lama non-gmail yang sudah ada tetap bisa mendaftar program
+     * (aturan gmail hanya di pembuatan akun). Tamu tanpa akun ditolak 401
+     * sejak Wave-26.
      */
-    public function test_guest_program_registration_with_non_gmail_is_still_allowed(): void
+    public function test_existing_non_gmail_account_can_still_register_program(): void
     {
         $this->seedCatalog();
 
-        $this->postJson('/api/registrations', [
+        $user = User::factory()->create(['email' => 'tamu.kantor@example.com']);
+
+        $this->actingAs($user, 'sanctum')->postJson('/api/registrations', [
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'name' => 'Peserta Tamu',

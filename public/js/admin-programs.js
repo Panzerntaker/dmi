@@ -22,6 +22,7 @@
             var fBLabel = document.getElementById('pfBatchLabel');
             var fBPlace = document.getElementById('pfBatchPlace');
             var fBSeats = document.getElementById('pfBatchSeats');
+            var fBCapacity = document.getElementById('pfBatchCapacity');
             var fAudience = document.getElementById('pfAudience');
             var fOutcome = document.getElementById('pfOutcome');
             var totalPreview = document.getElementById('pfTotalPreview');
@@ -77,6 +78,7 @@
                 fBLabel.value = '14-15 Feb 2027';
                 fBPlace.value = 'Lab TUK Bantargebang';
                 fBSeats.value = 15;
+                if (fBCapacity) fBCapacity.value = '';
                 fAudience.value = 'Profesional TI, analis data, dan lulusan Vokasi/S1.';
                 fOutcome.value = 'Mampu merancang solusi kerja terstandar SKKNI BNSP.';
                 syncTotal();
@@ -126,6 +128,7 @@
                     fBLabel.value = p.batch_label || '';
                     fBPlace.value = p.batch_place || '';
                     fBSeats.value = p.batch_seats;
+                    if (fBCapacity) fBCapacity.value = p.batch_capacity == null ? '' : p.batch_capacity;
                     syncTotal();
                     panel.style.display = 'block';
                     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });

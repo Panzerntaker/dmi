@@ -41,10 +41,10 @@ Route::post('/kontak', [InquiryController::class, 'store'])
     ->name('kontak.store');
 
 Route::post('/daftar', [RegistrationController::class, 'store'])
+    // Wave-26 keputusan owner: pendaftaran WAJIB punya akun (login + email
+    // terverifikasi bila enforced). Tamu ditolak middleware `auth` ke /masuk.
     // `registrations` = 3/jam per email + 10/jam per IP + 2/menit per IP.
-    // Kuota kursi adalah sumber daya terbatas; tanpa batas per email, satu
-    // orang bisa memesan seluruh kursi satu batch dengan email berbeda.
-    ->middleware('throttle:registrations')
+    ->middleware(['auth', 'verified.if_enforced', 'throttle:registrations'])
     ->name('daftar.store');
 
 // Tidak ada halaman GET /daftar: formulir pendaftaran hidup di /katalog dan
@@ -118,10 +118,10 @@ Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 've
     ->name('verification.verify');
 
 // `verified.if_enforced` = middleware `verified` yang hanya aktif bila
-// pengiriman email benar-benar dikonfigurasi (MAIL_MAILER bukan log/array).
+// Pengiriman email benar-benar dikonfigurasi (MAIL_MAILER bukan log/array).
 // Tanpa itu, tautan verifikasi tidak pernah sampai dan mengunci peserta di
-// luar portalnya sendiri. Dipasang pada area akun + aksi yang menyentuh kursi,
-// bukan pada pendaftaran anonim (calon peserta belum punya akun).
+// luar portalnya sendiri. Dipasang pada area akun + aksi yang menyentuh kursi.
+// Wave-26: pendaftaran wajib akun, jadi /daftar juga di bawah middleware ini.
 // wave-13: /keluar di LUAR verified.if_enforced — pengguna belum
 // terverifikasi harus tetap bisa logout (kalau tidak, terjebak login).
 Route::post('/keluar', [AuthController::class, 'destroy'])->middleware('auth')->name('logout');

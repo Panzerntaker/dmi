@@ -13,6 +13,7 @@ use App\Services\SeatQuotaService;
 use App\Support\DbRetry;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -282,7 +283,11 @@ class RegistrationAdminController extends Controller
         $previousNote = '';
         // Closure biasa (bukan fn panah): fn menangkap &$previousStatus by-value
         // sehingga nilai hilang — bug wave-20 awal, ditangkap AdminAuditTest.
-        $registration = DbRetry::run(function () use ($regCode, $data, &$previousStatus, &$previousNote): Registration {
+        // W26-C-02: reaktivasi bisa menabrak uniq_reg_active_email (email sama
+        // sudah holding di program+batch ini) — jalur intake sudah menangkapnya
+        // ke 422; jalur admin wajib sama, bukan 500.
+        try {
+            $registration = DbRetry::run(function () use ($regCode, $data, &$previousStatus, &$previousNote): Registration {
             return DB::transaction(function () use ($regCode, $data, &$previousStatus, &$previousNote): Registration {
             // MARIA-P1-5: batch dulu (kanonik intake), baru registrasi.
             $peek = Registration::query()->whereKey($regCode)->firstOrFail();
@@ -305,7 +310,16 @@ class RegistrationAdminController extends Controller
 
             return $registration;
             });
-        });
+            });
+        } catch (QueryException $e) {
+            if (! Registration::isDuplicateActiveEmail($e)) {
+                throw $e;
+            }
+
+            throw ValidationException::withMessages([
+                'status' => 'Email peserta sudah terdaftar aktif pada jadwal ini. Batalkan pendaftaran aktifnya lebih dulu, atau gunakan email lain.',
+            ]);
+        }
 
         $this->audit->record(
             'registration.status_changed',
@@ -336,7 +350,10 @@ class RegistrationAdminController extends Controller
         $movedToLabel = null;
         $participantName = '';
 
-        DbRetry::run(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
+        // W26-C-02: reschedule ke batch tujuan bisa menabrak
+        // uniq_reg_active_email — seragamkan ke 422 seperti intake & update.
+        try {
+            DbRetry::run(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
             DB::transaction(function () use ($request, $regCode, $todayIso, &$movedToLabel, &$participantName): void {
             $reg0 = Registration::query()->whereKey($regCode)->firstOrFail();
             $this->seats->lockBatchByLabel($reg0->program_id, $reg0->batch_label);
@@ -400,7 +417,16 @@ class RegistrationAdminController extends Controller
 
             $movedToLabel = $nextBatch->label;
             });
-        });
+            });
+        } catch (QueryException $e) {
+            if (! Registration::isDuplicateActiveEmail($e)) {
+                throw $e;
+            }
+
+            throw ValidationException::withMessages([
+                'reschedule' => 'Email peserta sudah terdaftar aktif pada batch tujuan. Batalkan pendaftaran aktifnya lebih dulu, atau gunakan email lain.',
+            ]);
+        }
 
         return back()->with('status', $participantName.' dipindahkan ke batch '.$movedToLabel.'.');
     }

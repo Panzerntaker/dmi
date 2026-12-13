@@ -194,7 +194,8 @@ class BladeDesignTest extends TestCase
         $admin = User::factory()->admin()->create();
 
         // Field form mengikuti RegistrationController@store (programId/batchIndex/consent).
-        $this->post('/daftar', [
+        $this->actingAs(User::factory()->create(['email' => 'ekspor@example.com']))
+            ->post('/daftar', [
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'name' => 'Peserta Ekspor',

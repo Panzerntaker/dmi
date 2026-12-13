@@ -20,7 +20,9 @@ class RegistrationApiTest extends TestCase
 
     public function test_public_registration_ignores_client_price_status_and_identity(): void
     {
-        $response = $this->postJson('/api/registrations', [
+        $user = $this->accountFor('nadia@example.com');
+
+        $response = $this->actingAs($user, 'sanctum')->postJson('/api/registrations', [
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'name' => 'Nadia Maharani',
@@ -38,7 +40,7 @@ class RegistrationApiTest extends TestCase
 
         $response->assertJsonPath('totalPrice', 575000)
             ->assertJsonPath('status', 'pending')
-            ->assertJsonPath('userId', '')
+            ->assertJsonPath('userId', $user->uid)
             // Catatan admin adalah memo internal: peserta tidak boleh menerimanya
             // sama sekali (bukan sekadar kosong).
             ->assertJsonMissingPath('adminNote')
@@ -53,7 +55,7 @@ class RegistrationApiTest extends TestCase
     {
         $before = ProgramBatch::query()->where('program_id', 'bi-analyst')->orderBy('sort_order')->first()->seats;
 
-        $this->postJson('/api/registrations', $this->registrationPayload())->assertCreated();
+        $this->regAs($this->accountFor('nadia@example.com'), $this->registrationPayload())->assertCreated();
 
         $after = ProgramBatch::query()->where('program_id', 'bi-analyst')->orderBy('sort_order')->first()->fresh()->seats;
 
@@ -64,7 +66,7 @@ class RegistrationApiTest extends TestCase
     {
         ProgramBatch::query()->where('program_id', 'bi-analyst')->update(['seats' => 0]);
 
-        $this->postJson('/api/registrations', $this->registrationPayload())
+        $this->regAs($this->accountFor('nadia@example.com'), $this->registrationPayload())
             ->assertStatus(422)
             ->assertJsonValidationErrors('batchIndex');
 
@@ -76,10 +78,12 @@ class RegistrationApiTest extends TestCase
         $batch = ProgramBatch::query()->where('program_id', 'bi-analyst')->orderBy('sort_order')->first();
         ProgramBatch::query()->whereKey($batch->getKey())->update(['seats' => 1]);
 
-        $first = $this->postJson('/api/registrations', $this->registrationPayload());
+        $user = $this->accountFor('nadia@example.com');
+
+        $first = $this->regAs($user, $this->registrationPayload());
         $first->assertCreated();
 
-        $this->postJson('/api/registrations', $this->registrationPayload())
+        $this->regAs($user, $this->registrationPayload())
             ->assertStatus(422);
 
         $this->assertSame(1, Registration::query()->count());
@@ -166,7 +170,7 @@ class RegistrationApiTest extends TestCase
     public function test_admin_can_list_and_update_registrations(): void
     {
         $admin = User::factory()->admin()->create();
-        $this->postJson('/api/registrations', $this->registrationPayload())->assertCreated();
+        $this->regAs($this->accountFor('nadia@example.com'), $this->registrationPayload())->assertCreated();
         $regCode = Registration::query()->firstOrFail()->reg_code;
 
         $list = $this->actingAs($admin, 'sanctum')->getJson('/api/registrations')->assertOk();
@@ -256,7 +260,7 @@ class RegistrationApiTest extends TestCase
     public function test_admin_update_rejects_invalid_status(): void
     {
         $admin = User::factory()->admin()->create();
-        $this->postJson('/api/registrations', $this->registrationPayload())->assertCreated();
+        $this->regAs($this->accountFor('nadia@example.com'), $this->registrationPayload())->assertCreated();
         $regCode = Registration::query()->firstOrFail()->reg_code;
 
         $this->actingAs($admin, 'sanctum')
@@ -274,7 +278,7 @@ class RegistrationApiTest extends TestCase
 
     public function test_registration_requires_valid_payload(): void
     {
-        $this->postJson('/api/registrations', [
+        $this->actingAs($this->accountFor('nadia@example.com'), 'sanctum')->postJson('/api/registrations', [
             'programId' => 'tidak-ada',
             'name' => 'A',
             'email' => 'bukan-email',
@@ -287,6 +291,21 @@ class RegistrationApiTest extends TestCase
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>
      */
+    private function accountFor(string $email): User
+    {
+        return User::factory()->create(['email' => $email]);
+    }
+
+    private function payload(array $overrides = []): array
+    {
+        return $this->registrationPayload($overrides);
+    }
+
+    private function regAs(User $user, array $payload): \Illuminate\Testing\TestResponse
+    {
+        return $this->actingAs($user, 'sanctum')->postJson('/api/registrations', $payload);
+    }
+
     private function registrationPayload(array $overrides = []): array
     {
         return array_merge([
@@ -305,7 +324,7 @@ class RegistrationApiTest extends TestCase
         // admin-kantor punya 2 batch (indeks 0 dan 1). Dulu indeks 2/5 diterima
         // lalu dipaksa ke batch 0 — pendaftar masuk kohort yang tidak dipilih.
         foreach ([2, 5, 50] as $index) {
-            $this->postJson('/api/registrations', $this->registrationPayload([
+            $this->regAs($this->accountFor('range'.$index.'@example.com'), $this->registrationPayload([
                 'programId' => 'admin-kantor',
                 'batchIndex' => $index,
                 'email' => 'range'.$index.'@example.com',
@@ -327,7 +346,7 @@ class RegistrationApiTest extends TestCase
                 'end_date' => now()->subDays(18)->toDateString(),
             ]);
 
-        $this->postJson('/api/registrations', $this->registrationPayload([
+        $this->regAs($this->accountFor('lampau@example.com'), $this->registrationPayload([
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'email' => 'lampau@example.com',
@@ -356,7 +375,7 @@ class RegistrationApiTest extends TestCase
             'email' => 'phone.a@example.com',
             'phone' => '081200000001',
         ]);
-        $this->postJson('/api/registrations', $first)->assertCreated();
+        $this->regAs($this->accountFor('phone.a@example.com'), $first)->assertCreated();
 
         $second = $this->registrationPayload([
             'programId' => 'python-specialist',
@@ -364,7 +383,7 @@ class RegistrationApiTest extends TestCase
             'email' => 'phone.b@example.com',
             'phone' => '+62 812-0000-0001',
         ]);
-        $this->postJson('/api/registrations', $second)
+        $this->regAs($this->accountFor('phone.b@example.com'), $second)
             ->assertStatus(422)
             ->assertJsonValidationErrors('phone');
 

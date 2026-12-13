@@ -113,15 +113,14 @@ class OrchSanctumExpiryOptionalLinkTest extends TestCase
 
     public function test_explicitly_expired_token_does_not_link_registration(): void
     {
+        // Wave-26: token kedaluwarsa -> 401 (registrasi wajib akun valid),
+        // tidak ada baris sama sekali — lebih ketat dari era optional-link.
         $user = User::factory()->create();
         $this->withHeader('Authorization', 'Bearer '.$this->explicitlyExpiredToken($user))
             ->postJson('/api/registrations', $this->registerPayload($user))
-            ->assertCreated();
+            ->assertUnauthorized();
 
-        $this->assertSame(
-            '',
-            (string) Registration::query()->where('email', $user->email)->value('user_uid')
-        );
+        $this->assertSame(0, Registration::query()->where('email', $user->email)->count());
     }
 
     // --- Regression OPFOR80-04 (FAIL di HEAD, PASS pasca-fix) ------------
@@ -131,12 +130,12 @@ class OrchSanctumExpiryOptionalLinkTest extends TestCase
         $user = User::factory()->create();
         $this->withHeader('Authorization', 'Bearer '.$this->globallyExpiredToken($user))
             ->postJson('/api/registrations', $this->registerPayload($user))
-            ->assertCreated();
+            ->assertUnauthorized();
 
         $this->assertSame(
-            '',
-            (string) Registration::query()->where('email', $user->email)->value('user_uid'),
-            'Token kedaluwarsa global (7 hari) tidak boleh menautkan pendaftaran ke akun.'
+            0,
+            Registration::query()->where('email', $user->email)->count(),
+            'Token kedaluwarsa global (7 hari) tidak boleh membuat pendaftaran.'
         );
     }
 }

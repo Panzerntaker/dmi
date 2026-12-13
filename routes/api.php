@@ -43,12 +43,11 @@ Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'a
         ->middleware('throttle:api');
 });
 
-// Pendaftaran
-// `auth:sanctum` bersifat opsional: guest tetap boleh mendaftar, tetapi bila
-// klien mengirim Bearer token yang valid, pendaftaran HARUS tertaut ke akun
-// tersebut (kalau tidak, peserta tidak bisa melihat/membatalkan pendaftarannya).
+// Pendaftaran — Wave-26 keputusan owner: WAJIB akun (auth:sanctum +
+// verified.if_enforced). Tamu mendapat 401. IntakeService menolak $user null
+// sebagai defense-in-depth.
 Route::post('registrations', [RegistrationController::class, 'store'])
-    ->middleware(['auth.sanctum.optional', 'throttle:registrations']);
+    ->middleware(['auth:sanctum', 'verified.if_enforced', 'throttle:registrations']);
 Route::middleware('auth:sanctum')->group(function (): void {
     // Saat verifikasi email diaktifkan, riwayat pendaftaran hanya untuk
     // akun yang emailnya terbukti (middleware ini no-op selama MAIL_MAILER=log).

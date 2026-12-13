@@ -53,7 +53,8 @@ class BatchAndPrerenderTest extends TestCase
         $this->assertTrue(Cache::has(Program::CACHE_CATEGORIES_KEY));
 
         // Klaim kursi lewat POST /daftar wajib menghapus cache katalog agar sisa kuota segar.
-        $this->post('/daftar', [
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'cacheflush@example.com']))
+            ->post('/daftar', [
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'name' => 'Cache Flush Tester',

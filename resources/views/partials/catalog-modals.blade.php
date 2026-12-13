@@ -98,6 +98,21 @@
             </button>
         </div>
 
+        @guest
+            {{-- Wave-26: pendaftaran wajib akun — tamu melihat ajakan, bukan form. --}}
+            <div class="dialog__body" style="gap:14px">
+                <p style="margin:0;font-size:14px;line-height:1.6">
+                    Pendaftaran program membutuhkan akun. Masuk dengan akun Anda, atau buat akun
+                    terlebih dahulu — pendaftaran berikutnya memakai email akun Anda secara otomatis.
+                </p>
+                <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:10px;border-top:1px solid var(--line)">
+                    <a class="btn btn--ghost" href="{{ route('register') }}">Buat Akun</a>
+                    <a class="btn btn--accent" href="{{ route('login') }}">Masuk</a>
+                </div>
+            </div>
+        @endguest
+
+        @auth
         <form method="POST" action="{{ route('daftar.store') }}" class="dialog__body" style="gap:14px">
             @csrf
             <input type="hidden" name="programId" value="" data-reg-program-id>
@@ -115,7 +130,7 @@
             <div class="field-row">
                 <div class="field" style="margin-bottom:0">
                     <label for="modalEmail">Email *</label>
-                    <input id="modalEmail" name="email" type="email" required maxlength="160" value="{{ auth()->user()?->email }}" placeholder="nama@email.com">
+                    <input id="modalEmail" name="email" type="email" required maxlength="160" value="{{ auth()->user()?->email }}" placeholder="nama@email.com" readonly>
                 </div>
                 <div class="field" style="margin-bottom:0">
                     <label for="modalPhone">Nomor WhatsApp *</label>
@@ -144,5 +159,6 @@
                 <button type="submit" class="btn btn--accent">Kirim Pendaftaran</button>
             </div>
         </form>
+        @endauth
     </div>
 </div>

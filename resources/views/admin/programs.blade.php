@@ -118,6 +118,12 @@
             <div>
                 <label for="pfBatchSeats">Sisa Kursi</label>
                 <input id="pfBatchSeats" name="batch_seats" type="number" min="0" value="{{ old('batch_seats', 15) }}">
+                <p class="hint">Kursi yang masih bisa didaftari saat ini.</p>
+            </div>
+            <div class="field">
+                <label for="pfBatchCapacity">Kapasitas Total Batch</label>
+                <input id="pfBatchCapacity" name="batch_capacity" type="number" min="0" value="{{ old('batch_capacity') }}" placeholder="Kosongkan = pertahankan">
+                <p class="hint">Total kursi batch (tidak boleh di bawah kursi yang sedang terpegang pendaftaran aktif).</p>
             </div>
 
             <div class="u-span-3">
@@ -162,6 +168,7 @@
                     'batch_label' => (string) ($firstBatch?->label ?? ''),
                     'batch_place' => (string) ($firstBatch?->place ?? ''),
                     'batch_seats' => (int) ($firstBatch?->seats ?? 15),
+                    'batch_capacity' => $firstBatch ? (int) $firstBatch->capacity : null,
                     'update_url' => route('admin.programs.update', $p->id),
                 ];
             @endphp

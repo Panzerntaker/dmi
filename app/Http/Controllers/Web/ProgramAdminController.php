@@ -51,6 +51,7 @@ class ProgramAdminController extends Controller
             'batch_label' => ['nullable', 'string', 'max:100'],
             'batch_place' => ['nullable', 'string', 'max:120'],
             'batch_seats' => ['nullable', 'integer', 'min:0', 'max:1000'],
+            'batch_capacity' => ['nullable', 'integer', 'min:0', 'max:65535'],
         ]);
 
         $schemeLabel = $data['scheme'] === 'bnsp' ? 'Sertifikasi BNSP (SKKNI)' : 'Pelatihan Mandiri';
@@ -87,16 +88,19 @@ class ProgramAdminController extends Controller
 
             if (! empty($data['batch_label']) && ! empty($data['batch_place'])) {
                 $seats = (int) ($data['batch_seats'] ?? 15);
+                // #22: capacity terpisah dari seats (sisa). Batch baru held=0;
+                // capacity eksplisit di bawah sisa+held dinaikkan ke floor
+                // invariant seats<=capacity (paritas API syncBatches).
+                $capacity = isset($data['batch_capacity']) && $data['batch_capacity'] !== null
+                    ? max((int) $data['batch_capacity'], $seats)
+                    : $seats;
 
                 $program->batches()->create([
                     'label' => trim((string) $data['batch_label']),
                     'mode' => 'offline',
                     'place' => trim((string) $data['batch_place']),
                     'seats' => $seats,
-                    // `capacity` WAJIB terisi: tanpanya cabang `capacity > 0` di
-                    // SeatQuotaService mati dan pelepasan kursi jadi tak terbatas
-                    // (kursi hantu bertambah tiap siklus klaim/lepas).
-                    'capacity' => $seats,
+                    'capacity' => $capacity,
                     'sort_order' => 0,
                 ]);
             }
@@ -130,6 +134,7 @@ class ProgramAdminController extends Controller
                 'batch_label' => ['nullable', 'string', 'max:100'],
                 'batch_place' => ['nullable', 'string', 'max:120'],
                 'batch_seats' => ['nullable', 'integer', 'min:0', 'max:1000'],
+                'batch_capacity' => ['nullable', 'integer', 'min:0', 'max:65535'],
             ]);
 
             // W54-02/W54-03: update program + migrasi label dalam SATU
@@ -191,22 +196,36 @@ class ProgramAdminController extends Controller
                 if ($hasBatch) {
                     $seats = (int) ($data['batch_seats'] ?? 15);
 
-                    // `seats` adalah SISA kursi; tanpa menulis `capacity`, invariant
-                    // `seats <= capacity` rusak dan penjaga over-release di
-                    // SeatQuotaService (`seats < capacity`) memblokir pelepasan
-                    // kursi yang sah. Hitung ulang dari kursi yang benar-benar
-                    // dipegang pendaftaran aktif pada batch ini.
+                    // `seats` adalah SISA kursi; `capacity` adalah total.
+                    // #22: capacity EKSPLISIT di bawah kursi terpegang harus
+                    // DITOLAK 422 (paritas API syncBatches), bukan dinaikkan
+                    // diam-diam. Tanpa capacity eksplisit: warisi lama, lalu
+                    // floor invariant seats<=capacity.
                     $held = Registration::query()
                         ->where('program_id', $lockedProgram->id)
                         ->where('batch_label', $firstBatch?->label ?? $newLabel)
                         ->whereIn('status', Registration::HOLDING_STATUSES)
                         ->count();
 
+                    $capacityExplicit = array_key_exists('batch_capacity', $data)
+                        && $data['batch_capacity'] !== null;
+                    $capacity = $capacityExplicit
+                        ? (int) $data['batch_capacity']
+                        : (int) ($firstBatch->capacity ?? 0);
+
+                    if ($capacityExplicit && $capacity < $held) {
+                        throw ValidationException::withMessages([
+                            'batch_capacity' => 'Kapasitas batch tidak boleh di bawah jumlah pendaftaran aktif ('.$held.').',
+                        ]);
+                    }
+
+                    $capacity = max($capacity, $seats + $held);
+
                     $batchPayload = [
                         'label' => $newLabel,
                         'place' => trim((string) $data['batch_place']),
                         'seats' => $seats,
-                        'capacity' => max($seats + $held, (int) ($firstBatch->capacity ?? 0)),
+                        'capacity' => $capacity,
                     ];
 
                     // Rename label WAJIB memigrasikan `registrations.batch_label`.

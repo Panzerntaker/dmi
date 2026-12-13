@@ -53,7 +53,9 @@ class ClosedBatchDefaultTest extends TestCase
     {
         $this->closeBatch('bi-analyst', 0);
 
-        $html = $this->get('/katalog/bi-analyst')->assertOk()->getContent();
+        // Form hanya tampil untuk pengguna login (Wave-26).
+        $html = $this->actingAs(\App\Models\User::factory()->create())
+            ->get('/katalog/bi-analyst')->assertOk()->getContent();
 
         // Batch 0 tertutup -> tidak boleh terpilih dan harus nonaktif.
         $this->assertDoesNotMatchRegularExpression('/<option value="0"[^>]*\bselected\b/', $html);
@@ -66,7 +68,8 @@ class ClosedBatchDefaultTest extends TestCase
     public function test_program_page_preselects_index_zero_when_it_is_still_open(): void
     {
         // Semua batch hasil seedCatalog masih terbuka.
-        $html = $this->get('/katalog/bi-analyst')->assertOk()->getContent();
+        $html = $this->actingAs(\App\Models\User::factory()->create())
+            ->get('/katalog/bi-analyst')->assertOk()->getContent();
 
         $this->assertMatchesRegularExpression('/<option value="0"\s+selected/', $html);
         $this->assertDoesNotMatchRegularExpression('/<option value="0"[^>]*\bdisabled\b/', $html);
@@ -77,7 +80,8 @@ class ClosedBatchDefaultTest extends TestCase
         $this->closeBatch('bi-analyst', 0);
         $this->closeBatch('bi-analyst', 1);
 
-        $html = $this->get('/katalog/bi-analyst')->assertOk()->getContent();
+        $html = $this->actingAs(\App\Models\User::factory()->create())
+            ->get('/katalog/bi-analyst')->assertOk()->getContent();
 
         $this->assertMatchesRegularExpression('/<option value="0"[^>]*\bdisabled\b/', $html);
         $this->assertMatchesRegularExpression('/<option value="1"[^>]*\bdisabled\b/', $html);
@@ -102,7 +106,7 @@ class ClosedBatchDefaultTest extends TestCase
         // Mengunci kontrak: server memang menolak, jadi default UI wajib menghindarinya.
         $this->closeBatch('bi-analyst', 0);
 
-        $this->post('/daftar', [
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'tertutup@example.com']))->post('/daftar', [
             'programId' => 'bi-analyst',
             'batchIndex' => 0,
             'name' => 'Peserta Uji',
@@ -112,7 +116,7 @@ class ClosedBatchDefaultTest extends TestCase
             'consent' => '1',
         ])->assertSessionHasErrors('batchIndex');
 
-        $this->post('/daftar', [
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'terbuka@example.com']))->post('/daftar', [
             'programId' => 'bi-analyst',
             'batchIndex' => 1,
             'name' => 'Peserta Uji',

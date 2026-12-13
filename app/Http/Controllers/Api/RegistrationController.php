@@ -11,6 +11,7 @@ use App\Services\BatchScheduleService;
 use App\Services\RegistrationIntakeService;
 use App\Services\SeatQuotaService;
 use App\Support\DbRetry;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -247,7 +248,10 @@ class RegistrationController extends Controller
         // sama-sama melihat status lama dan sama-sama melepas/mengklaim kursi
         // (lost update pada kuota). Jalur cancel sudah seperti ini sejak
         // perbaikan CANCEL-EXPIRED-DOUBLE-RELEASE; jalur PATCH belum.
-        $registration = DbRetry::run(fn (): Registration => DB::transaction(function () use ($data, $regCode): Registration {
+        // W26-C-02: reaktivasi/pindah batch admin bisa menabrak
+        // uniq_reg_active_email — seragamkan ke 422 seperti intake.
+        try {
+            $registration = DbRetry::run(fn (): Registration => DB::transaction(function () use ($data, $regCode): Registration {
             // MARIA-P1-5: batch dulu (batch lama + tujuan bila pindah), baru registrasi.
             $peek = Registration::query()->whereKey($regCode)->firstOrFail();
             $this->seats->lockBatchByLabel($peek->program_id, $peek->batch_label);
@@ -357,6 +361,15 @@ class RegistrationController extends Controller
 
             return $locked;
         }));
+        } catch (QueryException $e) {
+            if (! Registration::isDuplicateActiveEmail($e)) {
+                throw $e;
+            }
+
+            throw ValidationException::withMessages([
+                'email' => 'Email peserta sudah terdaftar aktif pada jadwal tersebut. Batalkan pendaftaran aktifnya lebih dulu, atau gunakan email lain.',
+            ]);
+        }
 
         return response()->json(new RegistrationResource($registration->refresh()));
     }

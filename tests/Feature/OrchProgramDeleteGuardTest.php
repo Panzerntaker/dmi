@@ -50,7 +50,8 @@ class OrchProgramDeleteGuardTest extends TestCase
     {
         $batch = $this->firstBatch($programId);
 
-        $this->postJson('/api/registrations', [
+        $this->actingAs(\App\Models\User::factory()->create(['email' => 'kursi.tertahan@example.com']), 'sanctum')
+            ->postJson('/api/registrations', [
             'programId' => $programId,
             'batchIndex' => 0,
             'name' => 'Peserta Memegang Kursi',

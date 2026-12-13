@@ -9,10 +9,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Penautan pendaftaran tamu lewat kode pendaftaran.
+ * Penautan pendaftaran legacy (baris user_uid kosong) lewat kode.
  *
- * Jalur ini menggantikan auto-claim saat login, karena auto-claim hanya sah
- * bila kepemilikan email terbukti — dan server ini belum punya SMTP.
+ * Wave-26: registrasi baru selalu berakun, tetapi baris legacy dari era
+ * guest masih bisa ditautkan pemilik sahnya lewat kode + email cocok.
+ * Auto-claim saat login hanya sah bila kepemilikan email terbukti.
  */
 class AccountLinkTest extends TestCase
 {
@@ -38,15 +39,40 @@ class AccountLinkTest extends TestCase
     }
 
     /**
-     * Daftar sebagai tamu (tanpa token) dan kembalikan kode pendaftarannya.
-     * IP berbeda per panggilan supaya hold-cap per IP tidak ikut campur.
+     * Baris legacy era-guest (user_uid kosong) dibuat langsung. Sejak Wave-26
+     * HTTP guest ditolak; penautan kode tetap harus bekerja untuk baris lama.
      */
     private function guestRegistration(string $email, string $ip): string
     {
-        return $this->withServerVariables(['REMOTE_ADDR' => $ip])
-            ->post('/api/registrations', $this->payload($email))
-            ->assertCreated()
-            ->json('regCode');
+        static $seq = 0;
+        $seq++;
+        $regCode = 'DMI-REG-202612-LG-'.str_pad((string) $seq, 8, '0', STR_PAD_LEFT);
+
+        // Row legacy mengklaim kursi sebagaimana intake dulu.
+        \App\Models\ProgramBatch::query()
+            ->where('program_id', 'bi-analyst')->orderBy('sort_order')->first()
+            ->decrement('seats');
+
+        Registration::create([
+            'reg_code' => $regCode,
+            'user_uid' => '',
+            'program_id' => 'bi-analyst',
+            'program_title' => 'Business Intelligence Analyst',
+            'scheme' => 'bnsp',
+            'batch_label' => \App\Models\ProgramBatch::query()
+                ->where('program_id', 'bi-analyst')->orderBy('sort_order')->value('label'),
+            'batch_place' => 'Lab TUK Bantargebang',
+            'full_name' => 'Peserta Legacy',
+            'email' => $email,
+            'phone' => '081234567890',
+            'affiliation' => 'Umum',
+            'total_price' => 575000,
+            'status' => Registration::STATUS_PENDING,
+            'hold_expires_at' => now()->addHour(),
+            'admin_note' => '',
+        ]);
+
+        return $regCode;
     }
 
     public function test_link_form_is_available_on_portal(): void

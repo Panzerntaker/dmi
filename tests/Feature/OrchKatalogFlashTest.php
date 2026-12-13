@@ -43,7 +43,8 @@ class OrchKatalogFlashTest extends TestCase
 
     public function test_validation_error_is_visible_on_katalog_after_failed_post(): void
     {
-        $response = $this->followingRedirects()
+        $response = $this->actingAs(\App\Models\User::factory()->create(['email' => $this->invalidPayload()['email']]))
+            ->followingRedirects()
             ->from('/katalog')
             ->post('/daftar', $this->invalidPayload());
 
@@ -61,7 +62,8 @@ class OrchKatalogFlashTest extends TestCase
      */
     public function test_program_page_renders_the_error_block_exactly_once(): void
     {
-        $html = $this->followingRedirects()
+        $html = $this->actingAs(\App\Models\User::factory()->create(['email' => $this->invalidPayload()['email']]))
+            ->followingRedirects()
             ->from('/katalog/bi-analyst')
             ->post('/daftar', $this->invalidPayload())
             ->assertOk()
