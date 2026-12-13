@@ -100,7 +100,7 @@ class CertificateController extends Controller
     {
         $perPage = min(500, max(1, (int) $request->input('per_page', 100)));
 
-        $certificates = Certificate::query()->orderByDesc('issued')->orderByDesc('created_at')->paginate($perPage);
+        $certificates = Certificate::query()->orderByDesc('issued')->orderByDesc('created_at')->orderByDesc('cert_id')->paginate($perPage);
 
         return CertificateResource::collection($certificates);
     }

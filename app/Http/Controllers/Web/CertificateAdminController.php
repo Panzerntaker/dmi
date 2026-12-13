@@ -100,7 +100,7 @@ class CertificateAdminController extends Controller
         $query = $this->filteredCertificatesQuery($batchFilter, $q);
 
         return view('admin.certificates', [
-            'certificates' => $query->orderByDesc('created_at')->paginate(20)->withQueryString(),
+            'certificates' => $query->orderByDesc('created_at')->orderByDesc('cert_id')->paginate(20)->withQueryString(),
             'programs' => $programs,
             'programBatches' => $programBatches,
             'batchFilterOptions' => $this->certificateBatchFilterOptions($programBatches),

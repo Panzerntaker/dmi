@@ -93,8 +93,12 @@ class OrchWave28CancelPaidRaceTest extends TestCase
         $this->assertStringContainsString('Riwayat Pendaftaran Saya (26)', $response->getContent());
         $this->assertStringContainsString('page=2', $response->getContent());
 
-        $this->actingAs($user)->get('/akun?page=2')->assertOk()
+        // W36-BE-02: tie-breaker reg_code DESC membuat urutan halaman
+        // deterministik — PORTAL24 (terbesar) di halaman 1, bukan halaman 2.
+        $this->actingAs($user)->get('/akun')->assertOk()
             ->assertSee($clone->reg_code);
+        $this->actingAs($user)->get('/akun?page=2')->assertOk()
+            ->assertDontSee($clone->reg_code);
 
         $mine = $this->actingAs($user, 'sanctum')->getJson('/api/registrations/me')->assertOk();
         $this->assertCount(26, $mine->json('data'));

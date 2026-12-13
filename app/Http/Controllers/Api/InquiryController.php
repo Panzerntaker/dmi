@@ -68,7 +68,7 @@ class InquiryController extends Controller
     {
         $perPage = min(500, max(1, (int) $request->input('per_page', 100)));
 
-        $inquiries = Inquiry::query()->orderByDesc('created_at')->paginate($perPage);
+        $inquiries = Inquiry::query()->orderByDesc('created_at')->orderByDesc('id')->paginate($perPage);
 
         return InquiryResource::collection($inquiries);
     }

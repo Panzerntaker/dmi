@@ -164,6 +164,7 @@ class AuthController extends Controller
         $registrations = Registration::query()
             ->where('user_uid', $user->uid)
             ->orderByDesc('created_at')
+            ->orderByDesc('reg_code')
             ->paginate(20);
 
         return view('auth.account', [

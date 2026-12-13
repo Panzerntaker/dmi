@@ -33,7 +33,7 @@ class InquiryAdminController extends Controller
             ->all();
 
         return view('admin.inquiries', [
-            'inquiries' => $query->orderByDesc('created_at')->paginate(20)->withQueryString(),
+            'inquiries' => $query->orderByDesc('created_at')->orderByDesc('id')->paginate(20)->withQueryString(),
             'statuses' => Inquiry::STATUSES,
             'status' => $status,
             'inquiryCounts' => [

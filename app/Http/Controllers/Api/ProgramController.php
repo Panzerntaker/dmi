@@ -126,7 +126,7 @@ class ProgramController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $locked->fill($this->mapToColumns($data));
+            $locked->fill($this->mapToColumns($data, $locked));
             $locked->save();
             $this->syncBatches($locked, $data);
 
@@ -222,7 +222,7 @@ class ProgramController extends Controller
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    private function mapToColumns(array $data): array
+    private function mapToColumns(array $data, ?Program $existing = null): array
     {
         return [
             'id' => $data['id'],
@@ -244,7 +244,9 @@ class ProgramController extends Controller
             'requirements_json' => array_values($data['req'] ?? []),
             'units_json' => array_values($data['units'] ?? []),
             'curriculum_json' => array_values($data['curriculum'] ?? []),
-            'active' => (bool) ($data['active'] ?? true),
+            // W36-BE-01: tanpa key `active`, store samakan web (false);
+            // update pertahankan nilai tersimpan — jangan aktifkan diam-diam.
+            'active' => array_key_exists('active', $data) ? (bool) $data['active'] : (bool) ($existing?->active ?? false),
         ];
     }
 

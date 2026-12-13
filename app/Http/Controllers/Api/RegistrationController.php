@@ -189,6 +189,7 @@ class RegistrationController extends Controller
         $registrations = Registration::query()
             ->where('user_uid', $request->user()->uid)
             ->orderByDesc('created_at')
+            ->orderByDesc('reg_code')
             ->paginate($perPage);
 
         return RegistrationResource::collection($registrations);
@@ -281,7 +282,7 @@ class RegistrationController extends Controller
     {
         $perPage = min(500, max(1, (int) $request->input('per_page', 100)));
 
-        $registrations = Registration::query()->orderByDesc('created_at')->paginate($perPage);
+        $registrations = Registration::query()->orderByDesc('created_at')->orderByDesc('reg_code')->paginate($perPage);
 
         return RegistrationResource::collection($registrations);
     }
