@@ -381,7 +381,7 @@ say "4. Migrasi & bangun cache Laravel (MARIA-P1-3: backup+maintenance bila ada 
 ssh "$TARGET" "set -e
     cd '$DEST'
     sudo -u '$WEB_USER' $PHP_BIN artisan migrate --force
-    # Clear lalu BANGUN ULANG. Dulu hanya `optimize:clear`, sehingga config /
+    # Clear lalu BANGUN ULANG. Dulu hanya optimize:clear, sehingga config /
     # route / view cache tidak pernah ada di produksi: setiap request membaca
     # ulang seluruh config/*.php dan me-render ulang view terkompilasi dari nol.
     # Di VPS 1,8 GB dengan 24 worker itu biaya tetap yang tidak perlu.

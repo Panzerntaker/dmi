@@ -192,7 +192,7 @@
                                 <input type="checkbox" name="consent" value="1" @checked(old('consent'))>
                                 <span>Saya menyetujui data ini diproses untuk keperluan pendaftaran dan penerbitan sertifikat.</span>
                             </label>
-                            <p style="font-size:12px;color:var(--ink-muted);margin-top:6px">Sesuai <a href="{{ route('privasi') }}" target="_blank" rel="noopener noreferrer">Kebijakan Privasi</a> dan <a href="{{ route('ketentuan') }}" target="_blank" rel="noopener noreferrer">Syarat &amp; Ketentuan</a> kami.</p>
+                            <p class="legal-note">Sesuai <a href="{{ route('privasi') }}" target="_blank" rel="noopener noreferrer">Kebijakan Privasi</a> dan <a href="{{ route('ketentuan') }}" target="_blank" rel="noopener noreferrer">Syarat &amp; Ketentuan</a> kami.</p>
                         </div>
 
                         @if (!empty($regCaptcha) && ($regCaptcha['mode'] ?? '') === 'pow')

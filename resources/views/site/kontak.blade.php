@@ -22,7 +22,7 @@
             @include('partials.contact-form', ['topics' => $topics])
             @include('partials.contact-cards')
         </div>
-        <p style="font-size:13px;color:var(--ink-muted);margin-top:16px">Pesan yang Anda kirim melalui formulir ini diproses untuk keperluan admisi dan komunikasi terkait, sesuai <a href="{{ route('privasi') }}" target="_blank" rel="noopener noreferrer">Kebijakan Privasi</a> kami.</p>
+        <p class="legal-note">Pesan yang Anda kirim melalui formulir ini diproses untuk keperluan admisi dan komunikasi terkait, sesuai <a href="{{ route('privasi') }}" target="_blank" rel="noopener noreferrer">Kebijakan Privasi</a> kami.</p>
     </div>
 </section>
 @endsection
