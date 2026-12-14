@@ -2366,6 +2366,12 @@ html.dark .site-footer { background: #060e1b; }
 
 .footer__bottom .mono-note { font-family: var(--font-mono); font-size: 11px; }
 
+.footer__legal { display: flex; flex-wrap: wrap; gap: 16px; }
+
+.footer__legal a { color: #c7bfaf; transition: color 140ms ease; }
+
+.footer__legal a:hover { color: #f5935a; }
+
 .table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);

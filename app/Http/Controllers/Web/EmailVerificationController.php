@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
+use App\Support\PasswordResetAvailability;
 use Illuminate\Http\Request;
 
 /**
@@ -17,7 +18,7 @@ use Illuminate\Http\Request;
  */
 class EmailVerificationController extends Controller
 {
-    public function notice(Request $request): View|RedirectResponse
+    public function notice(Request $request, PasswordResetAvailability $availability): View|RedirectResponse
     {
         $user = $request->user();
 
@@ -29,7 +30,7 @@ class EmailVerificationController extends Controller
             'email' => (string) ($user?->email ?? ''),
             // Jujur: bila email tidak mungkin berangkat, jangan tampilkan
             // tombol "Kirim Ulang" dan jangan menjanjikan tautan terkirim.
-            'verificationAvailable' => (bool) config('mail.delivery_configured', false),
+            'verificationAvailable' => $availability->mailCanDeliver() && $availability->appUrlIsPublic(),
         ]);
     }
 
@@ -65,7 +66,7 @@ class EmailVerificationController extends Controller
             ->with('status', 'Email berhasil diverifikasi. Silakan masuk ke akun Anda.');
     }
 
-    public function send(Request $request): RedirectResponse
+    public function send(Request $request, PasswordResetAvailability $availability): RedirectResponse
     {
         $user = $request->user();
 
@@ -77,9 +78,10 @@ class EmailVerificationController extends Controller
             return redirect()->route('account')->with('status', 'Email Anda sudah terverifikasi.');
         }
 
-        // wave-13: gate delivery_configured — tanpa ini reserve+send jalan
-        // walau mailer:=log (tautan tak pernah sampai, jatah terbakar).
-        if (! (bool) config('mail.delivery_configured', false)) {
+        // W40-BE-01: samakan dengan gate AuthFlowService::emailVerificationEnabled()
+        // (delivery + APP_URL publik) — jalur web sinkron ini sebelumnya lolos
+        // dari guard URL publik W39 dan bisa mengirim tautan privat tak terjangkau.
+        if (! ($availability->mailCanDeliver() && $availability->appUrlIsPublic())) {
             return back()->with('status', 'Pengiriman email belum dikonfigurasi di server ini. Hubungi admin admisi.');
         }
 

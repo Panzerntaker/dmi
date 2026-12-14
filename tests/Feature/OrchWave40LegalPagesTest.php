@@ -1,0 +1,86 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Program;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class OrchWave40LegalPagesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seedCatalog();
+    }
+
+    public function test_privasi_page_renders_core_points(): void
+    {
+        $res = $this->get('/privasi');
+        $res->assertOk();
+        $res->assertSee('Kebijakan Privasi', false);
+        $res->assertSee(config('dmi.contact.email'), false);
+        $res->assertSee(config('dmi.contact.whatsapp_label'), false);
+        $res->assertSee('nama tampilan Anda', false);
+        $res->assertSee('ingat-saya', false);
+        $res->assertSee('penyimpanan lokal peramban', false);
+        $res->assertSee('Undang-Undang No. 27 Tahun 2022', false);
+        $res->assertSee('memakai tracker iklan atau analitik pihak ketiga', false);
+        $res->assertDontSee('lorem', false);
+    }
+
+    public function test_ketentuan_page_renders_core_points(): void
+    {
+        $res = $this->get('/ketentuan');
+        $res->assertOk();
+        $res->assertSee('Syarat &amp; Ketentuan', false);
+        $res->assertSee('BNSP-LSP-2121-ID', false);
+        $res->assertSee('menahan kursi', false);
+        $res->assertSee('Turnstile bila terkonfigurasi', false);
+        $res->assertDontSee('lorem', false);
+    }
+
+    public function test_footer_bottom_links_present_on_public_pages(): void
+    {
+        $program = Program::query()->firstOrFail();
+        $urls = [
+            '/', '/katalog', '/masuk', '/verifikasi', '/kontak',
+            '/katalog/'.$program->id, '/privasi', '/ketentuan',
+        ];
+        foreach ($urls as $url) {
+            $html = $this->get($url)->assertOk()->getContent();
+            $pos = strpos($html, 'footer__bottom');
+            $this->assertNotFalse($pos, "footer__bottom hilang di {$url}");
+            $tail = substr($html, $pos);
+            $this->assertStringContainsString(route('privasi', absolute: false), $tail, "link privasi footer hilang di {$url}");
+            $this->assertStringContainsString(route('ketentuan', absolute: false), $tail, "link ketentuan footer hilang di {$url}");
+        }
+    }
+
+    public function test_consent_labels_link_legal_pages_with_noopener(): void
+    {
+        $program = Program::query()->firstOrFail();
+        $user = \App\Models\User::factory()->create(['email' => 'w40consent@gmail.com']);
+
+        // Form pendaftaran (termasuk label consent) hanya dirender untuk user
+        // terautentikasi (@auth); guest hanya melihat CTA daftar akun.
+        $html = $this->actingAs($user)->get('/katalog/'.$program->id)->assertOk()->getContent();
+        $this->assertStringContainsString('href="'.route('privasi').'" target="_blank" rel="noopener noreferrer"', $html);
+        $this->assertStringContainsString('href="'.route('ketentuan').'" target="_blank" rel="noopener noreferrer"', $html);
+
+        $html = $this->actingAs($user)->get('/katalog')->assertOk()->getContent();
+        $this->assertStringContainsString('href="'.route('privasi').'" target="_blank" rel="noopener noreferrer"', $html);
+        $this->assertStringContainsString('href="'.route('ketentuan').'" target="_blank" rel="noopener noreferrer"', $html);
+
+        auth()->logout();
+
+        $html = $this->get('/masuk')->assertOk()->getContent();
+        $this->assertStringContainsString('href="'.route('privasi').'"', $html);
+        $this->assertStringContainsString('href="'.route('ketentuan').'"', $html);
+
+        $html = $this->get('/kontak')->assertOk()->getContent();
+        $this->assertStringContainsString('href="'.route('privasi').'"', $html);
+    }
+}

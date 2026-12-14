@@ -191,6 +191,10 @@
 
         <div class="footer__bottom">
             <p>&copy; {{ date('Y') }} PT. Dharma Masagi Indonesia. Seluruh hak cipta dilindungi.</p>
+            <nav class="footer__legal" aria-label="Kebijakan dan ketentuan">
+                <a href="{{ route('privasi') }}">Kebijakan Privasi</a>
+                <a href="{{ route('ketentuan') }}">Syarat &amp; Ketentuan</a>
+            </nav>
             <p class="mono-note">Jatiasih &amp; Bantargebang, Kota Bekasi</p>
         </div>
     </div>

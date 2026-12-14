@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\Registration;
+use App\Support\MailMarkdown;
 use App\Support\PasswordResetAvailability;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -61,19 +62,19 @@ class RegistrationEnrolledNotification extends Notification
             : null;
 
         $message = (new MailMessage())
-            ->subject('Konfirmasi Resmi Terdaftar (Enrolled) — '.$this->programTitle.' — Kode '.$this->regCode.' — '.$brand)
-            ->greeting('Halo, '.$this->fullName.',')
+            ->subject('Konfirmasi Resmi Terdaftar (Enrolled) — '.$this->programTitle.' — Kode '.$this->regCode.' — '.$brand) // subject tidak dirender Markdown; teks mentah apa adanya
+            ->greeting('Halo, '.MailMarkdown::escape($this->fullName).',')
             ->line('Pendaftaran Anda telah dikonfirmasi resmi terdaftar (Enrolled) di kelas berikut:')
-            ->line('Program: '.$this->programTitle)
-            ->line('Kode pendaftaran: '.$this->regCode)
-            ->line('Jadwal/batch: '.$this->batchLabel);
+            ->line('Program: '.MailMarkdown::escape($this->programTitle))
+            ->line('Kode pendaftaran: '.MailMarkdown::escape($this->regCode))
+            ->line('Jadwal/batch: '.MailMarkdown::escape($this->batchLabel));
 
         if ($schedule !== null) {
             $message->line('Tanggal pelaksanaan: '.$schedule);
         }
 
         if ($this->batchPlace !== null && $this->batchPlace !== '') {
-            $message->line('Lokasi/mode kelas: '.$this->batchPlace);
+            $message->line('Lokasi/mode kelas: '.MailMarkdown::escape($this->batchPlace));
         }
 
         $appUrl = (string) config('app.url', '');

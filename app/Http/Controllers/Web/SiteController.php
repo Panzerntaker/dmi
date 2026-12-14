@@ -258,6 +258,16 @@ class SiteController extends Controller
         ]);
     }
 
+    public function privasi(): View
+    {
+        return view('site.privasi');
+    }
+
+    public function ketentuan(): View
+    {
+        return view('site.ketentuan');
+    }
+
     /**
      * @return Collection<int, Program>
      */

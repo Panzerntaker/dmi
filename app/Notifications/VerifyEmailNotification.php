@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use Illuminate\Auth\Notifications\VerifyEmail as BaseVerifyEmail;
+use App\Support\MailMarkdown;
 use Illuminate\Notifications\Messages\MailMessage;
 
 /**
@@ -19,7 +20,7 @@ class VerifyEmailNotification extends BaseVerifyEmail
         $url = $this->verificationUrl($notifiable);
         $brand = (string) config('dmi.name', config('app.name', 'PT. Dharma Masagi Indonesia'));
         $name = trim((string) ($notifiable->display_name ?? $notifiable->name ?? ''));
-        $greeting = $name !== '' ? 'Halo, '.$name.',' : 'Halo,';
+        $greeting = $name !== '' ? 'Halo, '.MailMarkdown::escape($name).',' : 'Halo,';
 
         return (new MailMessage())
             ->subject('Verifikasi Alamat Email — '.$brand)

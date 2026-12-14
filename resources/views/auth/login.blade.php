@@ -102,6 +102,7 @@
                 <input id="regAccountPasswordConfirm" name="password_confirmation" type="password" required minlength="10" autocomplete="new-password" placeholder="Ulangi kata sandi">
             </div>
             <button class="btn btn--accent btn--lg" type="submit" style="width:100%">Buat Akun Peserta</button>
+            <p style="font-size:12px;color:var(--ink-muted);margin-top:10px">Dengan membuat akun, Anda menyetujui <a href="{{ route('privasi') }}" target="_blank" rel="noopener noreferrer">Kebijakan Privasi</a> dan <a href="{{ route('ketentuan') }}" target="_blank" rel="noopener noreferrer">Syarat &amp; Ketentuan</a> kami.</p>
         </form>
     </div>
 </section>

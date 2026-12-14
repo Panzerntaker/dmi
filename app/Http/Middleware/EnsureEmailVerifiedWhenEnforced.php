@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\PasswordResetAvailability;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -25,9 +26,14 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EnsureEmailVerifiedWhenEnforced
 {
+    public function __construct(private readonly PasswordResetAvailability $availability) {}
+
     public function handle(Request $request, Closure $next): Response
     {
-        if (! (bool) config('mail.delivery_configured', false)) {
+        // W40-BE-01: gate sama dengan AuthFlowService::emailVerificationEnabled()
+        // (delivery + APP_URL publik) — tanpa guard URL, middleware mewajibkan
+        // verifikasi yang tautannya tak pernah bisa dibuka pengguna.
+        if (! ($this->availability->mailCanDeliver() && $this->availability->appUrlIsPublic())) {
             return $next($request);
         }
 

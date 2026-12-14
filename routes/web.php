@@ -35,6 +35,8 @@ Route::get('/verifikasi', [SiteController::class, 'verifikasi'])
     ->middleware('throttle:cert-lookup')
     ->name('verifikasi');
 Route::get('/kontak', [SiteController::class, 'kontak'])->name('kontak');
+Route::get('/privasi', [SiteController::class, 'privasi'])->name('privasi');
+Route::get('/ketentuan', [SiteController::class, 'ketentuan'])->name('ketentuan');
 
 Route::post('/kontak', [InquiryController::class, 'store'])
     ->middleware('throttle:public-forms')

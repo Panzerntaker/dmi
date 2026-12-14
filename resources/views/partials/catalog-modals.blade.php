@@ -168,6 +168,7 @@
                 <input type="checkbox" name="consent" value="1" required>
                 <span>Saya menyetujui data di atas digunakan untuk proses pendaftaran dan komunikasi terkait program ini.</span>
             </label>
+            <p style="font-size:12px;color:var(--ink-muted);margin-top:6px">Sesuai <a href="{{ route('privasi') }}" target="_blank" rel="noopener noreferrer">Kebijakan Privasi</a> dan <a href="{{ route('ketentuan') }}" target="_blank" rel="noopener noreferrer">Syarat &amp; Ketentuan</a> kami.</p>
 
             <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:10px;border-top:1px solid var(--line)">
                 <button type="button" class="btn btn--ghost" data-close-reg>Batal</button>

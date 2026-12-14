@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use Illuminate\Auth\Notifications\ResetPassword as BaseResetPassword;
+use App\Support\MailMarkdown;
 use Illuminate\Notifications\Messages\MailMessage;
 
 /**
@@ -17,7 +18,7 @@ class ResetPasswordNotification extends BaseResetPassword
         $url = $this->resetUrl($notifiable);
         $brand = (string) config('dmi.name', config('app.name', 'PT. Dharma Masagi Indonesia'));
         $name = trim((string) ($notifiable->display_name ?? $notifiable->name ?? ''));
-        $greeting = $name !== '' ? 'Halo, '.$name.',' : 'Halo,';
+        $greeting = $name !== '' ? 'Halo, '.MailMarkdown::escape($name).',' : 'Halo,';
 
         return (new MailMessage())
             ->subject('Atur Ulang Kata Sandi — '.$brand)
