@@ -95,6 +95,39 @@ class OrchWave40LegalPagesTest extends TestCase
         $this->assertStringContainsString('href="'.route('ketentuan').'"', $html);
 
         $html = $this->get('/kontak')->assertOk()->getContent();
-        $this->assertStringContainsString('href="'.route('privasi').'"', $html);
+        $this->assertStringContainsString('href="'.route('privasi').'" target="_blank" rel="noopener noreferrer"', $html);
+    }
+
+    public function test_legal_pages_are_get_only(): void
+    {
+        foreach (['/privasi', '/ketentuan'] as $path) {
+            $this->call('POST', $path)->assertStatus(405);
+        }
+    }
+
+    public function test_legal_pages_force_no_store(): void
+    {
+        // Layout memuat nama depan user login di header, jadi HTML legal
+        // bervariasi per sesi dan tidak boleh tersimpan di cache bersama.
+        foreach (['/privasi', '/ketentuan'] as $path) {
+            $this->get($path)->assertOk()
+                ->assertHeader('Cache-Control', 'no-store, private');
+        }
+    }
+
+    public function test_consent_label_does_not_wrap_legal_links(): void
+    {
+        // W40-BE-02: konten interaktif di dalam <label> ambigu untuk klik
+        // dan screen reader — link legal wajib di luar elemen label consent.
+        $user = \App\Models\User::factory()->create(['email' => 'w40label@gmail.com']);
+        $html = $this->actingAs($user)->get('/katalog')->assertOk()->getContent();
+
+        preg_match_all('/<label class="check">(.*?)<\/label>/s', $html, $labels);
+        $this->assertNotEmpty($labels[1], 'label consent tidak ditemukan di katalog auth');
+        foreach ($labels[1] as $labelHtml) {
+            $this->assertStringNotContainsString('route', $labelHtml);
+            $this->assertStringNotContainsString(route('privasi'), $labelHtml);
+            $this->assertStringNotContainsString(route('ketentuan'), $labelHtml);
+        }
     }
 }
