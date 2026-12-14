@@ -115,6 +115,42 @@
                 <div style="margin-top:16px">{{ $registrations->links() }}</div>
             @endif
         @endif
+
+        <div class="panel" style="margin-top:24px;border-color:color-mix(in srgb, var(--danger) 30%, var(--line))">
+            <h3 class="mono" style="color:var(--danger);margin-bottom:6px">Hapus Akun &amp; Data Pribadi (UU PDP)</h3>
+            <p style="font-size:13px;color:var(--ink-soft);margin-bottom:12px;max-width:64ch;line-height:1.58">
+                Sesuai Undang-Undang Pelindungan Data Pribadi, Anda dapat menghapus akun peserta secara permanen. Pendaftaran yang masih menunggu pembayaran otomatis dibatalkan dan kursinya dilepas kembali; riwayat pendaftaran lama akan dianonimkan.
+            </p>
+            @if ($isProtectedAdmin)
+                <p style="font-size:13px;color:var(--ink-muted)">
+                    Akun administrator aktif tidak dapat dihapus mandiri. Cabut hak akses administrator terlebih dahulu melalui panel akses admin.
+                </p>
+            @elseif ($paidCount > 0)
+                <p style="font-size:13px;color:var(--ink-muted)">
+                    Akun ini memiliki {{ $paidCount }} pendaftaran berstatus Lunas (<em>Enrolled</em>) yang tunduk pada kewajiban arsip pelatihan &amp; sertifikasi BNSP/LSP, sehingga tidak dapat dihapus mandiri. Hubungi admisi resmi kami bila membutuhkan peninjauan khusus.
+                </p>
+            @else
+                <form method="POST" action="{{ route('account.destroy') }}" data-confirm="Hapus permanen akun Anda? Pendaftaran unpaid akan dibatalkan dan riwayat dianonimkan." style="display:grid;gap:12px;max-width:440px">
+                    @csrf
+                    @method('DELETE')
+                    <div>
+                        <label for="deleteAccountPassword" style="display:block;font-size:12px;font-weight:600;color:var(--ink-soft);margin-bottom:4px">Konfirmasi kata sandi saat ini</label>
+                        <input id="deleteAccountPassword" name="current_password" type="password" required autocomplete="current-password"
+                               placeholder="Masukkan kata sandi Anda"
+                               style="width:100%;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)">
+                    </div>
+                    <label class="check" style="align-items:flex-start;gap:8px;font-size:12.5px;color:var(--ink-soft)">
+                        <input type="checkbox" name="confirm_delete" value="1" required>
+                        <span>Saya memahami penghapusan akun bersifat permanen dan tidak dapat dibatalkan.</span>
+                    </label>
+                    <div>
+                        <button type="submit" class="btn btn--ghost" style="color:var(--danger);border-color:color-mix(in srgb, var(--danger) 45%, transparent)">
+                            Hapus Akun Saya Permanen
+                        </button>
+                    </div>
+                </form>
+            @endif
+        </div>
     </div>
 </section>
 @endsection

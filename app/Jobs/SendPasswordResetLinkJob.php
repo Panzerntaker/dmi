@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\User;
 use App\Support\MailBudget;
 use App\Support\PasswordResetAvailability;
 use Illuminate\Bus\Queueable;
@@ -36,6 +37,13 @@ class SendPasswordResetLinkJob implements ShouldQueue
         // W38/W39: gate delivery_configured + URL reset publik — tanpa kedua
         // syarat broker tidak dipanggil (tidak ada token terbuat / URL internal).
         if (! $availability->isAvailable()) {
+            $budget->refund($this->budgetToken);
+
+            return;
+        }
+
+        $user = User::query()->where('email', $this->email)->first();
+        if ($user === null || $user->isDisabled()) {
             $budget->refund($this->budgetToken);
 
             return;

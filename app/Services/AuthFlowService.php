@@ -157,7 +157,7 @@ class AuthFlowService
      * Event Failed/Validated hanya bila $emitAuthEvents (jalur web; perilaku
      * historis dipertahankan).
      *
-     * @return array{status: 'authenticated'|'locked'|'failed', user: User|null, minutes: int}
+     * @return array{status: 'authenticated'|'locked'|'failed'|'disabled', user: User|null, minutes: int, reason?: string}
      */
     public function attemptLogin(string $email, string $password, ?string $ip, bool $emitAuthEvents = false): array
     {
@@ -204,6 +204,20 @@ class AuthFlowService
 
         if ($emitAuthEvents) {
             event(new Validated('web', $user));
+        }
+
+        // Evaluasi disabled SETELAH kata sandi cocok agar endpoint login
+        // tidak menjadi oracle status akun bagi pihak tanpa kata sandi, dan
+        // JANGAN hapus hit lockout bila akun disabled (W41-SEC-01).
+        if ($user->isDisabled()) {
+            Log::warning('auth.login_disabled', ['uid' => $user->uid, 'ip' => $ip]);
+
+            return [
+                'status' => 'disabled',
+                'user' => null,
+                'minutes' => 0,
+                'reason' => (string) $user->disabled_reason,
+            ];
         }
 
         LoginLockout::clear($email);
@@ -278,6 +292,12 @@ class AuthFlowService
     public function resetPassword(array $data): array
     {
         $resettingUserId = null;
+        $email = Str::lower(trim((string) $data['email']));
+
+        $existing = User::query()->where('email', $email)->first();
+        if ($existing !== null && $existing->isDisabled()) {
+            return ['status' => 'invalid', 'userId' => null];
+        }
 
         $status = Password::reset(
             [
@@ -318,6 +338,10 @@ class AuthFlowService
      */
     public function resendVerification(User $user): string
     {
+        if ($user->isDisabled()) {
+            return 'unavailable';
+        }
+
         if ($user->email_verified_at !== null) {
             return 'already_verified';
         }

@@ -20,6 +20,7 @@ class HideAdminApiSurface
     /** Prefix API yang seluruh/selain GET-nya hanya untuk admin. */
     public const ADMIN_PREFIXES = [
         'api/admins',
+        'api/users',
         'api/inquiries',
         'api/certificates',
         'api/programs',

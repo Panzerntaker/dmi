@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\Registration;
 use App\Models\User;
+use App\Services\AccountLifecycleService;
 use App\Services\AuthFlowService;
 use App\Services\SeatQuotaService;
 use App\Support\DbRetry;
@@ -78,6 +79,13 @@ class AuthController extends Controller
         if ($result['status'] === 'locked') {
             throw ValidationException::withMessages([
                 'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$result['minutes']} menit.",
+            ]);
+        }
+
+        if ($result['status'] === 'disabled') {
+            $reason = trim((string) ($result['reason'] ?? ''));
+            throw ValidationException::withMessages([
+                'email' => 'Akun Anda telah dinonaktifkan oleh administrator.'.($reason !== '' ? ' Alasan: '.$reason : ''),
             ]);
         }
 
@@ -155,11 +163,15 @@ class AuthController extends Controller
             ->with('status', 'Jika email tersebut belum terdaftar, akun peserta sudah dibuat. Silakan masuk dengan kata sandi Anda.');
     }
 
-    public function portal(Request $request): View
+    public function portal(Request $request, AccountLifecycleService $lifecycle): View
     {
         /** @var User $user */
         $user = $request->user();
         $isListedAdmin = $this->auth->syncAdminRole($user);
+        $paidCount = Registration::query()
+            ->where('user_uid', $user->uid)
+            ->where('status', Registration::STATUS_PAID)
+            ->count();
 
         $registrations = Registration::query()
             ->where('user_uid', $user->uid)
@@ -170,6 +182,8 @@ class AuthController extends Controller
         return view('auth.account', [
             'user' => $user,
             'isAdmin' => $user->isAdmin() && $isListedAdmin,
+            'isProtectedAdmin' => $lifecycle->isProtectedAdminAccount($user),
+            'paidCount' => $paidCount,
             'registrations' => $registrations,
         ]);
     }
@@ -349,6 +363,41 @@ class AuthController extends Controller
         return redirect()
             ->route('login')
             ->with('status', 'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru.');
+    }
+
+    public function destroySelf(Request $request, AccountLifecycleService $lifecycle): RedirectResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string', 'max:200'],
+            'confirm_delete' => ['accepted'],
+        ], [
+            'current_password.required' => 'Masukkan kata sandi Anda saat ini untuk mengonfirmasi penghapusan akun.',
+            'confirm_delete.accepted' => 'Centang persetujuan penghapusan akun terlebih dahulu.',
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! \Illuminate\Support\Facades\Hash::check((string) $data['current_password'], (string) $user->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => 'Kata sandi saat ini tidak cocok.',
+            ]);
+        }
+
+        $lifecycle->deleteOrAnonymize($user, null, 'self');
+
+        $guard = Auth::guard('web');
+        if (method_exists($guard, 'logout')) {
+            $guard->logout();
+        } else {
+            Auth::forgetGuards();
+        }
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()
+            ->route('login')
+            ->with('status', 'Akun Anda berhasil dihapus dan data pribadi non-arsip telah dibersihkan.');
     }
 
     public function destroy(Request $request): RedirectResponse

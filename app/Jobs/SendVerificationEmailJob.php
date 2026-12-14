@@ -43,7 +43,7 @@ class SendVerificationEmailJob implements ShouldQueue
 
         $user = User::query()->find($this->userId);
 
-        if ($user === null) {
+        if ($user === null || $user->isDisabled()) {
             $budget->refund($this->budgetToken);
 
             return;

@@ -53,7 +53,7 @@
 
         <div class="panel">
             <h3>Hak Anda sebagai Subjek Data</h3>
-            <p>Sesuai UU PDP, Anda berhak mengakses, memperbarui, dan meminta koreksi atau penghapusan data pribadi Anda. Sampaikan permintaan melalui email resmi <a href="mailto:{{ $dmi['contact']['email'] }}">{{ $dmi['contact']['email'] }}</a>, dengan subjek yang jelas. Kami akan memverifikasi identitas pemohon sebelum menindaklanjuti, dan memproses permintaan sepanjang tidak bertentangan dengan kewajiban arsip sertifikasi LSP/BNSP yang wajib disimpan oleh peraturan. Perubahan kebijakan ini akan diumumkan pada halaman ini.</p>
+            <p>Sesuai UU PDP, Anda berhak mengakses, memperbarui, dan meminta koreksi atau penghapusan data pribadi Anda. Anda dapat menghapus akun dan menganonimkan data pendaftaran non-lunas secara mandiri melalui halaman <a href="{{ route('account') }}">Portal Akun</a> (<code class="inline-code">/akun</code>), atau menyampaikan permintaan melalui email resmi <a href="mailto:{{ $dmi['contact']['email'] }}">{{ $dmi['contact']['email'] }}</a> dengan subjek yang jelas. Kami akan memverifikasi identitas pemohon sebelum menindaklanjuti, dan memproses permintaan sepanjang tidak bertentangan dengan kewajiban arsip sertifikasi LSP/BNSP yang wajib disimpan oleh peraturan. Perubahan kebijakan ini akan diumumkan pada halaman ini.</p>
         </div>
         </div>
     </div>

@@ -42,10 +42,14 @@ class OptionalSanctumAuth
                     && $token->created_at->gt(now()->subMinutes($expiration)));
 
             // Hanya token yang belum kedaluwarsa dan milik user aktif.
+            $tokenable = $token?->tokenable;
+            $notDisabled = ! ($tokenable instanceof \App\Models\User && $tokenable->isDisabled());
+
             if ($token !== null
                 && $withinGlobalExpiry
                 && (! $token->expires_at || $token->expires_at->isFuture())
-                && $token->tokenable !== null) {
+                && $tokenable !== null
+                && $notDisabled) {
                 // wave-17 H1-T7: tempel token seperti Guard vendor agar
                 // currentAccessToken()/tokenCan() konsisten di handler.
                 $request->setUserResolver(static fn () => $token->tokenable->withAccessToken($token));

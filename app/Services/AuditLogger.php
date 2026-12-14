@@ -36,7 +36,7 @@ class AuditLogger
 
             AuditLog::create([
                 'actor_uid' => $user?->uid,
-                'actor_email' => $user?->email,
+                'actor_email' => $action === 'user.self_deleted' ? '[deleted-uu-pdp]' : $user?->email,
                 'ip' => $request?->ip(),
                 'user_agent' => Str::limit((string) $request?->userAgent(), 250, ''),
                 'action' => Str::limit($action, 80, ''),

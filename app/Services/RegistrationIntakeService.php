@@ -58,6 +58,12 @@ final class RegistrationIntakeService
             ]);
         }
 
+        if ($user->isDisabled()) {
+            throw ValidationException::withMessages([
+                'email' => 'Akun Anda telah dinonaktifkan oleh administrator.',
+            ]);
+        }
+
         // EMAIL-FOREIGN-LINK: akun login WAJIB mendaftar memakai email akunnya
         // sendiri. Tanpa ini, pengguna ber-token bisa membuat baris atas nama
         // email orang lain: kursi tertahan di hold dan email korban terblokir

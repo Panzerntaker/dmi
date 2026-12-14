@@ -37,7 +37,7 @@ class Admin extends Model
      */
     public static function grantsAdmin(?User $user): bool
     {
-        if ($user === null || ! $user->isAdmin()) {
+        if ($user === null || $user->isDisabled() || ! $user->isAdmin()) {
             return false;
         }
 

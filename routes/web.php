@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Web\AccountLinkController;
 use App\Http\Controllers\Web\AdminAccessController;
+use App\Http\Controllers\Web\AdminUserController;
 use App\Http\Controllers\Web\CertificateAdminController;
 use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\InquiryAdminController;
@@ -134,6 +135,7 @@ Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 've
 // wave-13: /keluar di LUAR verified.if_enforced — pengguna belum
 // terverifikasi harus tetap bisa logout (kalau tidak, terjebak login).
 Route::post('/keluar', [AuthController::class, 'destroy'])->middleware('auth')->name('logout');
+Route::delete('/akun', [AuthController::class, 'destroySelf'])->middleware(['auth', 'throttle:10,1'])->name('account.destroy');
 
 Route::middleware(['auth', 'verified.if_enforced'])->group(function (): void {
     Route::get('/akun', [AuthController::class, 'portal'])->name('account');
@@ -178,6 +180,20 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.
     Route::delete('/mitra/{id}', [PartnerAdminController::class, 'destroyPartner'])
         ->where('id', '[a-z0-9\-]+')
         ->name('partners.destroy');
+
+    Route::get('/pengguna', [AdminUserController::class, 'users'])->name('users');
+    Route::patch('/pengguna/{uid}/disable', [AdminUserController::class, 'disable'])
+        ->where('uid', '[A-Za-z0-9_\-]+')
+        ->middleware('throttle:admin-write')
+        ->name('users.disable');
+    Route::patch('/pengguna/{uid}/enable', [AdminUserController::class, 'enable'])
+        ->where('uid', '[A-Za-z0-9_\-]+')
+        ->middleware('throttle:admin-write')
+        ->name('users.enable');
+    Route::delete('/pengguna/{uid}', [AdminUserController::class, 'destroy'])
+        ->where('uid', '[A-Za-z0-9_\-]+')
+        ->middleware('throttle:admin-write')
+        ->name('users.destroy');
 
     Route::get('/pesan', [InquiryAdminController::class, 'inquiries'])->name('inquiries');
     Route::patch('/pesan/{id}', [InquiryAdminController::class, 'updateInquiry'])->where('id', '[A-Za-z0-9_\-]+')->name('inquiries.update');

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CertificateController;
 use App\Http\Controllers\Api\InquiryController;
@@ -22,17 +23,18 @@ Route::prefix('auth')->group(function (): void {
     Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:auth');
     Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:auth');
 
-    Route::middleware('auth:sanctum')->group(function (): void {
+    Route::middleware(['auth:sanctum', 'not.disabled'])->group(function (): void {
         Route::get('me', [AuthController::class, 'me']);
         Route::post('logout', [AuthController::class, 'logout'])->middleware('throttle:auth');
         Route::post('resend-verification', [AuthController::class, 'resendVerification'])->middleware('throttle:auth');
+        Route::delete('account', [AuthController::class, 'destroyAccount'])->middleware('throttle:10,1');
     });
 });
 
 // Program & mitra institusi: baca publik, tulis khusus admin.
 Route::get('programs', [ProgramController::class, 'index']);
 Route::get('partners', [PartnerController::class, 'index']);
-Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'audit.admin'])->group(function (): void {
+Route::middleware(['auth:sanctum', 'not.disabled', EnsureAdmin::class, 'token.ability:admin', 'audit.admin'])->group(function (): void {
     Route::post('programs', [ProgramController::class, 'store'])->middleware('throttle:api');
     Route::put('programs/{id}', [ProgramController::class, 'update'])->where('id', '[a-z0-9\-]+')->middleware('throttle:api');
     Route::delete('programs/{id}', [ProgramController::class, 'destroy'])->where('id', '[a-z0-9\-]+')->middleware('throttle:api');
@@ -47,8 +49,8 @@ Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'a
 // verified.if_enforced). Tamu mendapat 401. IntakeService menolak $user null
 // sebagai defense-in-depth.
 Route::post('registrations', [RegistrationController::class, 'store'])
-    ->middleware(['auth:sanctum', 'verified.if_enforced', 'throttle:registrations']);
-Route::middleware('auth:sanctum')->group(function (): void {
+    ->middleware(['auth:sanctum', 'not.disabled', 'verified.if_enforced', 'throttle:registrations']);
+Route::middleware(['auth:sanctum', 'not.disabled'])->group(function (): void {
     // Wave-27: captcha pendaftaran wajib — klien meminta tantangan terikat
     // user_uid-nya lalu mengirim _challenge_token/_challenge_answer (atau
     // cf-turnstile-response bila Turnstile dikonfigurasi) bersama POST.
@@ -78,7 +80,7 @@ Route::post('inquiries', [InquiryController::class, 'store'])->middleware('throt
 | API admin (auth:sanctum + allowlist admins)
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'audit.admin'])->group(function (): void {
+Route::middleware(['auth:sanctum', 'not.disabled', EnsureAdmin::class, 'token.ability:admin', 'audit.admin'])->group(function (): void {
     Route::get('registrations', [RegistrationController::class, 'index'])->middleware('throttle:api');
     Route::patch('registrations/{regCode}', [RegistrationController::class, 'updateByAdmin'])->where('regCode', '[A-Z0-9\-]+')->middleware('throttle:api');
 
@@ -94,4 +96,9 @@ Route::middleware(['auth:sanctum', EnsureAdmin::class, 'token.ability:admin', 'a
     Route::get('admins', [AdminController::class, 'index'])->middleware('throttle:api');
     Route::post('admins', [AdminController::class, 'store'])->middleware('throttle:api');
     Route::delete('admins/{uid}', [AdminController::class, 'destroy'])->where('uid', '[A-Za-z0-9_\-]+')->middleware('throttle:api');
+
+    Route::get('users', [AdminUserController::class, 'index'])->middleware('throttle:api');
+    Route::patch('users/{uid}/disable', [AdminUserController::class, 'disable'])->where('uid', '[A-Za-z0-9_\-]+')->middleware('throttle:api');
+    Route::patch('users/{uid}/enable', [AdminUserController::class, 'enable'])->where('uid', '[A-Za-z0-9_\-]+')->middleware('throttle:api');
+    Route::delete('users/{uid}', [AdminUserController::class, 'destroy'])->where('uid', '[A-Za-z0-9_\-]+')->middleware('throttle:api');
 });

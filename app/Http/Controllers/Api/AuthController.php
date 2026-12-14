@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\AccountLifecycleService;
 use App\Services\AuthFlowService;
 use App\Support\ResponseFloor;
 use Illuminate\Http\JsonResponse;
@@ -91,6 +92,14 @@ class AuthController extends Controller
             ])->status(429);
         }
 
+        if ($result['status'] === 'disabled') {
+            $reason = trim((string) ($result['reason'] ?? ''));
+
+            return response()->json([
+                'message' => 'Akun ini telah dinonaktifkan oleh administrator.'.($reason !== '' ? ' Alasan: '.$reason : ''),
+            ], 403);
+        }
+
         if ($result['status'] !== 'authenticated') {
             throw ValidationException::withMessages([
                 'email' => 'Email atau kata sandi tidak sesuai.',
@@ -141,6 +150,37 @@ class AuthController extends Controller
         $request->user()->tokens()->delete();
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * DELETE /api/auth/account -> 200
+     */
+    public function destroyAccount(Request $request, AccountLifecycleService $lifecycle): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string', 'max:200'],
+        ], [
+            'current_password.required' => 'Masukkan kata sandi saat ini untuk mengonfirmasi penghapusan akun.',
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! \Illuminate\Support\Facades\Hash::check((string) $data['current_password'], (string) $user->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => 'Kata sandi saat ini tidak cocok.',
+            ]);
+        }
+
+        $summary = $lifecycle->deleteOrAnonymize($user, null, 'self');
+
+        return response()->json([
+            'message' => 'Akun Anda berhasil dihapus dan data pribadi non-arsip telah dibersihkan.',
+            'summary' => [
+                'cancelledHolds' => $summary['cancelledHolds'],
+                'anonymizedRegistrations' => $summary['anonymizedRegistrations'],
+            ],
+        ]);
     }
 
     /**

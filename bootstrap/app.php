@@ -50,6 +50,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->appendToGroup('web', App\Http\Middleware\BindSessionToPassword::class);
+        $middleware->appendToGroup('web', App\Http\Middleware\EnsureUserNotDisabled::class);
 
         $middleware->alias([
             'admin' => App\Http\Middleware\EnsureAdmin::class,
@@ -64,6 +65,7 @@ return Application::configure(basePath: dirname(__DIR__))
             // Kemampuan token Sanctum (OPFOR120-01): rute admin API wajib
             // abilities `admin`/`*`; token sempit milik admin ditolak 403.
             'token.ability' => App\Http\Middleware\EnsureTokenAbility::class,
+            'not.disabled' => App\Http\Middleware\EnsureUserNotDisabled::class,
         ]);
 
         // API murni stateless: autentikasi HANYA lewat Bearer token Sanctum.
