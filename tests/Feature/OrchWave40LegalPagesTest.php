@@ -45,7 +45,14 @@ class OrchWave40LegalPagesTest extends TestCase
 
         foreach (['/privasi', '/ketentuan'] as $legalPath) {
             $html = $this->get($legalPath)->assertOk()->getContent();
-            $this->assertDoesNotMatchRegularExpression('/<li>(?!<span>)/', $html, "Setiap <li> .detail-list di {$legalPath} wajib terbungkus <span>");
+            // .detail-list li di-render grid 2 kolom (::before panah + <span> isi);
+            // <li> telanjang di blok ini mematahkan grid. Scope ke blok .detail-list
+            // saja — <li> footer/layout di luar kontrak ini.
+            preg_match_all('/<ul class="detail-list">(.*?)<\/ul>/s', $html, $blocks);
+            $this->assertNotEmpty($blocks[1], "blok .detail-list tidak ditemukan di {$legalPath}");
+            foreach ($blocks[1] as $block) {
+                $this->assertDoesNotMatchRegularExpression('/<li>(?!<span>)/', $block, "Setiap <li> .detail-list di {$legalPath} wajib terbungkus <span>");
+            }
         }
     }
 
