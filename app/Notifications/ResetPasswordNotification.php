@@ -6,34 +6,31 @@ use Illuminate\Auth\Notifications\ResetPassword as BaseResetPassword;
 use Illuminate\Notifications\Messages\MailMessage;
 
 /**
- * Notifikasi reset kata sandi untuk SPA single-origin.
+ * Notifikasi reset kata sandi untuk aplikasi single-origin (Blade + API).
  *
- * Route `password.reset` milik Laravel web tidak terdaftar di aplikasi API ini,
- * sehingga URL tautan dibangun dari config('auth.resets.url') + token + email.
+ * URL tautan dibangun dari config('auth.resets.url') + token + email.
  */
 class ResetPasswordNotification extends BaseResetPassword
 {
     public function toMail($notifiable): MailMessage
     {
         $url = $this->resetUrl($notifiable);
+        $brand = (string) config('dmi.name', config('app.name', 'PT. Dharma Masagi Indonesia'));
+        $name = trim((string) ($notifiable->display_name ?? $notifiable->name ?? ''));
+        $greeting = $name !== '' ? 'Halo, '.$name.',' : 'Halo,';
 
         return (new MailMessage())
-            ->subject('Atur Ulang Kata Sandi — '.config('app.name'))
-            ->line('Anda menerima email ini karena ada permintaan pengaturan ulang kata sandi untuk akun Anda.')
+            ->subject('Atur Ulang Kata Sandi — '.$brand)
+            ->greeting($greeting)
+            ->line('Anda menerima email ini karena ada permintaan pengaturan ulang kata sandi untuk akun Anda di '.$brand.'.')
             ->action('Atur Ulang Kata Sandi', $url)
             ->line('Tautan ini berlaku selama '.config('auth.passwords.users.expire', 60).' menit.')
-            ->line('Jika Anda tidak meminta pengaturan ulang, abaikan email ini.');
+            ->line('Jika Anda tidak meminta pengaturan ulang, abaikan email ini.')
+            ->salutation("Hormat kami,\n".$brand);
     }
 
     /**
-     * URL formulir reset.
-     *
-     * Bentuknya HARUS cocok dengan route terdaftar `GET /reset-password/{token}`
-     * (routes/web.php). Sebelumnya dibangun `/reset-password?token=...`, yang
-     * tidak cocok dengan route mana pun sehingga setiap tautan di email
-     * berakhir 404 — reset mustahil diselesaikan walau emailnya terkirim.
-     * Email tetap dikirim sebagai query karena formulir membutuhkannya
-     * (token saja tidak mengidentifikasi akun).
+     * URL formulir reset (`GET /reset-password/{token}?email=...`).
      */
     protected function resetUrl($notifiable): string
     {

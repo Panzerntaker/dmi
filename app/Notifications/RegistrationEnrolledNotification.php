@@ -3,19 +3,16 @@
 namespace App\Notifications;
 
 use App\Models\Registration;
+use App\Support\PasswordResetAvailability;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 /**
  * Konfirmasi resmi terdaftar (Enrolled) di kelas — BUKAN struk pembayaran.
- * Enrolled = Registration::STATUS_PAID (EnrolledGroupService). Dikirim oleh
- * SendRegistrationEnrolledEmailJob setelah transisi status admin.
+ * Enrolled = Registration::STATUS_PAID (EnrolledGroupService).
  *
- * SENGAJA tidak ShouldQueue (W37-K-01): job pengirim sudah antrean
- * (tries=1); notifikasi queued di dalamnya mengantrekan job kedua
- * SendQueuedNotifications yang mewarisi --tries worker (3) sehingga
- * kegagalan SMTP transient mengirim email ganda. Satu antrean, satu tries.
+ * SENGAJA tidak ShouldQueue (W37-K-01): job pengirim sudah antrean (tries=1).
  */
 class RegistrationEnrolledNotification extends Notification
 {
@@ -58,13 +55,14 @@ class RegistrationEnrolledNotification extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
+        $brand = (string) config('dmi.name', config('app.name', 'PT. Dharma Masagi Indonesia'));
         $schedule = $this->batchStartDate !== null && $this->batchStartDate !== ''
             ? $this->batchStartDate.($this->batchEndDate !== null && $this->batchEndDate !== '' && $this->batchEndDate !== $this->batchStartDate ? ' s.d. '.$this->batchEndDate : '')
             : null;
 
         $message = (new MailMessage())
-            ->subject('Konfirmasi Resmi Terdaftar (Enrolled) — '.$this->programTitle.' — Kode '.$this->regCode.' — '.config('app.name', 'Dharma Masagi'))
-            ->greeting('Halo, '.$this->fullName.'.')
+            ->subject('Konfirmasi Resmi Terdaftar (Enrolled) — '.$this->programTitle.' — Kode '.$this->regCode.' — '.$brand)
+            ->greeting('Halo, '.$this->fullName.',')
             ->line('Pendaftaran Anda telah dikonfirmasi resmi terdaftar (Enrolled) di kelas berikut:')
             ->line('Program: '.$this->programTitle)
             ->line('Kode pendaftaran: '.$this->regCode)
@@ -78,10 +76,17 @@ class RegistrationEnrolledNotification extends Notification
             $message->line('Lokasi/mode kelas: '.$this->batchPlace);
         }
 
+        $appUrl = (string) config('app.url', '');
+        if (PasswordResetAvailability::isPublicUrl($appUrl)) {
+            $message->action('Lihat Pendaftaran Anda', rtrim($appUrl, '/').'/akun');
+        } else {
+            $message->line('Pantau status pendaftaran Anda melalui portal peserta resmi '.$brand.'.');
+        }
+
         $message
-            ->action('Lihat Pendaftaran Anda', rtrim((string) config('app.url', ''), '/').'/akun')
             ->line('Simpan kode pendaftaran ini untuk keperluan administrasi kelas.')
-            ->line('Apabila Anda tidak merasa mendaftar pada program ini, abaikan email ini atau hubungi admisi.');
+            ->line('Apabila Anda tidak merasa mendaftar pada program ini, abaikan email ini atau hubungi admisi kami.')
+            ->salutation("Hormat kami,\n".$brand);
 
         return $message;
     }

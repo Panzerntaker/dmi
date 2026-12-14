@@ -52,7 +52,8 @@ class AuthFlowService
 
     public function emailVerificationEnabled(): bool
     {
-        return (bool) config('mail.delivery_configured', false);
+        return (bool) config('mail.delivery_configured', false)
+            && $this->resetAvailability->appUrlIsPublic();
     }
 
     /**

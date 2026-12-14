@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Support\MailBudget;
+use App\Support\PasswordResetAvailability;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -28,11 +29,13 @@ class SendPasswordResetLinkJob implements ShouldQueue
     ) {
     }
 
-    public function handle(MailBudget $budget): void
+    public function handle(MailBudget $budget, ?PasswordResetAvailability $availability = null): void
     {
-        // W38 (W37-O-02): gate delivery_configured paritas Enrolled — tanpa
-        // delivery nyata broker tidak dipanggil (tidak ada token terbuat).
-        if (! (bool) config('mail.delivery_configured', false)) {
+        $availability ??= app(PasswordResetAvailability::class);
+
+        // W38/W39: gate delivery_configured + URL reset publik — tanpa kedua
+        // syarat broker tidak dipanggil (tidak ada token terbuat / URL internal).
+        if (! $availability->isAvailable()) {
             $budget->refund($this->budgetToken);
 
             return;

@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\User;
 use App\Support\MailBudget;
+use App\Support\PasswordResetAvailability;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -28,11 +29,13 @@ class SendVerificationEmailJob implements ShouldQueue
     ) {
     }
 
-    public function handle(MailBudget $budget): void
+    public function handle(MailBudget $budget, ?PasswordResetAvailability $availability = null): void
     {
-        // W38 (W37-O-02): gate delivery_configured paritas Enrolled — tanpa
-        // delivery nyata jangan kirim; refund 1x lalu selesai.
-        if (! (bool) config('mail.delivery_configured', false)) {
+        $availability ??= app(PasswordResetAvailability::class);
+
+        // W38/W39: gate delivery_configured + APP_URL publik supaya email
+        // verifikasi tidak pernah membawa tautan localhost atau IP internal.
+        if (! (bool) config('mail.delivery_configured', false) || ! $availability->appUrlIsPublic()) {
             $budget->refund($this->budgetToken);
 
             return;
