@@ -39,7 +39,14 @@ class OrchWave40LegalPagesTest extends TestCase
         $res->assertSee('BNSP-LSP-2121-ID', false);
         $res->assertSee('menahan kursi', false);
         $res->assertSee('Turnstile bila terkonfigurasi', false);
+        $res->assertSee('Undang-Undang No. 27 Tahun 2022', false);
+        $res->assertSee('UU PDP', false);
         $res->assertDontSee('lorem', false);
+
+        foreach (['/privasi', '/ketentuan'] as $legalPath) {
+            $html = $this->get($legalPath)->assertOk()->getContent();
+            $this->assertDoesNotMatchRegularExpression('/<li>(?!<span>)/', $html, "Setiap <li> .detail-list di {$legalPath} wajib terbungkus <span>");
+        }
     }
 
     public function test_footer_bottom_links_present_on_public_pages(): void

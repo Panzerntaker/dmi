@@ -17,20 +17,20 @@
         <div class="panel" style="margin-bottom:20px">
             <h3>Pengendali Data</h3>
             <ul class="detail-list">
-                <li>PT. Dharma Masagi Indonesia — Jatiasih &amp; Bantargebang, Kota Bekasi.</li>
-                <li>Email resmi: <a href="mailto:{{ $dmi['contact']['email'] }}">{{ $dmi['contact']['email'] }}</a></li>
-                <li>WhatsApp admisi: {{ $dmi['contact']['whatsapp_label'] }} ({{ $dmi['contact']['hours'] }})</li>
+                <li><span>PT. Dharma Masagi Indonesia — Jatiasih &amp; Bantargebang, Kota Bekasi.</span></li>
+                <li><span>Email resmi: <a href="mailto:{{ $dmi['contact']['email'] }}">{{ $dmi['contact']['email'] }}</a></span></li>
+                <li><span>WhatsApp admisi: {{ $dmi['contact']['whatsapp_label'] }} ({{ $dmi['contact']['hours'] }})</span></li>
             </ul>
         </div>
 
         <div class="panel" style="margin-bottom:20px">
             <h3>Data yang Kami Proses</h3>
             <ul class="detail-list">
-                <li><strong>Data akun peserta</strong> — nama tampilan Anda, alamat email <span class="mono">@gmail.com</span>, dan kata sandi yang tersimpan sebagai hash modern Argon2id (tidak pernah tersimpan dalam bentuk teks asli).</li>
-                <li><strong>Formulir pendaftaran TUK</strong> — nama, email, nomor telepon, dan afiliasi/institusi yang Anda isi saat mendaftar program (nama, email, telepon, dan afiliasi).</li>
-                <li><strong>Formulir pesan masuk</strong> — isi pesan dan data kontak yang Anda kirim melalui halaman Kontak.</li>
-                <li><strong>Data verifikasi sertifikat</strong> — nomor dan nama yang dicari melalui halaman Verifikasi tampil dengan penyamaran sebagian nama sesuai ketentuan UU PDP bila fitur masking aktif; tim admin yang berwenang dapat melihat nama lengkap untuk keperluan verifikasi resmi.</li>
-                <li><strong>Cookie dan log keamanan</strong> — cookie sesi, cookie keamanan CSRF (<span class="mono">XSRF-TOKEN</span>), dan cookie ingat-saya bila Anda mencentang &ldquo;ingat saya&rdquo; saat masuk, agar Anda tetap masuk dan formulir terlindungi. Preferensi tema terang/gelap disimpan di penyimpanan lokal peramban Anda (<span class="mono">localStorage</span>), tidak meninggalkan perangkat. Kami juga menyimpan log audit/keamanan server untuk pencegahan penyalahgunaan.</li>
+                <li><span><strong>Data akun peserta</strong> — nama tampilan Anda, alamat email <span class="mono">@gmail.com</span>, dan kata sandi yang tersimpan sebagai hash modern Argon2id (tidak pernah tersimpan dalam bentuk teks asli).</span></li>
+                <li><span><strong>Formulir pendaftaran TUK</strong> — nama, email, nomor telepon, dan afiliasi/institusi yang Anda isi saat mendaftar program (nama, email, telepon, dan afiliasi).</span></li>
+                <li><span><strong>Formulir pesan masuk</strong> — isi pesan dan data kontak yang Anda kirim melalui halaman Kontak.</span></li>
+                <li><span><strong>Data verifikasi sertifikat</strong> — nomor dan nama yang dicari melalui halaman Verifikasi tampil dengan penyamaran sebagian nama sesuai ketentuan UU PDP bila fitur masking aktif; tim admin yang berwenang dapat melihat nama lengkap untuk keperluan verifikasi resmi.</span></li>
+                <li><span><strong>Cookie dan log keamanan</strong> — cookie sesi, cookie keamanan CSRF (<span class="mono">XSRF-TOKEN</span>), dan cookie ingat-saya bila Anda mencentang &ldquo;ingat saya&rdquo; saat masuk, agar Anda tetap masuk dan formulir terlindungi. Preferensi tema terang/gelap disimpan di penyimpanan lokal peramban Anda (<span class="mono">localStorage</span>), tidak meninggalkan perangkat. Kami juga menyimpan log audit/keamanan server untuk pencegahan penyalahgunaan.</span></li>
             </ul>
             <p>Situs ini <strong>tidak</strong> memakai tracker iklan atau analitik pihak ketiga. Tidak ada penawaran data Anda kepada pengiklan.</p>
         </div>
@@ -38,10 +38,10 @@
         <div class="panel" style="margin-bottom:20px">
             <h3>Tujuan Pemrosesan</h3>
             <ul class="detail-list">
-                <li>Membuat dan mengamankan akun peserta, termasuk verifikasi email dan mekanisme anti-bot CAPTCHA.</li>
-                <li>Memproses pendaftaran program, penahanan kursi sementara, dan penerbitan serta verifikasi sertifikat kompetensi.</li>
-                <li>Menjawab pesan melalui formulir kontak dan menyampaikan informasi admisi yang relevan.</li>
-                <li>Menjaga keamanan layanan: pembatasan laju percobaan masuk, perlindungan CSRF, dan pencatatan audit tindakan administratif.</li>
+                <li><span>Membuat dan mengamankan akun peserta, termasuk verifikasi email dan mekanisme anti-bot CAPTCHA.</span></li>
+                <li><span>Memproses pendaftaran program, penahanan kursi sementara, dan penerbitan serta verifikasi sertifikat kompetensi.</span></li>
+                <li><span>Menjawab pesan melalui formulir kontak dan menyampaikan informasi admisi yang relevan.</span></li>
+                <li><span>Menjaga keamanan layanan: pembatasan laju percobaan masuk, perlindungan CSRF, dan pencatatan audit tindakan administratif.</span></li>
             </ul>
         </div>
 
