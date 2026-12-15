@@ -36,6 +36,11 @@ Route::get('/verifikasi', [SiteController::class, 'verifikasi'])
     ->middleware('throttle:cert-lookup')
     ->name('verifikasi');
 Route::get('/kontak', [SiteController::class, 'kontak'])->name('kontak');
+
+// Wave 42: robots/sitemap dinamis — URL absolut dari config('app.url') (bukan
+// host request), jadi file statis + location nginx khusus tidak dipakai lagi.
+Route::get('/robots.txt', [SiteController::class, 'robots'])->name('robots');
+Route::get('/sitemap.xml', [SiteController::class, 'sitemap'])->name('sitemap');
 Route::get('/privasi', [SiteController::class, 'privasi'])->name('privasi');
 Route::get('/ketentuan', [SiteController::class, 'ketentuan'])->name('ketentuan');
 

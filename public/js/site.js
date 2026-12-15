@@ -1,4 +1,4 @@
-// JS halaman publik — bersama untuk semua halaman site (TODO100 M-2).
+// JS halaman publik — bersama untuk semua halaman site.
 (function () {
     // Menu navigasi seluler
     var mobileBtn = document.querySelector('[data-mobile-toggle]');
@@ -48,7 +48,7 @@
                 }, 1800);
             };
             if (navigator.clipboard && navigator.clipboard.writeText) {
-                // wave-17 H6: kegagalan clipboard tidak boleh tampil sukses.
+                // Kegagalan clipboard tidak boleh tampil sukses.
                 navigator.clipboard.writeText(value).then(done, function () {});
             } else {
                 done();
@@ -148,11 +148,63 @@
                 .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         };
 
+        // Focus trap + inert untuk dialog modal (drawer/register/verify/lightbox).
+        // Dialog dirender di luar <main> (stack layout), jadi siblings body aman di-inert.
+        var dialogPrev = { drawer: null, reg: null, verify: null, lightbox: null };
+        var focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        var focusablesIn = function (root) {
+            return Array.prototype.filter.call(root.querySelectorAll(focusableSelector), function (el) {
+                return el.offsetParent !== null || el === document.activeElement;
+            });
+        };
+        var setSiblingsInert = function (dialog, inert) {
+            var unwrap = dialog;
+            while (unwrap.parentElement && unwrap.parentElement !== document.body) unwrap = unwrap.parentElement;
+            [document.querySelector('header.site-header'), document.getElementById('konten'), document.querySelector('footer.site-footer'), document.querySelector('.theme-fab')].forEach(function (el) {
+                if (el && el !== unwrap) el.inert = inert;
+            });
+        };
+        var trapTab = function (e, dialog) {
+            if (e.key !== 'Tab' || !dialog.classList.contains('is-open')) return;
+            var items = focusablesIn(dialog);
+            if (!items.length) { e.preventDefault(); dialog.focus({ preventScroll: true }); return; }
+            var first = items[0], last = items[items.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus({ preventScroll: true }); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus({ preventScroll: true }); }
+        };
+        var focusFirst = function (dialog, preferred) {
+            var target = preferred && dialog.contains(preferred) ? preferred : focusablesIn(dialog)[0];
+            if (target) target.focus({ preventScroll: true });
+            else dialog.focus({ preventScroll: true });
+        };
+        var restoreFocus = function (key) {
+            var prev = dialogPrev[key];
+            dialogPrev[key] = null;
+            if (prev && prev.isConnected && !prev.disabled && !prev.closest('[inert]')) prev.focus({ preventScroll: true });
+        };
+        var openDialog = function (key, backdrop, preferred) {
+            dialogPrev[key] = document.activeElement;
+            backdrop.classList.add('is-open');
+            document.body.style.overflow = 'hidden';
+            setSiblingsInert(backdrop, true);
+            focusFirst(backdrop, preferred || backdrop.querySelector('[data-dialog-initial]'));
+        };
+        var closeDialog = function (key, backdrop, skipRestore) {
+            backdrop.classList.remove('is-open');
+            var anyOpen = ['syllabusDrawer', 'registerModal', 'verifyModal', 'certLightbox'].some(function (id) {
+                var el = document.getElementById(id);
+                return el && el.classList.contains('is-open');
+            });
+            if (!anyOpen) { document.body.style.overflow = ''; setSiblingsInert(backdrop, false); }
+            if (skipRestore) { dialogPrev[key] = null; }
+            else restoreFocus(key);
+        };
+
         var currentProgram = null;
         var currentBatchIndex = 0;
 
-        var closeDrawer = function () { drawerBackdrop.classList.remove('is-open'); document.body.style.overflow = ''; };
-        var closeReg = function () { regBackdrop.classList.remove('is-open'); document.body.style.overflow = ''; };
+        var closeDrawer = function (opts) { closeDialog('drawer', drawerBackdrop, opts && opts.skipRestore); };
+        var closeReg = function () { closeDialog('reg', regBackdrop, false); };
 
         var openDrawer = function (programId) {
             var p = programsById[programId];
@@ -171,7 +223,7 @@
             drawerBackdrop.querySelector('[data-drawer-price]').textContent = rp(p.price);
             drawerBackdrop.querySelector('[data-drawer-price-note]').textContent =
                 p.scheme === 'bnsp' ? 'Termasuk uji kompetensi BNSP' : 'Termasuk sertifikat pelatihan';
-            // wave-18 L6-02: allowlist href — hanya path relatif server
+            // Allowlist href — hanya path relatif server
             // (route program) yang boleh; javascript:/data: ditolak diam-diam.
             var drawerLink = drawerBackdrop.querySelector('[data-drawer-full-link]');
             if (drawerLink) {
@@ -197,7 +249,7 @@
                 ['Biaya', rp(p.price)]
             ];
             drawerBackdrop.querySelector('[data-drawer-specs]').innerHTML = specs.map(function (item) {
-                return '<div><div class="mono" style="color:var(--ink-muted);font-size:10px">' + esc(item[0]) +
+                return '<div><div class="mono" style="color:var(--ink-muted);font-size:12px">' + esc(item[0]) +
                     '</div><div style="font-weight:600;color:var(--ink);font-size:13px;margin-top:2px" class="tabular">' + esc(item[1]) + '</div></div>';
             }).join('');
 
@@ -212,7 +264,7 @@
                     '<span class="mono" style="color:var(--ink-muted)">' + p.units.length + ' unit / ' + esc(p.unitGroup) + '</span></div>' +
                     '<div class="unit-list">' + p.units.map(function (u) {
                         return '<div class="unit-list__row"><div class="unit-list__left"><code class="unit-list__code">' +
-                            esc(u.code) + '</code><span>' + esc(u.title) + '</span></div><span class="mono" style="color:var(--ink-muted);font-size:10.5px">' +
+                            esc(u.code) + '</code><span>' + esc(u.title) + '</span></div><span class="mono" style="color:var(--ink-muted);font-size:12px">' +
                             esc(u.type) + '</span></div>';
                     }).join('') + '</div>';
             } else if (p.scheme === 'bnsp') {
@@ -245,7 +297,7 @@
                         '<div style="display:flex;align-items:center;gap:12px">' +
                         '<input type="radio" name="drawerBatchPick" value="' + idx + '"' + (isSel ? ' checked' : '') + (b.closed ? ' disabled' : '') + ' style="width:auto;height:auto;accent-color:var(--accent)">' +
                         '<div><div style="font-weight:600;color:var(--ink)">' + esc(b.label) +
-                        (b.closed ? ' <span style="font-weight:400;font-size:11px;color:var(--ink-muted)">(sudah selesai)</span>' : '') +
+                        (b.closed ? ' <span style="font-weight:400;font-size:12px;color:var(--ink-muted)">(sudah selesai)</span>' : '') +
                         '</div>' +
                         '<div style="font-size:12px;color:var(--ink-muted)">' + esc(b.mode) + ' · ' + esc(b.place) + '</div></div></div>' +
                         '<span class="mono tabular" style="color:' + (b.closed ? 'var(--ink-muted)' : (b.seats > 0 ? 'var(--ok)' : 'var(--danger)')) + '">' +
@@ -263,14 +315,13 @@
                 batchesBox.innerHTML = '<p style="font-size:12px;color:var(--ink-muted)">Jadwal batch terbaru sedang disiapkan oleh admisi TUK.</p>';
             }
 
-            drawerBackdrop.classList.add('is-open');
-            document.body.style.overflow = 'hidden';
+            openDialog('drawer', drawerBackdrop, drawerBackdrop.querySelector('[data-close-drawer]'));
         };
 
         var openRegisterModal = function () {
             if (!currentProgram) return;
             var p = currentProgram;
-            closeDrawer();
+            closeDrawer({ skipRestore: true });
 
             var subtitleEl = regBackdrop.querySelector('[data-reg-subtitle]');
             if (subtitleEl) {
@@ -286,8 +337,7 @@
             // Tamu (@guest) tidak punya <form> di modal — cukup subtitle,
             // tidak boleh crash menyentuh selector form yang null.
             if (!batchSel || !feesBox) {
-                regBackdrop.classList.add('is-open');
-                document.body.style.overflow = 'hidden';
+                openDialog('reg', regBackdrop, regBackdrop.querySelector('[data-close-reg]'));
                 return;
             }
             var allClosed = p.batches && p.batches.length > 0 && p.batches.every(function (b) { return b.closed; });
@@ -326,8 +376,7 @@
                 }
             }
 
-            regBackdrop.classList.add('is-open');
-            document.body.style.overflow = 'hidden';
+            openDialog('reg', regBackdrop, regBackdrop.querySelector('[data-close-reg]'));
         };
 
         document.querySelectorAll('[data-open-syllabus]').forEach(function (btn) {
@@ -344,6 +393,10 @@
         regBackdrop.querySelectorAll('[data-close-reg]').forEach(function (el) { el.addEventListener('click', closeReg); });
         regBackdrop.addEventListener('click', function (e) { if (e.target === regBackdrop) closeReg(); });
 
+        document.addEventListener('keydown', function (e) {
+            if (regBackdrop.classList.contains('is-open')) trapTab(e, regBackdrop);
+            else if (drawerBackdrop.classList.contains('is-open')) trapTab(e, drawerBackdrop);
+        });
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
                 if (regBackdrop.classList.contains('is-open')) closeReg();
@@ -371,11 +424,12 @@
         dl.onclick = function () {
             if (window.DmiCert) window.DmiCert.downloadPdf(certId, webp.dataUrl);
         };
-        lightbox.classList.add('is-open');
+        openDialog('lightbox', lightbox, lightbox.querySelector('[data-lightbox-close]'));
     };
 
     if (lightbox) {
-        var closeLightbox = function () { lightbox.classList.remove('is-open'); };
+        var closeLightbox = function () { closeDialog('lightbox', lightbox, false); };
+        document.addEventListener('keydown', function (e) { trapTab(e, lightbox); });
         lightbox.querySelector('[data-lightbox-close]').addEventListener('click', closeLightbox);
         lightbox.addEventListener('click', function (e) { if (e.target === lightbox) closeLightbox(); });
         document.addEventListener('keydown', function (e) {
@@ -492,13 +546,12 @@
         };
 
         var closeVerify = function () {
-            // wave-17 H6: bersihkan state agar buka ulang tidak menampilkan
+            // Bersihkan state agar buka ulang tidak menampilkan
             // hasil verifikasi sertifikat sebelumnya.
             vResult.innerHTML = '';
             clearModalChallenge();
             if (vInput) vInput.value = '';
-            verifyModal.classList.remove('is-open');
-            if (!lightbox || !lightbox.classList.contains('is-open')) document.body.style.overflow = '';
+            closeDialog('verify', verifyModal, false);
         };
 
         var renderNotFound = function (id) {
@@ -571,7 +624,7 @@
                             '<span class="mono" style="color:var(--ink);font-size:12px">' + escHtml(cert.certId) + '</span></div>' +
                             '<div class="verify-result-card__body">' +
                             '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">' +
-                            '<span class="mono" style="color:var(--ink-muted);font-size:10.5px">Pratinjau Sertifikat Digital <span style="color:var(--accent-strong);margin-left:6px">' +
+                            '<span class="mono" style="color:var(--ink-muted);font-size:12px">Pratinjau Sertifikat Digital <span style="color:var(--accent-strong);margin-left:6px">' +
                             escHtml(webp.mimeType) + ' · ' + webp.sizeKb + ' KB</span></span>' +
                             '<div style="display:flex;gap:8px">' +
                             '<button type="button" class="btn btn--soft btn--sm" data-modal-zoom>Perbesar</button>' +
@@ -591,8 +644,8 @@
                             '<div><dt>Gelombang / Batch</dt><dd>' + escHtml(cert.batchLabel || '—') + '</dd></div>' +
                             '<div><dt>Versi Template</dt><dd style="font-family:var(--font-mono)">' + escHtml(cert.templateVersion || '—') + '</dd></div>' +
                             '</dl>' +
-                            '<div class="curriculum-box"><div style="font-family:var(--font-mono);font-size:10.5px;color:var(--ink-muted);margin-bottom:4px">CAP INTEGRITAS / SHA-256</div>' +
-                            '<div style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink);word-break:break-all">' + escHtml(webp.groupedDigest) + '</div></div>' +
+                            '<div class="curriculum-box"><div style="font-family:var(--font-mono);font-size:12px;color:var(--ink-muted);margin-bottom:4px">CAP INTEGRITAS / SHA-256</div>' +
+                            '<div style="font-family:var(--font-mono);font-size:12px;color:var(--ink);word-break:break-all">' + escHtml(webp.groupedDigest) + '</div></div>' +
                             '</div></div>';
 
                         vResult.querySelectorAll('[data-modal-zoom]').forEach(function (btn) {
@@ -612,7 +665,7 @@
                         renderNotFound(clean);
                         return;
                     }
-                    // wave-17 H6: kegagalan jaringan/render bukan "tidak
+                    // Kegagalan jaringan/render bukan "tidak
                     // terdaftar" — tampilkan error jujur yang bisa dicoba lagi.
                     vResult.innerHTML =
                         '<div class="alert alert--error" style="margin-bottom:0"><strong>Gagal memeriksa sertifikat</strong>' +
@@ -626,10 +679,8 @@
         document.querySelectorAll('[data-open-verify]').forEach(function (trigger) {
             trigger.addEventListener('click', function () {
                 var preset = trigger.getAttribute('data-open-verify') || '';
-                verifyModal.classList.add('is-open');
-                document.body.style.overflow = 'hidden';
+                openDialog('verify', verifyModal, !preset && vInput ? vInput : verifyModal.querySelector('[data-close-verify]'));
                 runLookup(preset);
-                if (!preset && vInput) vInput.focus();
             });
         });
 
@@ -646,6 +697,7 @@
         verifyModal.addEventListener('click', function (e) {
             if (e.target === verifyModal) closeVerify();
         });
+        document.addEventListener('keydown', function (e) { trapTab(e, verifyModal); });
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape' && verifyModal.classList.contains('is-open') && (!lightbox || !lightbox.classList.contains('is-open'))) {
                 closeVerify();

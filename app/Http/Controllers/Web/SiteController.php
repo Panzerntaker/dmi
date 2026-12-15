@@ -11,6 +11,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -261,6 +262,49 @@ class SiteController extends Controller
     public function privasi(): View
     {
         return view('site.privasi');
+    }
+
+    public function robots(): Response
+    {
+        $appUrl = rtrim((string) config('app.url'), '/');
+        $body = "User-agent: *\nDisallow:\nSitemap: {$appUrl}/sitemap.xml\n";
+
+        return response($body, 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Cache-Control' => 'public, max-age=3600',
+        ]);
+    }
+
+    public function sitemap(): Response
+    {
+        $base = rtrim((string) config('app.url'), '/');
+        $lines = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        ];
+        $url = static function (string $path, ?string $lastmod = null) use ($base): string {
+            $loc = e($base.$path);
+            $mod = $lastmod === null ? '' : '<lastmod>'.$lastmod.'</lastmod>';
+
+            return '<url><loc>'.$loc.'</loc>'.$mod.'</url>';
+        };
+        $lines[] = $url('/');
+        $lines[] = $url('/katalog');
+        foreach ($this->cachedActivePrograms() as $program) {
+            $lastmod = $program->updated_at === null
+                ? null
+                : $program->updated_at->toAtomString();
+            $lines[] = $url('/katalog/'.$program->id, $lastmod);
+        }
+        $lines[] = $url('/kontak');
+        $lines[] = $url('/privasi');
+        $lines[] = $url('/ketentuan');
+        $lines[] = '</urlset>';
+
+        return response(implode("\n", $lines)."\n", 200, [
+            'Content-Type' => 'application/xml; charset=UTF-8',
+            'Cache-Control' => 'public, max-age=3600',
+        ]);
     }
 
     public function ketentuan(): View

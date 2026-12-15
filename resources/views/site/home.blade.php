@@ -2,6 +2,26 @@
 
 @section('title', 'PT. Dharma Masagi Indonesia')
 
+@section('ldjson')
+@php
+    $ldOrg = [
+        '@context' => 'https://schema.org',
+        '@type' => 'Organization',
+        'name' => $dmi['name'],
+        'legalName' => $dmi['name'],
+        'url' => rtrim((string) config('app.url'), '/').'/',
+        'logo' => rtrim((string) config('app.url'), '/').'/images/dmi-brand-mark.png',
+        'email' => $dmi['contact']['email'],
+        'description' => $dmi['intro'],
+    ];
+    $ldJson = json_encode($ldOrg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
+@endphp
+@if($ldJson !== false)
+<script type="application/ld+json" nonce="@cspNonce">{!! $ldJson !!}</script>
+@endif
+@endsection
+
+
 @section('content')
 @php
     $dmi ??= config('dmi');
@@ -446,8 +466,11 @@
     </div>
 </section>
 
+@push('scripts')
 @include('partials.catalog-modals', ['programs' => $programs])
 @include('partials.verify-modal')
+@endpush
+
 @endsection
 
 @push('scripts')

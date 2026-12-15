@@ -2,6 +2,8 @@
 
 @section('title', 'Portal Akun & Pendaftaran · PT Dharma Masagi Indonesia')
 
+@section('robots', 'noindex, nofollow')
+
 @section('content')
 <section class="section section--plain">
     <div class="wrap" style="max-width:760px">
@@ -23,7 +25,7 @@
                     {{ $user->display_name ?: $user->email }}
                 </div>
                 <div style="font-size:13px;color:var(--ink-muted)">{{ $user->email }}</div>
-                <div class="mono" style="margin-top:6px;font-size:10.5px">
+                <div class="mono" style="margin-top:6px;font-size:12px">
                     {{ $isAdmin ? 'Administrator '.config('dmi.tuk') : 'Akun Peserta Terverifikasi' }}
                 </div>
             </div>

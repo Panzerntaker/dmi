@@ -9,6 +9,13 @@
     // syaratnya sendiri dengan `email OR uid`, sehingga tampilan "masuk sebagai
     // admin" bisa berbeda dari gerbang yang sebenarnya menolak.
     $isAdminUser = $user !== null && \App\Models\Admin::grantsAdmin($user);
+    // SEO Wave 42: URL absolut dari config('app.url') (bukan host request —
+    // host header palsu tak boleh mengotori canonical/og/sitemap). Halaman
+    // noindex (auth/verifikasi) tidak kebagian blok publik ini.
+    $seoBase = rtrim((string) config('app.url'), '/');
+    $seoPath = '/'.ltrim((string) request()->decodedPath(), '/');
+    $seoCanonical = $seoBase.($seoPath === '/' ? '/' : rtrim($seoPath, '/'));
+    $seoNoindex = view()->hasSection('robots') && str_contains((string) view()->yieldContent('robots'), 'noindex');
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -19,12 +26,24 @@
     @hasSection('robots')
         <meta name="robots" content="@yield('robots')">
     @endif
+    @unless($seoNoindex)
+    <link rel="canonical" href="{{ $seoCanonical }}">
+    <meta property="og:type" content="@yield('og_type', 'website')">
+    <meta property="og:site_name" content="{{ $dmi['short'] }}">
+    <meta property="og:locale" content="id_ID">
+    <meta property="og:title" content="@yield('title', $dmi['name'])">
+    <meta property="og:description" content="@yield('description', $dmi['intro'])">
+    <meta property="og:url" content="{{ $seoCanonical }}">
+    <meta property="og:image" content="{{ $seoBase }}/images/dmi-brand-mark.png">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="@yield('title', $dmi['name'])">
+    <meta name="twitter:description" content="@yield('description', $dmi['intro'])">
+    @endunless
     <title>@yield('title', $dmi['name'])</title>
     <link rel="icon" href="{{ asset('images/dmi-brand-mark.png') }}" type="image/png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" >
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"></noscript>
     <script src="{{ asset('js/theme.js') }}?v={{ filemtime(public_path('js/theme.js')) }}"></script>
     <link rel="stylesheet" href="{{ asset('css/dmi.css') }}?v={{ filemtime(public_path('css/dmi.css')) }}">
     <script type="speculationrules" nonce="@cspNonce">
@@ -63,6 +82,7 @@
         ]
     }
     </script>
+@yield('ldjson')
 </head>
 <body>
 <a class="skip-link" href="#konten">Langsung ke konten</a>

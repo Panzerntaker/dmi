@@ -84,7 +84,12 @@ class OrchWave30CatalogUiTest extends TestCase
         foreach (['/', '/katalog'] as $url) {
             $html = str_replace('\\/', '/', $this->get($url)->assertOk()->getContent());
             $this->assertStringContainsString('"url":"/katalog/bi-analyst"', $html, $url);
-            $this->assertStringNotContainsString('"url":"http', $html, $url.' tidak boleh memakai URL absolut di payload drawer.');
+            // URL absolut kini sah HANYA di blok ld+json (canonical root config);
+            // payload drawer tetap relatif — kontraknya dicek per blok JSON data.
+            $dataPos = strpos($html, 'id="dmi-programs-data"');
+            $this->assertNotFalse($dataPos, $url);
+            $dataBlock = substr($html, $dataPos, 30000);
+            $this->assertStringNotContainsString('"url":"http', $dataBlock, $url.' payload drawer tidak boleh URL absolut.');
         }
     }
 

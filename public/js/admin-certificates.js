@@ -212,7 +212,7 @@
             var lastRendered = null;
 
             function closeCertModal() {
-                // wave-17 H6: reset render terakhir agar unduh tidak memakai
+                // Reset render terakhir agar unduh tidak memakai
                 // sertifikat lama setelah modal dibuka lagi.
                 lastRendered = null;
                 if (modalImg) { modalImg.removeAttribute('src'); modalImg.style.display = 'none'; }
@@ -246,7 +246,7 @@
                     window.DmiCert.renderToWebp(cert).then(function (res) {
                         return window.DmiCert.downloadPdf(cert.certId, res.dataUrl);
                     }).catch(function () {
-                        // wave-17 H6: unduh gagal memberi feedback, bukan diam.
+                        // Unduh gagal memberi feedback, bukan diam.
                         btn.title = 'Gagal membuat PDF. Coba lagi.';
                     }).finally(function () {
                         btn.disabled = false;

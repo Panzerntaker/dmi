@@ -63,7 +63,7 @@
                 if (answer) answer.value = nonce;
                 finishSolve();
                 lockSubmit();
-                // W38 L-01b: guard capture theme.js sudah menandai _submitted
+                // Guard capture theme.js sudah menandai _submitted
                 // pada submit pra-solve; submit internal ini POST pertama yang
                 // nyata — lepas tanda agar tidak ditelan guard.
                 delete form.dataset._submitted;
@@ -98,7 +98,7 @@
                 if (pendingSubmit && form) {
                     pendingSubmit = false;
                     lockSubmit();
-                    // W38 L-01b: lepas tanda guard theme.js (sama seperti jalur sync).
+                    // Lepas tanda guard theme.js (sama seperti jalur sync).
                     delete form.dataset._submitted;
                     form.requestSubmit(pendingSubmitter || undefined);
                 }

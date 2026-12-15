@@ -84,8 +84,11 @@
     </div>
 </section>
 
+@push('scripts')
 @include('partials.catalog-modals', ['programs' => $programs])
 @include('partials.verify-modal')
+@endpush
+
 @endsection
 
 @push('scripts')

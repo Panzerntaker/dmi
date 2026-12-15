@@ -8,7 +8,7 @@
     }, true);
     document.addEventListener('submit', function (ev) {
         var form = ev.target;
-        // wave-17 H6, diperbaiki wave-18 L6-01: guard double-submit WAJIB
+        // Guard double-submit WAJIB
         // mencegah submit kedua, BUKAN men-disable submitter. Disable saat
         // capture menghilangkan name/value submitter bernama dari entry
         // list (bukti PoC Chromium lane 6: aksi=simpan hilang). Mencegah
@@ -39,7 +39,7 @@
         }
     }, true);
 
-// Tema (dmi_theme) — bersama untuk publik & panel admin (TODO100 M-2/M-3).
+// Tema (dmi_theme) — bersama untuk publik & panel admin.
 // Init kepala: harus sinkron sebelum stylesheet/paint agar tidak ada FOUC.
 (function () {
     try {

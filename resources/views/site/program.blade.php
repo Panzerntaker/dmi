@@ -3,6 +3,31 @@
 @section('title', $program->title.' · PT Dharma Masagi Indonesia')
 @section('description', \Illuminate\Support\Str::limit($program->outcome, 150))
 
+@section('og_type', 'article')
+
+@section('ldjson')
+@php
+    $ldProvider = [
+        '@type' => 'Organization',
+        'name' => config('dmi.name'),
+        'url' => rtrim((string) config('app.url'), '/').'/',
+    ];
+    $ldCourse = [
+        '@context' => 'https://schema.org',
+        '@type' => 'Course',
+        'name' => $program->title,
+        'description' => \Illuminate\Support\Str::limit($program->outcome, 300),
+        'provider' => $ldProvider,
+        'educationalCredentialAwarded' => $program->scheme_label,
+        'inLanguage' => 'id-ID',
+    ];
+    $ldJson = json_encode($ldCourse, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
+@endphp
+@if($ldJson !== false)
+<script type="application/ld+json" nonce="@cspNonce">{!! $ldJson !!}</script>
+@endif
+@endsection
+
 @section('content')
 <section class="section section--plain">
     <div class="wrap">

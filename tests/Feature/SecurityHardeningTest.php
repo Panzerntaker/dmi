@@ -27,7 +27,7 @@ class SecurityHardeningTest extends TestCase
         $this->assertStringContainsString("script-src 'self' 'nonce-", $csp);
         $this->assertStringNotContainsString("'unsafe-inline';", $csp);
         $this->assertStringNotContainsString("'unsafe-eval'", $csp);
-        $this->assertStringContainsString("connect-src 'self';", $csp);
+        $this->assertStringContainsString("connect-src 'self' https://challenges.cloudflare.com;", $csp);
 
         $html = $response->getContent();
         preg_match("/'nonce-([^']+)'/", $csp, $m);

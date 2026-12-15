@@ -261,7 +261,7 @@ class VerificationSecurityTest extends TestCase
 
         $this->assertStringContainsString("script-src 'self' 'nonce-", $csp);
         $this->assertStringContainsString('https://challenges.cloudflare.com', $csp);
-        $this->assertStringContainsString("connect-src 'self';", $csp);
+        $this->assertStringContainsString("connect-src 'self' https://challenges.cloudflare.com;", $csp);
         $this->assertStringContainsString("frame-src 'self' https://challenges.cloudflare.com", $csp);
     }
 

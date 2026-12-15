@@ -32,7 +32,7 @@
                 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:var(--ink-muted)">
                     <span>Coba contoh:</span>
                     @foreach ($dmi['verify_samples'] as $sampleId)
-                        <button type="button" class="sample-id" data-open-verify="{{ $sampleId }}" style="width:auto;height:30px;padding:0 10px;font-size:11.5px">
+                        <button type="button" class="sample-id" data-open-verify="{{ $sampleId }}" style="width:auto;height:30px;padding:0 10px;font-size:12px">
                             {{ $sampleId }}
                         </button>
                     @endforeach
@@ -47,7 +47,7 @@
         </div>
 
         <div class="dialog__foot">
-            <span style="font-size:11.5px;color:var(--ink-muted)">Validasi resmi {{ config('dmi.name') }}</span>
+            <span style="font-size:12px;color:var(--ink-muted)">Validasi resmi {{ config('dmi.name') }}</span>
             <button type="button" class="btn btn--ghost btn--sm" data-close-verify>Tutup</button>
         </div>
     </div>

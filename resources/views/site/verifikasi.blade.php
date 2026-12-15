@@ -312,9 +312,12 @@
     </div>
 </section>
 
-@include('partials.verify-modal')
 
 <script src="{{ asset('js/pow-boot.js') }}?v={{ filemtime(public_path('js/pow-boot.js')) }}" defer></script>
+@push('scripts')
+@include('partials.verify-modal')
+@endpush
+
 @endsection
 
 @push('scripts')

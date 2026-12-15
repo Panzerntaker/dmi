@@ -2,6 +2,8 @@
 
 @section('title', 'Masuk & Daftar Akun · PT Dharma Masagi Indonesia')
 
+@section('robots', 'noindex, nofollow')
+
 @section('content')
 @php
     $activeTab = old('_auth_tab', ($errors->has('name') || $errors->has('password_confirmation')) ? 'register' : ($initialTab ?? 'login'));

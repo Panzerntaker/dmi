@@ -2,6 +2,8 @@
 
 @section('title', 'Lupa Kata Sandi · PT Dharma Masagi Indonesia')
 
+@section('robots', 'noindex, nofollow')
+
 @section('content')
 <section class="section section--plain">
     <div class="wrap" style="max-width:480px">
