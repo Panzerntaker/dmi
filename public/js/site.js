@@ -182,12 +182,14 @@
         if (idx < 0) return;
         if (idx !== dialogStack.length - 1 && !opts.belowTop) return;
         var entry = dialogStack[idx];
-        var wasBottom = idx === 0;
         backdrop.classList.remove('is-open');
         dialogStack.splice(idx, 1);
-        if (!dialogStack.length && wasBottom) {
+        // Stack kosong: semua sibling halaman dibuka penuh tanpa kecuali.
+        // (Melewatkan elemen stack lama tidak cukup: dialog bertumpuk
+        // meng-inert sibling yang sama berkali-kali.)
+        if (!dialogStack.length) {
             document.body.style.overflow = '';
-            setSiblingsInert(entry.el, false);
+            document.querySelectorAll('header.site-header, #konten, footer.site-footer, .theme-fab').forEach(function (el) { el.inert = false; });
         }
         if (!opts.skipRestore) restoreFocus(entry);
         if (opts.carryPrev && dialogStack.length) {
