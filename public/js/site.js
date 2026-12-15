@@ -182,11 +182,12 @@
         if (idx < 0) return;
         if (idx !== dialogStack.length - 1 && !opts.belowTop) return;
         var entry = dialogStack[idx];
+        var wasBottom = idx === 0;
         backdrop.classList.remove('is-open');
         dialogStack.splice(idx, 1);
-        if (!dialogStack.length) {
+        if (!dialogStack.length && wasBottom) {
             document.body.style.overflow = '';
-            setSiblingsInert(backdrop, false);
+            setSiblingsInert(entry.el, false);
         }
         if (!opts.skipRestore) restoreFocus(entry);
         if (opts.carryPrev && dialogStack.length) {
