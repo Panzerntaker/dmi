@@ -165,11 +165,28 @@
         if (prev && prev.isConnected && !prev.disabled && !prev.closest('[inert]')) prev.focus({ preventScroll: true });
     };
     var openDialog = function (key, backdrop, preferred, onEscape) {
-        dialogStack.push({ key: key, el: backdrop, prevFocus: document.activeElement, onEscape: onEscape || null });
+        var existingIdx = -1;
+        for (var i = 0; i < dialogStack.length; i++) {
+            if (dialogStack[i].el === backdrop) { existingIdx = i; break; }
+        }
+        var isNew = existingIdx < 0;
+        var entry = isNew
+            ? { key: key, el: backdrop, prevFocus: document.activeElement, onEscape: onEscape || null }
+            : dialogStack.splice(existingIdx, 1)[0];
+        if (!isNew && onEscape) entry.onEscape = onEscape;
+        if (dialogStack.length) {
+            dialogStack[dialogStack.length - 1].el.inert = true;
+        }
+        dialogStack.push(entry);
+        backdrop.inert = false;
         backdrop.classList.add('is-open');
         document.body.style.overflow = 'hidden';
         setSiblingsInert(backdrop, true);
-        focusFirst(backdrop, preferred || backdrop.querySelector('[data-dialog-initial]'));
+        if (isNew) {
+            focusFirst(backdrop, preferred || backdrop.querySelector('[data-dialog-initial]'));
+        } else if (preferred && backdrop.contains(preferred) && !backdrop.contains(document.activeElement)) {
+            focusFirst(backdrop, preferred);
+        }
     };
     // Hanya dialog teratas yang boleh ditutup lewat jalur fokus; menutup dialog
     // di bawah dialog lain (mis. drawer -> register) memakai skipRestore+relokasi stack.
@@ -183,11 +200,13 @@
         if (idx !== dialogStack.length - 1 && !opts.belowTop) return;
         var entry = dialogStack[idx];
         backdrop.classList.remove('is-open');
+        backdrop.inert = false;
         dialogStack.splice(idx, 1);
-        // Stack kosong: semua sibling halaman dibuka penuh tanpa kecuali.
-        // (Melewatkan elemen stack lama tidak cukup: dialog bertumpuk
-        // meng-inert sibling yang sama berkali-kali.)
-        if (!dialogStack.length) {
+        // Stack kosong: semua sibling halaman dibuka penuh tanpa kecuali,
+        // dan dialog di bawah stack dibuka inert-nya sebelum restoreFocus.
+        if (dialogStack.length) {
+            dialogStack[dialogStack.length - 1].el.inert = false;
+        } else {
             document.body.style.overflow = '';
             document.querySelectorAll('header.site-header, #konten, footer.site-footer, .theme-fab').forEach(function (el) { el.inert = false; });
         }
@@ -342,10 +361,23 @@
             openDialog('drawer', drawerBackdrop, drawerBackdrop.querySelector('[data-close-drawer]'), drawerEscape);
         };
 
+        var drawerTriggerPrev = function () {
+            for (var i = dialogStack.length - 1; i >= 0; i--) {
+                if (dialogStack[i].el === drawerBackdrop) return dialogStack[i].prevFocus;
+            }
+            return null;
+        };
+        var inheritPrevFocus = function (backdrop, prev) {
+            if (!prev) return;
+            for (var i = dialogStack.length - 1; i >= 0; i--) {
+                if (dialogStack[i].el === backdrop) { dialogStack[i].prevFocus = prev; break; }
+            }
+        };
         var openRegisterModal = function () {
             if (!currentProgram) return;
             var p = currentProgram;
-            closeDrawer({ skipRestore: true, carryPrev: true });
+            var inheritedPrev = drawerTriggerPrev();
+            closeDrawer({ skipRestore: true });
 
             var subtitleEl = regBackdrop.querySelector('[data-reg-subtitle]');
             if (subtitleEl) {
@@ -362,6 +394,7 @@
             // tidak boleh crash menyentuh selector form yang null.
             if (!batchSel || !feesBox) {
                 openDialog('reg', regBackdrop, regBackdrop.querySelector('[data-close-reg]'), regEscape);
+                inheritPrevFocus(regBackdrop, inheritedPrev);
                 return;
             }
             var allClosed = p.batches && p.batches.length > 0 && p.batches.every(function (b) { return b.closed; });
@@ -401,6 +434,7 @@
             }
 
             openDialog('reg', regBackdrop, regBackdrop.querySelector('[data-close-reg]'), regEscape);
+            inheritPrevFocus(regBackdrop, inheritedPrev);
         };
 
         document.querySelectorAll('[data-open-syllabus]').forEach(function (btn) {
