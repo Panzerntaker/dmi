@@ -119,6 +119,18 @@ class OrchWave42SeoA11yTest extends TestCase
         $this->assertStringNotContainsString('font-size:10px', $siteJs);
         $this->assertStringNotContainsString('font-size:10.5px', $siteJs);
         $this->assertStringNotContainsString('font-size:11.5px', $siteJs);
+        // Dialog stack: helper tidak lagi terkurung blok katalog, Escape hanya
+        // menutup dialog teratas (lightbox di /verifikasi + tumpukan verify>lightbox).
+        $this->assertStringContainsString('var dialogStack = []', $siteJs);
+        $this->assertStringContainsString("if (idx !== dialogStack.length - 1 && !opts.belowTop) return;", $siteJs);
+        $this->assertStringContainsString('var top = dialogStack[dialogStack.length - 1];', $siteJs);
+        $marker = strpos($siteJs, 'var dialogStack = []');
+        $catalogGuard = strpos($siteJs, "if (programsDataEl && drawerBackdrop && regBackdrop) {");
+        $this->assertNotFalse($marker);
+        $this->assertNotFalse($catalogGuard);
+        $this->assertLessThan($catalogGuard, $marker, 'helper dialog harus sebelum guard katalog');
+        $this->assertStringNotContainsString('dialogPrev', $siteJs);
+        $this->assertSame(2, substr_count($siteJs, "document.addEventListener('keydown'"), 'hanya handler dialog terpusat + mobile nav');
     }
 
     private function cssOutsideCert(string $css): string
