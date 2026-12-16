@@ -87,9 +87,13 @@ class AuthController extends Controller
         $result = $this->auth->attemptLogin((string) $data['email'], (string) $data['password'], $request->ip());
 
         if ($result['status'] === 'locked') {
-            throw ValidationException::withMessages([
-                'email' => "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$result['minutes']} menit.",
-            ])->status(429);
+            $msg = "Akun ini terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam {$result['minutes']} menit.";
+            $retryAfter = max(60, ((int) $result['minutes']) * 60);
+
+            return response()->json([
+                'message' => $msg,
+                'errors' => ['email' => [$msg]],
+            ], 429)->header('Retry-After', (string) $retryAfter);
         }
 
         if ($result['status'] === 'disabled') {
@@ -282,9 +286,12 @@ class AuthController extends Controller
         }
 
         if (RateLimiter::tooManyAttempts($key, 3)) {
-            throw ValidationException::withMessages([
-                'email' => 'Permintaan pengiriman ulang terlalu sering. Coba lagi beberapa menit lagi.',
-            ])->status(429);
+            $msg = 'Permintaan pengiriman ulang terlalu sering. Coba lagi beberapa menit lagi.';
+
+            return response()->json([
+                'message' => $msg,
+                'errors' => ['email' => [$msg]],
+            ], 429)->header('Retry-After', (string) max(1, RateLimiter::availableIn($key)));
         }
 
         RateLimiter::hit($key, 300);
@@ -293,7 +300,7 @@ class AuthController extends Controller
             'sent' => response()->json(['message' => 'Tautan verifikasi email baru telah dikirim.']),
             'budget_exhausted' => response()->json([
                 'message' => 'Pengiriman email sedang penuh hari ini. Coba lagi besok atau hubungi admin admisi.',
-            ], 429),
+            ], 429)->header('Retry-After', '3600'),
             'send_failed' => response()->json([
                 'message' => 'Email verifikasi gagal dikirim. Coba lagi beberapa saat atau hubungi admin admisi.',
             ], 502),

@@ -229,5 +229,61 @@
         return out;
     }
 
-    global.DmiPow = { solve: solve, verify: verify };
+    var workerSeq = 0;
+    var solverVersion = (function () {
+        try {
+            var cs = global.document && global.document.currentScript;
+            var src = cs && cs.src ? String(cs.src) : '';
+            var m = src.match(/[?&]v=([0-9A-Za-z._-]+)/);
+            return m ? m[1] : '';
+        } catch (err) {
+            return '';
+        }
+    })();
+
+    /**
+     * Selesaikan PoW secara asinkron di Web Worker agar UI tetap responsif.
+     * Jatuh kembali ke solve() di main thread bila Worker gagal atau timeout.
+     */
+    function solveAsync(challenge, difficulty, callback) {
+        var done = typeof callback === 'function' ? callback : function () {};
+        var finished = false;
+        var timer = null;
+        var finish = function (nonce) {
+            if (finished) return;
+            finished = true;
+            if (timer !== null) {
+                global.clearTimeout(timer);
+                timer = null;
+            }
+            done(nonce || '');
+        };
+        if (typeof global.Worker === 'function' && typeof global.document !== 'undefined') {
+            try {
+                var seq = ++workerSeq;
+                var workerUrl = '/js/pow-worker.js' + (solverVersion ? '?v=' + encodeURIComponent(solverVersion) : '');
+                var worker = new global.Worker(workerUrl);
+                var fallback = function () {
+                    worker.terminate();
+                    global.setTimeout(function () { finish(solve(challenge, difficulty)); }, 0);
+                };
+                timer = global.setTimeout(fallback, 30000);
+                worker.addEventListener('message', function (event) {
+                    if (!event || !event.data || event.data.id !== seq) return;
+                    worker.terminate();
+                    finish(event.data.nonce || '');
+                });
+                worker.addEventListener('error', fallback);
+                worker.postMessage({ id: seq, challenge: challenge, difficulty: difficulty });
+                return;
+            } catch (err) {
+                // Fallback ke main thread di bawah.
+            }
+        }
+        global.setTimeout(function () {
+            finish(solve(challenge, difficulty));
+        }, 0);
+    }
+
+    global.DmiPow = { solve: solve, solveAsync: solveAsync, verify: verify };
 })(typeof window !== 'undefined' ? window : this);

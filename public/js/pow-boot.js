@@ -24,15 +24,21 @@
             return;
         }
 
-        window.setTimeout(function () {
-            var nonce = window.DmiPow.solve(challenge, difficulty);
+        var finish = function (nonce) {
             if (!nonce) {
                 if (status) status.textContent = 'Gagal menghitung bukti kerja. Muat ulang halaman.';
                 return;
             }
             if (answer) answer.value = nonce;
             if (status) status.textContent = 'Bukti kerja selesai. Klik Verifikasi untuk melanjutkan.';
-        }, 0);
+        };
+        if (typeof window.DmiPow.solveAsync === 'function') {
+            window.DmiPow.solveAsync(challenge, difficulty, finish);
+        } else {
+            window.setTimeout(function () {
+                finish(window.DmiPow.solve(challenge, difficulty));
+            }, 0);
+        }
     };
 
     boot();

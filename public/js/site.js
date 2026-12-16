@@ -572,8 +572,10 @@
         // Proof-of-work: hitung nonce SHA-256 di klien agar bot tidak bisa
         // menjawab tantangan tanpa biaya komputasi (dulu: soal aritmetika).
         var solveModalPow = function (challenge) {
+            var targetToken = challenge.token || '';
             var label = vChallengeBox.querySelector('span');
             var finish = function (nonce) {
+                if (modalChallengeState.challengeToken !== targetToken) return;
                 if (!nonce) {
                     if (label) label.textContent = 'Gagal menghitung bukti kerja. Muat ulang halaman.';
                     return;
@@ -585,9 +587,13 @@
                 if (label) label.textContent = 'Pemecah bukti kerja tidak termuat. Muat ulang halaman.';
                 return;
             }
-            window.setTimeout(function () {
-                finish(window.DmiPow.solve(challenge.challenge, challenge.difficulty));
-            }, 0);
+            if (typeof window.DmiPow.solveAsync === 'function') {
+                window.DmiPow.solveAsync(challenge.challenge, challenge.difficulty, finish);
+            } else {
+                window.setTimeout(function () {
+                    finish(window.DmiPow.solve(challenge.challenge, challenge.difficulty));
+                }, 0);
+            }
         };
 
         var closeVerify = function () {

@@ -15,8 +15,27 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
-        health: '/up',
         apiPrefix: 'api',
+        then: function (): void {
+            // Terpisah dari grup `web` agar probe /up tidak membuat sesi/cookie atau memicu auth/CSRF.
+            \Illuminate\Support\Facades\Route::get('/up', function (): \Illuminate\Http\Response {
+                try {
+                    \Illuminate\Support\Facades\DB::connection()->getPdo();
+                } catch (\Throwable) {
+                    return response('unavailable', 503, [
+                        'Content-Type' => 'text/plain; charset=utf-8',
+                        'Cache-Control' => 'no-store, private',
+                        'X-Robots-Tag' => 'noindex, nofollow',
+                    ]);
+                }
+
+                return response('ok', 200, [
+                    'Content-Type' => 'text/plain; charset=utf-8',
+                    'Cache-Control' => 'no-store, private',
+                    'X-Robots-Tag' => 'noindex, nofollow',
+                ]);
+            })->middleware('throttle:60,1')->name('up');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Paling luar: bisa menghapus header yang ditambahkan lapisan dalam.

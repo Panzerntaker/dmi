@@ -6,34 +6,58 @@
         var challenge = box.getAttribute('data-reg-pow-challenge') || '';
         var difficulty = parseInt(box.getAttribute('data-reg-pow-difficulty'), 10) || 0;
         var solved = false;
+        var solving = false;
+        var bootFailed = false;
         var pendingSubmit = false;
         var pendingSubmitter = null;
 
         var form = box.closest('form');
-        // Submit sebelum PoW selesai tidak boleh terkirim dengan answer kosong:
-        // tahan submit, selesaikan solver sinkron, lalu lanjutkan sekali.
-        if (form) {
-            var setSubmitDisabled = function (disabled) {
-                form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (btn) {
-                    btn.disabled = disabled;
-                });
-            };
-            var unlockSubmit = function () {
-                setSubmitDisabled(false);
-            };
-            var finishSolve = function () {
-                solved = true;
-                if (status) status.textContent = 'Verifikasi anti-bot selesai.';
+        var setSubmitDisabled = function (disabled) {
+            if (!form) return;
+            form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (btn) {
+                btn.disabled = disabled;
+            });
+        };
+        var unlockSubmit = function () { setSubmitDisabled(false); };
+        var lockSubmit = function () { setSubmitDisabled(true); };
+        var finishSolve = function (nonce) {
+            solving = false;
+            if (!nonce) {
+                pendingSubmit = false;
                 unlockSubmit();
-            };
-            var lockSubmit = function () {
-                setSubmitDisabled(true);
-            };
+                if (status) status.textContent = 'Gagal menghitung verifikasi. Muat ulang halaman.';
+                return;
+            }
+            if (answer) answer.value = nonce;
+            solved = true;
+            if (status) status.textContent = 'Verifikasi anti-bot selesai.';
+            unlockSubmit();
+            if (pendingSubmit && form) {
+                pendingSubmit = false;
+                lockSubmit();
+                // Guard capture theme.js sudah menandai _submitted
+                // pada submit pra-solve; submit internal ini POST pertama yang
+                // nyata — lepas tanda agar tidak ditelan guard.
+                delete form.dataset._submitted;
+                form.requestSubmit(pendingSubmitter || undefined);
+            }
+        };
+        var startSolve = function () {
+            if (solved || solving || !window.DmiPow) return;
+            solving = true;
+            if (typeof window.DmiPow.solveAsync === 'function') {
+                window.DmiPow.solveAsync(challenge, difficulty, finishSolve);
+            } else {
+                window.setTimeout(function () {
+                    finishSolve(window.DmiPow.solve(challenge, difficulty));
+                }, 0);
+            }
+        };
+
+        if (form) {
             lockSubmit();
             form.addEventListener('submit', function (event) {
                 if (solved) {
-                    // Klik ganda setelah solved: kunci submitter agar tidak
-                    // ada POST kedua yang ditolak 422 replay.
                     window.setTimeout(lockSubmit, 0);
                     return;
                 }
@@ -45,29 +69,16 @@
                     return;
                 }
                 event.preventDefault();
-                lockSubmit();
-                if (!window.DmiPow) {
-                    if (status) status.textContent = 'Menghitung verifikasi…';
-                    pendingSubmit = true;
+                if (!window.DmiPow && bootFailed) {
+                    unlockSubmit();
+                    if (status) status.textContent = 'Gagal memuat penghitung verifikasi. Muat ulang halaman.';
                     return;
                 }
+                lockSubmit();
                 pendingSubmit = true;
                 pendingSubmitter = event.submitter || null;
-                var nonce = window.DmiPow.solve(challenge, difficulty);
-                if (!nonce) {
-                    pendingSubmit = false;
-                    unlockSubmit();
-                    if (status) status.textContent = 'Gagal menghitung verifikasi. Muat ulang halaman.';
-                    return;
-                }
-                if (answer) answer.value = nonce;
-                finishSolve();
-                lockSubmit();
-                // Guard capture theme.js sudah menandai _submitted
-                // pada submit pra-solve; submit internal ini POST pertama yang
-                // nyata — lepas tanda agar tidak ditelan guard.
-                delete form.dataset._submitted;
-                form.requestSubmit(pendingSubmitter || undefined);
+                if (status) status.textContent = 'Menghitung verifikasi…';
+                startSolve();
             });
         }
 
@@ -77,32 +88,15 @@
                 waited += 100;
                 if (waited < 10000) {
                     window.setTimeout(boot, 100);
-                } else if (status) {
-                    status.textContent = 'Gagal memuat penghitung verifikasi. Muat ulang halaman.';
+                } else {
+                    bootFailed = true;
+                    pendingSubmit = false;
+                    unlockSubmit();
+                    if (status) status.textContent = 'Gagal memuat penghitung verifikasi. Muat ulang halaman.';
                 }
                 return;
             }
-            window.setTimeout(function () {
-                var nonce = window.DmiPow.solve(challenge, difficulty);
-                if (!nonce) {
-                    if (status) status.textContent = 'Gagal menghitung verifikasi. Muat ulang halaman.';
-                    return;
-                }
-                if (answer) answer.value = nonce;
-                if (typeof finishSolve === 'function') {
-                    finishSolve();
-                } else {
-                    solved = true;
-                    if (status) status.textContent = 'Verifikasi anti-bot selesai.';
-                }
-                if (pendingSubmit && form) {
-                    pendingSubmit = false;
-                    lockSubmit();
-                    // Lepas tanda guard theme.js (sama seperti jalur sync).
-                    delete form.dataset._submitted;
-                    form.requestSubmit(pendingSubmitter || undefined);
-                }
-            }, 0);
+            startSolve();
         };
         boot();
     });

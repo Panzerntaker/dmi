@@ -58,7 +58,7 @@ class CertificateController extends Controller
 
                 $payload['challenge'] = $this->security->makeFallbackChallenge($ip, $certId);
 
-                return response()->json($payload, 429);
+                return response()->json($payload, 429)->header('Retry-After', '60');
             }
 
             $this->security->clearMisses($ip);

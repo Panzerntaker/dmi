@@ -26,7 +26,7 @@
                 </div>
                 <div style="font-size:13px;color:var(--ink-muted)">{{ $user->email }}</div>
                 <div class="mono" style="margin-top:6px;font-size:12px">
-                    {{ $isAdmin ? 'Administrator '.config('dmi.tuk') : 'Akun Peserta Terverifikasi' }}
+                    {{ $isAdmin ? 'Administrator '.config('dmi.tuk') : ($user->hasVerifiedEmail() ? 'Akun Peserta Terverifikasi' : 'Akun Peserta · Email Belum Terverifikasi') }}
                 </div>
             </div>
 
