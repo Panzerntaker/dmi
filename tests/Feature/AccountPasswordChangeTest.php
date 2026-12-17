@@ -79,11 +79,11 @@ class AccountPasswordChangeTest extends TestCase
         $this->assertTrue(Hash::check(self::NEW_PASSWORD, $fresh->password), 'Kata sandi baru tidak tersimpan.');
         $this->assertFalse(Hash::check(self::CURRENT_PASSWORD, $fresh->password), 'Kata sandi lama masih berlaku.');
 
-        // Sesi yang dipakai untuk mengganti sandi harus tetap sah.
-        $this->actingAs($fresh)
-            ->get('/akun')
+        // Tanpa actingAs ulang: sesi yang sama harus tetap sah setelah cap
+        // hash diperbarui.
+        $this->get('/akun')
             ->assertOk()
-            ->assertSee($fresh->email);
+            ->assertSee($user->email);
     }
 
     public function test_flagged_user_can_change_password_and_flag_is_cleared(): void
@@ -163,13 +163,19 @@ class AccountPasswordChangeTest extends TestCase
         // ini dipasang manual ke grup web agar perilakunya terverifikasi.
         $this->app['router']->pushMiddlewareToGroup('web', EnsurePasswordChanged::class);
 
-        $flagged = $this->user(['must_change_password' => true]);
+        $flagged = $this->user(['must_change_password' => true, 'email_verified_at' => null]);
 
         // Halaman web terautentikasi di luar /akun harus dialihkan ke portal.
         $this->actingAs($flagged)
-            ->get('/email/verifikasi')
+            ->get('/katalog')
             ->assertRedirect(route('account'))
             ->assertSessionHas('status');
+
+        // Halaman verifikasi tidak boleh memantulkan redirect balik ke /akun
+        // (itu loop ketika verifikasi email sedang ditegakkan).
+        $this->actingAs($flagged)
+            ->get('/email/verifikasi')
+            ->assertOk();
 
         // Area akun tetap boleh diakses dan menampilkan panel ganti sandi
         // beserta peringatan wajib-ganti.
@@ -185,6 +191,79 @@ class AccountPasswordChangeTest extends TestCase
             ->assertRedirect(route('home'));
 
         $this->assertGuest();
+    }
+
+    public function test_flagged_unverified_user_is_not_looped_when_verification_is_enforced(): void
+    {
+        $this->app['router']->pushMiddlewareToGroup('web', EnsurePasswordChanged::class);
+        config([
+            'mail.delivery_configured' => true,
+            'app.url' => 'https://dharmasagi.example.com',
+        ]);
+
+        $flagged = $this->user(['must_change_password' => true, 'email_verified_at' => null]);
+
+        // /akun diarahkan middleware verifikasi ke halaman verifikasi...
+        $this->actingAs($flagged)
+            ->get('/akun')
+            ->assertRedirect(route('verification.notice'));
+
+        // ...dan halaman verifikasi harus terbuka, bukan memantul ke /akun.
+        $this->actingAs($flagged)
+            ->get('/email/verifikasi')
+            ->assertOk()
+            ->assertSee('Verifikasi Email');
+    }
+
+    public function test_flagged_user_cannot_login_via_api_until_password_changed(): void
+    {
+        $user = $this->user(['must_change_password' => true]);
+
+        $this->postJson('/api/auth/login', [
+            'email' => $user->email,
+            'password' => self::CURRENT_PASSWORD,
+        ])
+            ->assertStatus(403)
+            ->assertJsonPath('mustChangePassword', true);
+
+        $this->assertSame(
+            0,
+            DB::table('personal_access_tokens')->where('tokenable_id', $user->id)->count(),
+            'API tidak boleh menerbitkan token untuk sandi sementara.'
+        );
+
+        // Jalur web tetap boleh login agar pengguna dapat membuka /akun/sandi.
+        $this->post('/masuk', [
+            'email' => $user->email,
+            'password' => self::CURRENT_PASSWORD,
+        ])->assertRedirect(route('account'));
+
+        $this->actingAs($user->fresh())
+            ->patch('/akun/sandi', $this->payload(self::CURRENT_PASSWORD, self::NEW_PASSWORD))
+            ->assertSessionHasNoErrors();
+
+        $this->postJson('/api/auth/login', [
+            'email' => $user->email,
+            'password' => self::NEW_PASSWORD,
+        ])
+            ->assertOk()
+            ->assertJsonStructure(['user', 'token']);
+    }
+
+    public function test_password_reset_clears_must_change_password(): void
+    {
+        $user = $this->user(['must_change_password' => true]);
+        $token = \Illuminate\Support\Facades\Password::broker()->createToken($user);
+
+        $this->postJson('/api/auth/reset-password', [
+            'token' => $token,
+            'email' => $user->email,
+            'password' => self::NEW_PASSWORD,
+            'password_confirmation' => self::NEW_PASSWORD,
+        ])->assertOk();
+
+        $this->assertFalse($user->fresh()->must_change_password);
+        $this->assertTrue(Hash::check(self::NEW_PASSWORD, $user->fresh()->password));
     }
 
     public function test_unflagged_user_can_access_other_pages_with_middleware_active(): void

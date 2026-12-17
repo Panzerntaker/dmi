@@ -71,6 +71,8 @@ cd "$ROOT"
 # ekstensi wajib ada di PHP server SEBELUM migrate di langkah 4. Baca .env
 # server lewat ssh -- .env repo-lokal di-exclude dari rsync dan boleh beda.
 REMOTE_DB_CONN="$(ssh "$TARGET" "sed -n 's/^DB_CONNECTION=//p' '$DEST/.env' 2>/dev/null | tail -1 | tr -d ' \t\r\"'" || true)"
+REMOTE_DB_NAME="$(ssh "$TARGET" "sed -n 's/^DB_DATABASE=//p' '$DEST/.env' 2>/dev/null | tail -1 | tr -d ' \t\r\"'" || true)"
+[ -n "$REMOTE_DB_NAME" ] || REMOTE_DB_NAME="dharmasagi"
 if [ "$REMOTE_DB_CONN" = "mariadb" ] || [ "$REMOTE_DB_CONN" = "mysql" ]; then
     if ! ssh "$TARGET" "$PHP_BIN -m 2>/dev/null | grep -qi ^pdo_mysql$"; then
         die "DB_CONNECTION=$REMOTE_DB_CONN di server ($DEST/.env) tetapi ekstensi pdo_mysql tidak ada pada '$PHP_BIN' server — pasang paket php-mysql (mis. php8.3-mysql) lalu ulangi deploy"
@@ -179,7 +181,7 @@ say "0c. Pre-check migrasi + maintenance mode SEBELUM rsync (W38 N-02)"
 # Bandingkan berkas migrasi repo (WORK) dengan tabel `migrations` server.
 PENDING=0
 REPO_MIGRATIONS="$(find "$WORK/database/migrations" -maxdepth 1 -name '*.php' -printf '%f\n' | sed 's/\.php$//' | sort)"
-SERVER_MIGRATIONS="$(ssh "$TARGET" "mysql -N -B dharmasagi -e 'SELECT migration FROM migrations' 2>/dev/null | sort" || true)"
+SERVER_MIGRATIONS="$(ssh "$TARGET" "mysql -N -B '$REMOTE_DB_NAME' -e 'SELECT migration FROM migrations' 2>/dev/null | sort" || true)"
 if [ -z "$SERVER_MIGRATIONS" ]; then
     die "tidak bisa membaca tabel migrations di server — deploy dibatalkan sebelum menulis apa pun"
 fi
@@ -493,15 +495,21 @@ API="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'A
 UPCODE="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/up")"
 AUTHPING="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/api/better-auth/ping")"
 AUTHHEALTH="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' http://127.0.0.1:3011/health")"
+AUTH_ROUTES_FLAG="$(ssh "$TARGET" "sed -n 's/^BETTER_AUTH_ROUTES_ENABLED=//p' '$DEST/.env' 2>/dev/null | tail -1 | tr -d ' \t\r\"'" || true)"
+AUTH_ROUTES_FLAG="$(printf '%s' "$AUTH_ROUTES_FLAG" | tr '[:upper:]' '[:lower:]')"
+case "$AUTH_ROUTES_FLAG" in
+    true|1|yes|on) AUTH_ROUTES_EXPECTED="200" ;;
+    *) AUTH_ROUTES_EXPECTED="404" ;;
+esac
 note "GET /                  -> $STATUS"
 note "GET /api/programs      -> $API"
 note "GET /up                -> $UPCODE"
-note "GET /api/better-auth/ping -> $AUTHPING"
+note "GET /api/better-auth/ping -> $AUTHPING (flag=${AUTH_ROUTES_FLAG:-<unset>}, diharapkan $AUTH_ROUTES_EXPECTED)"
 note "GET :3011/health       -> $AUTHHEALTH"
 [ "$STATUS" = "200" ] || die "halaman utama mengembalikan $STATUS"
 [ "$API" = "200" ]    || die "/api/programs mengembalikan $API"
 [ "$UPCODE" = "200" ] || die "/up mengembalikan $UPCODE"
-[ "$AUTHPING" = "200" ] || die "/api/better-auth/ping mengembalikan $AUTHPING"
+[ "$AUTHPING" = "$AUTH_ROUTES_EXPECTED" ] || die "/api/better-auth/ping mengembalikan $AUTHPING (diharapkan $AUTH_ROUTES_EXPECTED; BETTER_AUTH_ROUTES_ENABLED=${AUTH_ROUTES_FLAG:-<unset>})"
 [ "$AUTHHEALTH" = "200" ] || die "auth-service /health mengembalikan $AUTHHEALTH"
 for svc in php8.3-fpm nginx mariadb dmi-tunnel dmi-queue-worker dmi-scheduler.timer dmi-auth; do
     state="$(ssh "$TARGET" "systemctl is-active '$svc' 2>/dev/null || echo tidak-aktif")"

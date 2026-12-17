@@ -322,7 +322,9 @@ final class RegistrationIntakeService
     private function assertNoActivePhoneDuplicate(Program $program, string $phoneNorm): void
     {
         if ($phoneNorm === '') {
-            return;
+            throw ValidationException::withMessages([
+                'phone' => 'Nomor telepon tidak valid. Masukkan nomor dengan minimal 8 digit angka.',
+            ]);
         }
 
         $duplicate = Registration::query()

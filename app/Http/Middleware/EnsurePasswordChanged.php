@@ -41,13 +41,24 @@ class EnsurePasswordChanged
 
     /**
      * Area yang tetap boleh dipakai agar pengguna bisa mengganti sandi
-     * (termasuk logout): /akun, /akun/*, /keluar, atau nama rutenya.
+     * (termasuk logout) dan, bila verifikasi email sedang ditegakkan,
+     * menyelesaikan verifikasi tanpa terjebak loop redirect /akun <-> /email.
      */
     private function allowed(Request $request): bool
     {
-        return $request->routeIs('account', 'account.password', 'account.cancel', 'account.link', 'logout')
+        return $request->routeIs(
+            'account',
+            'account.password',
+            'account.cancel',
+            'account.link',
+            'logout',
+            'verification.notice',
+            'verification.verify',
+            'verification.send'
+        )
             || $request->is('akun')
             || $request->is('akun/*')
-            || $request->is('keluar');
+            || $request->is('keluar')
+            || $request->is('email/*');
     }
 }

@@ -16,7 +16,11 @@
             while (payload.length % 4) payload += '=';
             var decoded = JSON.parse(atob(payload));
             var exp = parseInt(decoded && decoded.exp, 10);
-            return exp > 0 ? exp * 1000 : 0;
+            var iat = parseInt(decoded && decoded.iat, 10);
+            // U-01: jangan bandingkan epoch server dengan jam klien (bisa maju/
+            // mundur). Pakai TTL exp-iat lalu jadikan waktu lokal.
+            if (exp > 0 && iat > 0 && exp > iat) return Date.now() + (exp - iat) * 1000;
+            return exp > 0 ? Date.now() + DEFAULT_TTL_MS : 0;
         } catch (e) {
             return 0;
         }
@@ -39,6 +43,7 @@
         var bootFailed = false;
         var pendingSubmit = false;
         var pendingSubmitter = null;
+        var pendingProgramId = null;
         var refreshing = false;
         var refreshTimer = null;
         var bootTimer = null;
@@ -46,12 +51,52 @@
         var waited = 0;
 
         var form = box.closest('form');
+        var programInput = form ? form.querySelector('[data-reg-program-id]') : null;
         var errorBox = form ? form.querySelector('[data-reg-pow-error]') : null;
         var lockedButtons = [];
 
         var setStatus = function (text) {
             if (status) status.textContent = text;
         };
+        // Turnstile: reset widget di tempat, jangan reload halaman yang
+        // menghapus isian formulir pendaftaran.
+        var resetTurnstileWidget = function () {
+            if (window.turnstile && typeof window.turnstile.reset === 'function') {
+                var widget = box.querySelector('.cf-turnstile');
+                if (widget) {
+                    try {
+                        window.turnstile.reset(widget);
+                        setStatus('Menyelesaikan verifikasi keamanan…');
+                        return true;
+                    } catch (e) {
+                        // lanjut ke reload sebagai fallback
+                    }
+                }
+            }
+            return false;
+        };
+        // Modal ditutup/diganti program: batalkan submit tertunda dan solver
+        // yang masih berjalan agar tidak mengirim jawaban ke form yang salah.
+        var cancelPending = function () {
+            if (!pendingSubmit && !solving && !solved) return;
+            pendingSubmit = false;
+            pendingSubmitter = null;
+            pendingProgramId = null;
+            solveGeneration += 1;
+            solving = false;
+            solved = false;
+            if (answer) answer.value = '';
+            clearSubmitMarker();
+            unlockSubmit();
+        };
+        document.addEventListener('dmi:register-modal-closed', cancelPending);
+        document.addEventListener('dmi:register-modal-opening', function () {
+            cancelPending();
+            if (mode === 'pow') {
+                setStatus('Menghitung verifikasi…');
+                boot();
+            }
+        });
         // Saat submit pra-solve, guard capture theme.js menandai _submitted.
         // Bila penyelesaian/refresh gagal, tanda itu harus dilepas agar klik
         // submit berikutnya tidak ditelan guard.
@@ -101,9 +146,21 @@
             solved = true;
             setStatus('Verifikasi anti-bot selesai.');
             if (pendingSubmit && form) {
+                // Modal bisa ditutup/diganti program saat solver masih berjalan;
+                // jangan pernah auto-submit jawaban lama ke program lain.
+                if (programInput && programInput.value !== pendingProgramId) {
+                    pendingSubmit = false;
+                    pendingSubmitter = null;
+                    pendingProgramId = null;
+                    unlockSubmit();
+                    return;
+                }
                 // Token bisa saja kedaluwarsa selama proses solving; jangan
                 // pernah mengirim jawaban untuk token yang sudah mati.
                 if (isExpired()) {
+                    pendingSubmit = false;
+                    pendingSubmitter = null;
+                    pendingProgramId = null;
                     setStatus('Verifikasi kedaluwarsa. Memuat ulang CAPTCHA…');
                     refreshChallenge();
                     return;
@@ -111,6 +168,7 @@
                 pendingSubmit = false;
                 var submitter = pendingSubmitter;
                 pendingSubmitter = null;
+                pendingProgramId = null;
                 lockSubmit();
                 // Guard capture theme.js sudah menandai _submitted
                 // pada submit pra-solve; submit internal ini POST pertama yang
@@ -167,6 +225,7 @@
 
         var refreshChallenge = function () {
             if (mode === 'turnstile') {
+                if (resetTurnstileWidget()) return;
                 window.location.reload();
                 return;
             }
@@ -278,6 +337,7 @@
         if (refreshButton) {
             refreshButton.addEventListener('click', function () {
                 if (mode === 'turnstile') {
+                    if (resetTurnstileWidget()) return;
                     window.location.reload();
                     return;
                 }
@@ -297,6 +357,9 @@
                     return;
                 }
                 if (pendingSubmit) {
+                    // Solver masih berjalan: tahan submit native agar tidak
+                    // mengirim token/jawaban kosong sebelum PoW selesai.
+                    event.preventDefault();
                     return;
                 }
                 if (!expired && answer && answer.value !== '') {
@@ -313,6 +376,7 @@
                 lockSubmit();
                 pendingSubmit = true;
                 pendingSubmitter = event.submitter || null;
+                pendingProgramId = programInput ? programInput.value : null;
                 if (expired) {
                     setStatus('Verifikasi kedaluwarsa. Memuat ulang CAPTCHA…');
                     refreshChallenge();

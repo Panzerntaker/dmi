@@ -104,11 +104,19 @@ class Admin extends Model
 
     /**
      * Ada Super Admin eksplisit di DB (flag true) atau config yang benar-benar
-     * menunjuk baris allowlist? Baris yatim bootstrap tidak dihitung.
+     * menunjuk akun admin aktif? Baris yatim (uid tanpa users admin aktif)
+     * tidak dihitung, demikian pula bari yatim bootstrap. Tanpa akun nyata
+     * yang bisa memakai hak ini, fallback tetap dianggap belum ada Super
+     * Admin agar seluruh allowlist tidak terkunci.
      */
     public static function hasExplicitSuperAdmin(): bool
     {
-        if (static::query()->where('is_super_admin', true)->exists()) {
+        $activeAdminUids = User::query()
+            ->where('role', User::ROLE_ADMIN)
+            ->whereNull('disabled_at')
+            ->select('uid');
+
+        if (static::query()->where('is_super_admin', true)->whereIn('uid', $activeAdminUids)->exists()) {
             return true;
         }
 
@@ -117,13 +125,32 @@ class Admin extends Model
             return false;
         }
 
-        foreach (static::query()->pluck('uid') as $uid) {
+        foreach (static::query()->whereIn('uid', $activeAdminUids)->pluck('uid') as $uid) {
             if (in_array(strtolower(trim((string) $uid)), $configured, true)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Apakah baris allowlist secara eksplisit dilindungi sebagai Super Admin
+     * (flag, uid bootstrap, atau uid di config)? Dipakai view/guard pencabutan.
+     * Sengaja tidak memakai fallback "belum ada Super Admin": baris biasa tetap
+     * dapat dicabut selama Super Admin eksplisit sudah ada.
+     */
+    public static function isExplicitSuperAdminRow(self $row): bool
+    {
+        $uid = strtolower(trim((string) $row->uid));
+
+        if ($uid === '') {
+            return false;
+        }
+
+        return $uid === 'super-admin-bootstrap'
+            || (bool) $row->getAttribute('is_super_admin')
+            || in_array($uid, static::configuredSuperAdminUids(), true);
     }
 
     /**

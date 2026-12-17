@@ -6,7 +6,7 @@
     <meta name="robots" content="noindex, nofollow">
     <title>@yield('title', 'Terjadi Gangguan') — {{ config('dmi.short', 'Dharma Masagi') }}</title>
     <link rel="icon" type="image/png" href="{{ asset('images/dmi-brand-mark.png') }}">
-    <link rel="stylesheet" href="{{ asset('css/dmi.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/dmi.css') }}?v={{ filemtime(public_path('css/dmi.css')) }}">
     {{-- Gaya halaman galat berdiri sendiri: tidak bergantung pada database,
          sesi, auth, maupun layout situs. Inline style diizinkan CSP saat ini
          (style-src 'self' 'unsafe-inline'); tidak ada font eksternal. --}}

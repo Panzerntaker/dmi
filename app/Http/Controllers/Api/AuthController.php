@@ -113,6 +113,17 @@ class AuthController extends Controller
         /** @var User $user */
         $user = $result['user'];
 
+        // S-03: kata sandi sementara dari admin tidak boleh ditukar menjadi
+        // token API sebelum pengguna menggantinya lewat portal akun. Jalur web
+        // tetap boleh login agar bisa membuka /akun/sandi; API tidak punya
+        // endpoint ganti sandi, jadi tolak dengan pesan yang jelas.
+        if ($user->mustChangePassword()) {
+            return response()->json([
+                'message' => 'Kata sandi sementara harus diganti melalui portal akun (/akun/sandi) sebelum akun dapat memakai API.',
+                'mustChangePassword' => true,
+            ], 403);
+        }
+
         // Sinkronkan peran dari allowlist admin (uid) agar pencabutan akses
         // langsung berlaku.
         $this->auth->syncAdminRole($user);

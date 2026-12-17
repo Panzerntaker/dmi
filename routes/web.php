@@ -92,7 +92,7 @@ Route::middleware('guest')->group(function (): void {
 // `throttle:auth`, bukan status login.
 //
 // Konsekuensi yang diinginkan: setelah kata sandi berganti, sesi lama harus
-// mati — dijaga `AuthenticateSession` (lihat bootstrap/app.php) yang
+// mati — dijaga `BindSessionToPassword` (lihat bootstrap/app.php) yang
 // membandingkan hash kata sandi di sesi dengan hash sekarang.
 Route::get('/reset-password/{token}', [AuthController::class, 'showResetForm'])->where('token', '[A-Za-z0-9\-]+')->name('password.reset');
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])
@@ -210,9 +210,12 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.
 
     Route::get('/pesan', [InquiryAdminController::class, 'inquiries'])->name('inquiries');
     Route::patch('/pesan/{id}', [InquiryAdminController::class, 'updateInquiry'])->where('id', '[A-Za-z0-9_\-]+')->name('inquiries.update');
-    Route::post('/akses', [AdminAccessController::class, 'storeAdmin'])->name('admins.store');
+    Route::post('/akses', [AdminAccessController::class, 'storeAdmin'])
+        ->middleware('throttle:admin-write')
+        ->name('admins.store');
     Route::delete('/akses/{uid}', [AdminAccessController::class, 'destroyAdmin'])
         ->where('uid', '[A-Za-z0-9_\-]+')
+        ->middleware('throttle:admin-write')
         ->name('admins.destroy');
     // Setel kata sandi sementara: jalur pemulihan saat reset lewat email mati.
     Route::post('/akses/sandi', [AdminAccessController::class, 'setTemporaryPassword'])

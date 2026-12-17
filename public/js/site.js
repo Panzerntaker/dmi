@@ -245,7 +245,10 @@
         var currentBatchIndex = 0;
 
         var closeDrawer = function (opts) { closeDialog('drawer', drawerBackdrop, opts); };
-        var closeReg = function () { closeDialog('reg', regBackdrop, {}); };
+        var closeReg = function () {
+            closeDialog('reg', regBackdrop, {});
+            document.dispatchEvent(new CustomEvent('dmi:register-modal-closed'));
+        };
         var drawerEscape = function () { closeDrawer(); };
         var regEscape = function () { closeReg(); };
 
@@ -375,6 +378,7 @@
         };
         var openRegisterModal = function () {
             if (!currentProgram) return;
+            document.dispatchEvent(new CustomEvent('dmi:register-modal-opening'));
             var p = currentProgram;
             var inheritedPrev = drawerTriggerPrev();
             closeDrawer({ skipRestore: true });

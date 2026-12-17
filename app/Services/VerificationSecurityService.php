@@ -415,6 +415,7 @@ class VerificationSecurityService
         $payload = $this->base64UrlEncode((string) json_encode([
             'c' => $challenge,
             'd' => $bits,
+            'iat' => time(),
             'exp' => time() + 600,
             'act' => self::REGISTRATION_ACTION,
             'uid' => sha1($userUid),
@@ -598,6 +599,7 @@ class VerificationSecurityService
         $payload = $this->base64UrlEncode((string) json_encode(array_filter([
             'c' => $challenge,
             'd' => $bits,
+            'iat' => time(),
             'exp' => time() + 600,
             'ip' => sha1($ip),
             'cert' => $cert,

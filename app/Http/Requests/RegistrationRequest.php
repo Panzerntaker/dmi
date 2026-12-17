@@ -46,7 +46,17 @@ final class RegistrationRequest extends FormRequest
                 new NotDisposableEmail,
                 new EmailDomainResolves,
             ],
-            'phone' => ['required', 'string', 'min:8', 'max:20', 'regex:/^[0-9+()\-\s]+$/'],
+            'phone' => [
+                'required', 'string', 'min:8', 'max:20', 'regex:/^[0-9+()\-\s]+$/',
+                // Form/API bisa mengirim delapan tanda hubung: lolos min:8 dan
+                // regex, tetapi normalizePhone() menghasilkan '' sehingga cek
+                // duplikat dilewati. Wajib ada digit nyata.
+                static function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (strlen((string) preg_replace('/\D+/', '', (string) $value)) < 8) {
+                        $fail('Nomor telepon harus berisi minimal 8 digit angka.');
+                    }
+                },
+            ],
             'affiliation' => ['required', Rule::in(Registration::AFFILIATIONS)],
             // UU PDP: persetujuan pemrosesan data wajib, bukan opsional.
             'consent' => ['accepted'],

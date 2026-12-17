@@ -146,6 +146,12 @@ class AdminController extends Controller
             ]);
         }
 
+        if (Admin::isExplicitSuperAdminRow($admin)) {
+            throw ValidationException::withMessages([
+                'uid' => 'Super Admin tidak dapat dicabut dari panel ini; turunkan lewat jalur pemulihan server (config/database).',
+            ]);
+        }
+
         DbRetry::run(fn () => DB::transaction(function () use ($admin, $current): void {
             $admin->delete();
 

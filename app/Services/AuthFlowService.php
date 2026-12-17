@@ -310,6 +310,7 @@ class AuthFlowService
                 $user->forceFill([
                     'password' => Hash::make($password),
                     'remember_token' => Str::random(60),
+                    'must_change_password' => false,
                 ])->save();
 
                 // Semua sesi lama dicabut: token yang bocor tidak lagi berlaku.

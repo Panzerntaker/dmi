@@ -161,6 +161,49 @@ class SuperAdminHierarchyTest extends TestCase
         $this->assertDatabaseMissing('admins', ['uid' => $target->uid]);
     }
 
+    public function test_orphan_bootstrap_flag_does_not_suppress_fallback_for_real_admins(): void
+    {
+        $real = $this->makeAdmin('admin.real@example.com', false);
+
+        // Baris yatim dengan flag true + uid bootstrap, tanpa user yang cocok.
+        Admin::create([
+            'uid' => 'super-admin-bootstrap',
+            'email' => 'orphan@example.com',
+            'label' => 'Orphan',
+            'added_by' => 'test',
+            'is_super_admin' => true,
+        ]);
+
+        $this->assertFalse(
+            Admin::hasExplicitSuperAdmin(),
+            'Baris yatim tidak boleh dihitung sebagai Super Admin eksplisit.'
+        );
+        $this->assertTrue(
+            Admin::isSuperAdmin($real),
+            'Admin nyata harus tetap mendapat fallback saat hanya ada Super Admin yatim.'
+        );
+    }
+
+    public function test_explicit_super_admin_cannot_be_revoked_via_web_or_api(): void
+    {
+        $superA = $this->makeAdmin('super.a@example.com', true);
+        $superB = $this->makeAdmin('super.b@example.com', true);
+
+        $this->actingAs($superA)
+            ->delete('/admin/akses/'.$superB->uid, ['current_password' => 'password'])
+            ->assertSessionHasErrors('admin');
+
+        $this->assertDatabaseHas('admins', ['uid' => $superB->uid, 'is_super_admin' => true]);
+        $this->assertSame(User::ROLE_ADMIN, $superB->fresh()->role);
+
+        $this->actingAs($superA, 'sanctum')
+            ->deleteJson('/api/admins/'.$superB->uid)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('uid');
+
+        $this->assertDatabaseHas('admins', ['uid' => $superB->uid, 'is_super_admin' => true]);
+    }
+
     public function test_non_super_admin_cannot_manage_allowlist(): void
     {
         $super = $this->makeAdmin('super.owner@example.com', true);

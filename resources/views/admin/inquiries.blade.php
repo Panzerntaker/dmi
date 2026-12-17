@@ -88,8 +88,7 @@
             <div style="display: grid; gap: 8px;">
                 @foreach($admins as $a)
                     @php
-                        $isSuperAdminRow = (bool) ($a->is_super_admin ?? false)
-                            || (string) $a->uid === 'super-admin-bootstrap';
+                        $isSuperAdminRow = \App\Models\Admin::isExplicitSuperAdminRow($a);
                         $isProtected = $isSuperAdminRow || (string) $a->uid === $currentUid;
                     @endphp
                     <div class="admin-allowlist-row">

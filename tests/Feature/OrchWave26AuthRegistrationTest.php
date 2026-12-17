@@ -167,6 +167,18 @@ class OrchWave26AuthRegistrationTest extends TestCase
         $this->assertSame($seatsBefore, (int) $batch->fresh()->seats);
     }
 
+    public function test_symbol_only_phone_is_rejected_before_intake(): void
+    {
+        $user = $this->account('tanpa.angka@gmail.com');
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/registrations', $this->payload($user->email, ['phone' => '--------']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('phone');
+
+        $this->assertSame(0, Registration::query()->count());
+    }
+
     public function test_admin_web_capacity_and_seats_are_separated(): void
     {
         $admin = User::factory()->admin()->create();

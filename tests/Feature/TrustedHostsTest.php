@@ -35,7 +35,7 @@ class TrustedHostsTest extends TestCase
 
         $this->assertIsArray($allowed);
 
-        foreach (['localhost', '127.0.0.1', '[::1]', '100.79.26.53'] as $host) {
+        foreach (['localhost', '127.0.0.1', '[::1]', '100.79.26.53', 'stb-print', '192.168.1.19'] as $host) {
             $this->assertContains($host, $allowed, "Host default {$host} harus diizinkan.");
         }
 
@@ -53,6 +53,8 @@ class TrustedHostsTest extends TestCase
             'localhost',
             '127.0.0.1',
             '100.79.26.53',
+            'stb-print',
+            '192.168.1.19',
             '[::1]',
             strtolower($appHost),
         ]));

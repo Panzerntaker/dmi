@@ -173,8 +173,7 @@ IP/email tidak mencegah satu akun terdaftar menghabiskan kuota (~1 email/menit).
 Saat anggaran habis, pengiriman dilewati dan UI menyatakan tidak tersedia.
 
 Konsekuensi bila belum diisi: reset kata sandi mandiri tetap mati dan aplikasi
-mengatakannya terus terang. Pemulihan akun lewat
-`POST /admin/akses/sandi` (panel admin, tercatat di audit_logs tanpa kata sandi).
+mengatakannya terus terang. Pemulihan akun lewat `POST /admin/akses/sandi` (panel admin; hanya Super Admin, wajib `current_password` step-up, tercatat di audit_logs tanpa kata sandi; target ditandai `must_change_password` dan wajib mengganti di `/akun/sandi`).
 
 ### APP_URL wajib domain publik
 
@@ -371,7 +370,7 @@ Catatan arsitektur: forgot-password dan verifikasi register **mengantrekan job k
 - **Gejala.** Forgot membalas pesan reset belum tersedia / `passwordResetAvailable=false` (API) padahal SMTP terkonfigurasi; email verifikasi register ikut berhenti. Satu jatah bersama di `App\Support\MailBudget` (`app/Support/MailBudget.php`, kunci `mail-budget:Y-m-d`) dipakai reset + verifikasi. Tidak ada baris `password_reset_tokens` baru dan tidak ada job baru.
 - **Cek.** `$b->used()` / `$b->remaining()` / `$b->limit()` via tinker. Kunci per tanggal aplikasi (timezone aplikasi UTC, `.env.example`), jadi jatah pulih saat tanggal UTC berganti.
 - **Tindakan.**
-  1. Akun mendesak: setel sandi sementara lewat panel admin `POST /admin/akses/sandi` (`routes/web.php`, `AdminAccessController::setTemporaryPassword`, teraudit di `audit_logs` tanpa kata sandi) — jangan menunggu budget.
+  1. Akun mendesak: setel sandi sementara lewat panel admin `POST /admin/akses/sandi` (`routes/web.php`, `AdminAccessController::setTemporaryPassword`, teraudit di `audit_logs` tanpa kata sandi; hanya Super Admin dan wajib `current_password`; pengguna wajib menggantinya di `/akun/sandi`) — jangan menunggu budget.
   2. Naikkan `MAIL_DAILY_BUDGET` di `.env` server **hanya di bawah batas keras provider** (Resend keras 100/hari — default 90 adalah margin pengaman; Brevo free 300/hari), lalu `config:clear`/`config:cache` + reload FPM.
   3. Pintasan darurat terakhir (menghapus pengaman, jangan rutin): `Cache::forget(app(\App\Support\MailBudget::class)->key())` via tinker, lalu pantau dashboard provider.
   4. Akar penyebab tersembunyi: reservasi hanya di-*refund* saat job diproses. Tanpa worker, percobaan menahan jatah sampai job diambil — periksa antrean `jobs` dan aktifkan worker (D.4).
@@ -406,7 +405,7 @@ Pesan UI seragam secara desain (anti-enumerasi); diagnosa dari sinyal server, be
 5. **Token dibuat?** Bila worker jalan, periksa `DB::table('password_reset_tokens')->where('email', '...')->exists()`. Tidak ada baris padahal job terproses: broker men-throttle pengiriman ulang diam-diam — tunggu sebelum meminta ulang.
 6. **SMTP/provider?** Cari exception di `storage/logs/laravel-*.log`; di dashboard provider pastikan event diterima (bukan bounce/spam — skenario C).
 7. **Sisi penerima.** Folder spam/promotions dan ejaan alamat.
-8. **Fallback.** `POST /admin/akses/sandi` untuk setel sandi sementara — tercatat di `audit_logs` tanpa kata sandi.
+8. **Fallback.** `POST /admin/akses/sandi` (hanya Super Admin, wajib `current_password`) untuk setel sandi sementara — tercatat di `audit_logs` tanpa kata sandi; target wajib mengganti di `/akun/sandi`.
 
 ## Perilaku keamanan server (jangan dilonggarkan)
 

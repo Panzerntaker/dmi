@@ -12,8 +12,11 @@
 |
 | Sumber host:
 |   - host APP_URL (hanya skema + host yang dipakai; path diabaikan)
-|   - default loopback/Tailscale: localhost, 127.0.0.1, [::1], 100.79.26.53
-|   - env TRUSTED_HOSTS (dipisah koma), mis. host Cloudflare tunnel publik
+|   - default loopback/Tailscale + alias nginx STB: localhost, 127.0.0.1,
+|     [::1], 100.79.26.53, stb-print, 192.168.1.19
+|   - env TRUSTED_HOSTS (dipisah koma), mis. host Cloudflare tunnel publik.
+|     Tunnel quick berubah tiap restart: perbarui env + config:cache, atau
+|     pakai named tunnel dengan host tetap.
 |
 | Tidak membutuhkan database. Bila config di-cache, jalankan ulang
 | `php artisan config:cache` setelah mengubah TRUSTED_HOSTS/APP_URL.
@@ -62,7 +65,11 @@ $add = static function (string $value) use (&$hosts, $parseHost): void {
     }
 };
 
-foreach (['localhost', '127.0.0.1', '[::1]', '100.79.26.53'] as $defaultHost) {
+// Host nginx/STB yang didokumentasikan ikut diizinkan: nama host LAN dan IP
+// LAN selain Tailscale. Tambahan publik (Cloudflare tunnel/domain) tetap
+// lewat TRUSTED_HOSTS; tunnel quick berubah tiap restart sehingga harus
+// diperbarui manual + config:cache.
+foreach (['localhost', '127.0.0.1', '[::1]', '100.79.26.53', 'stb-print', '192.168.1.19'] as $defaultHost) {
     $add($defaultHost);
 }
 

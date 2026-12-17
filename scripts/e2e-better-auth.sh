@@ -119,7 +119,7 @@ fi
 echo "better-auth health: $(curl -sS "$AUTH_BASE/health")"
 
 echo "== 2. Start Laravel DMI ($API_BASE) =="
-(cd "$LARAVEL_DIR/public" && export CORS_ALLOWED_ORIGINS="$ORIGIN" && exec php -S "127.0.0.1:${LARAVEL_PORT}" "$LARAVEL_DIR/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php") >"$TMP_DIR/laravel.log" 2>&1 &
+(cd "$LARAVEL_DIR/public" && export CORS_ALLOWED_ORIGINS="$ORIGIN" BETTER_AUTH_ROUTES_ENABLED=true && exec php -S "127.0.0.1:${LARAVEL_PORT}" "$LARAVEL_DIR/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php") >"$TMP_DIR/laravel.log" 2>&1 &
 LARAVEL_PID=$!
 if ! wait_for "$API_BASE/api/better-auth/ping"; then
   echo "Laravel gagal start / ping:" >&2

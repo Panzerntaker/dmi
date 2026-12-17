@@ -6,6 +6,7 @@
     // tantangan baru yang terikat certId.
     var box = document.querySelector('[data-pow-box]');
     if (!box) return;
+    var DEFAULT_TTL_MS = 10 * 60 * 1000;
     var status = box.querySelector('[data-pow-status]');
     var answer = box.querySelector('[data-pow-answer]');
     var tokenInput = box.querySelector('input[name="_challenge_token"]');
@@ -24,7 +25,11 @@
             while (payload.length % 4) payload += '=';
             var decoded = JSON.parse(atob(payload));
             var exp = parseInt(decoded && decoded.exp, 10);
-            return exp > 0 ? exp * 1000 : 0;
+            var iat = parseInt(decoded && decoded.iat, 10);
+            // U-01: TTL dari payload (exp-iat), bukan epoch server vs jam klien
+            // yang bisa berbeda beberapa menit dan membuat token tampak mati.
+            if (exp > 0 && iat > 0 && exp > iat) return Date.now() + (exp - iat) * 1000;
+            return exp > 0 ? Date.now() + DEFAULT_TTL_MS : 0;
         } catch (e) {
             return 0;
         }
