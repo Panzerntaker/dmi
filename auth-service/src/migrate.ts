@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { getMigrations } from "better-auth/db/migration";
-import { authDbDriver, authDbTarget, authOptions } from "./auth.ts";
+import { authDbTarget, authOptions } from "./auth.ts";
 import { closeAuthDatabase } from "./database.ts";
 
 try {
@@ -13,7 +13,7 @@ try {
     process.exitCode = 1;
   } else {
     await runMigrations();
-    console.log(`better-auth schema migrated (${authDbDriver}):`, authDbTarget);
+    console.log("better-auth schema migrated (mariadb):", authDbTarget);
   }
 } finally {
   await closeAuthDatabase();

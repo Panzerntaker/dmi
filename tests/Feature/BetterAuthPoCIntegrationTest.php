@@ -10,12 +10,35 @@ use Tests\TestCase;
 /**
  * Feature test PoC better-auth (additive, bukan pengganti auth Sanctum).
  *
- * Setiap test yang butuh service better-auth menyalakan instance sendiri di
- * port dinamis + SQLite sementara, lalu mematikannya di finally. Dengan begitu
- * test aman dijalankan paratest -p 4 (tidak berebut port 3011 / DB).
+ * Satu container MariaDB sementara dinyalakan per proses test (Docker,
+ * image mariadb:10.11) lalu dihapus setelah class selesai. Setiap test
+ * menyalakan service better-auth sendiri di port dinamis dan mematikannya di
+ * finally. Dengan begitu test aman dijalankan paratest -p 4 (tidak berebut
+ * port 3011 / DB). Bila Docker/MariaDB tidak tersedia, test gagal dengan
+ * pesan jelas. Untuk memakai server MariaDB yang sudah ada:
+ * BETTER_AUTH_TEST_USE_EXISTING_DB=1 + AUTH_DB_HOST/PORT/NAME/USER/PASSWORD.
  */
 class BetterAuthPoCIntegrationTest extends TestCase
 {
+    private static ?string $mariadbContainer = null;
+
+    /** @var array<string, string> */
+    private static array $mariadbEnv = [];
+
+    private static bool $shutdownRegistered = false;
+
+    public static function setUpBeforeClass(): void
+    {
+        parent::setUpBeforeClass();
+        self::ensureMariadb();
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        self::stopMariadb();
+        parent::tearDownAfterClass();
+    }
+
     public function test_ping_is_public(): void
     {
         $this->getJson('/api/better-auth/ping')
@@ -94,10 +117,8 @@ class BetterAuthPoCIntegrationTest extends TestCase
         mkdir($dir, 0700, true);
 
         try {
-            $env = array_merge(getenv() ?: [], [
+            $env = array_merge(getenv() ?: [], self::$mariadbEnv, [
                 'BETTER_AUTH_SECRET' => 'replace-with-openssl-rand-hex-32',
-                'AUTH_DB_DRIVER' => 'sqlite',
-                'AUTH_DB_PATH' => $dir.'/auth.sqlite',
                 'AUTH_OUTBOX_PATH' => $dir.'/outbox.jsonl',
             ]);
             $migrate = new Process(['node', '--import', 'tsx', 'src/migrate.ts'], $authDir, $env, null, 30);
@@ -112,6 +133,41 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $this->assertStringContainsString('BETTER_AUTH_SECRET=', $example);
         } finally {
             $this->removeDir($dir);
+        }
+    }
+
+    public function test_low_entropy_secret_is_rejected_at_startup(): void
+    {
+        $authDir = realpath(base_path('auth-service'));
+        $this->assertNotFalse($authDir);
+
+        $weakSecrets = [
+            '0123456789abcdef0123456789abcdef', // 32 char: terlalu pendek
+            '0123456789abcdef0123456789abcdef0123456789ab', // 44 char tetapi pola berulang/rangkaian
+            str_repeat('0123456789abcdef', 4), // 64 char tetapi periodik/rangkaian
+            str_repeat('a1b2c3d4e5f6', 3).'a1b2c3d4e5f', // 43 char, awalan blok berulang
+            str_repeat('a', 64), // karakter berulang
+            'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/', // rangkaian alfabet
+        ];
+
+        foreach ($weakSecrets as $index => $weakSecret) {
+            $dir = sys_get_temp_dir().'/dmi-better-auth-weak-secret-'.getmypid().'-'.$index.'-'.bin2hex(random_bytes(4));
+            mkdir($dir, 0700, true);
+
+            try {
+                $env = array_merge(getenv() ?: [], self::$mariadbEnv, [
+                    'BETTER_AUTH_SECRET' => $weakSecret,
+                    'AUTH_OUTBOX_PATH' => $dir.'/outbox.jsonl',
+                ]);
+                $migrate = new Process(['node', '--import', 'tsx', 'src/migrate.ts'], $authDir, $env, null, 30);
+                $migrate->run();
+                $output = $migrate->getOutput().$migrate->getErrorOutput();
+
+                $this->assertFalse($migrate->isSuccessful(), 'Secret lemah harus ditolak: '.$weakSecret);
+                $this->assertStringContainsString('BETTER_AUTH_SECRET', $output);
+            } finally {
+                $this->removeDir($dir);
+            }
         }
     }
 
@@ -325,7 +381,10 @@ class BetterAuthPoCIntegrationTest extends TestCase
         for ($i = 0; $i < 30; $i++) {
             $this->getJson('/api/better-auth/me')->assertUnauthorized();
         }
-        $this->getJson('/api/better-auth/me')->assertStatus(429);
+        $limited = $this->getJson('/api/better-auth/me')->assertStatus(429);
+        $this->assertSame('Terlalu banyak permintaan. Coba lagi nanti.', $limited->json('message'));
+        $this->assertStringNotContainsString('ThrottleRequestsException', (string) $limited->getContent());
+        $this->assertStringNotContainsString('/vendor/', (string) $limited->getContent());
     }
 
     public function test_ping_route_throttle_returns_429(): void
@@ -333,7 +392,10 @@ class BetterAuthPoCIntegrationTest extends TestCase
         for ($i = 0; $i < 60; $i++) {
             $this->getJson('/api/better-auth/ping')->assertOk();
         }
-        $this->getJson('/api/better-auth/ping')->assertStatus(429);
+        $limited = $this->getJson('/api/better-auth/ping')->assertStatus(429);
+        $this->assertSame('Terlalu banyak permintaan. Coba lagi nanti.', $limited->json('message'));
+        $this->assertStringNotContainsString('ThrottleRequestsException', (string) $limited->getContent());
+        $this->assertStringNotContainsString('/vendor/', (string) $limited->getContent());
     }
 
     public function test_service_down_fails_closed_with_503(): void
@@ -444,8 +506,7 @@ class BetterAuthPoCIntegrationTest extends TestCase
                 ->assertJsonPath('user.email', $email)
                 ->assertJsonPath('user.emailVerified', true);
 
-            // SEC-12: DB, outbox, folder hanya untuk user proses.
-            $this->assertSame(0600, fileperms($dir.'/auth.sqlite') & 0777);
+            // SEC-12: outbox dan folder hanya untuk user proses.
             $this->assertSame(0600, fileperms($dir.'/outbox.jsonl') & 0777);
             $this->assertSame(0700, fileperms($dir) & 0777);
 
@@ -552,8 +613,12 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $this->assertSame(400, $update(['name' => "A\x00B"])->status(), 'name NUL harus 400');
             $this->assertSame(400, $update(['name' => "\u{200B}\u{200B}"])->status(), 'name zero-width harus 400');
             $this->assertSame(400, $update(['name' => ['a']])->status(), 'name array harus 400 bukan 500');
+            $this->assertSame(400, $update(['name' => '<script>alert(1)</script>'])->status(), 'name HTML harus 400');
             $this->assertSame(400, $update(['image' => str_repeat('A', 60000)])->status(), 'image 60 KB harus 400');
             $this->assertSame(400, $update(['image' => 'javascript:alert(1)'])->status(), 'image javascript: harus 400');
+            $this->assertSame(400, $update(['image' => 'http://169.254.169.254/latest/meta-data/'])->status(), 'image HTTP metadata harus 400');
+            $this->assertSame(400, $update(['image' => 'https://169.254.169.254/latest/meta-data/'])->status(), 'image HTTPS IP metadata harus 400');
+            $this->assertSame(400, $update(['image' => 'https://localhost/a.png'])->status(), 'image localhost harus 400');
 
             $ok = $update(['name' => 'Nama Baru', 'image' => 'https://cdn.example.test/a.png']);
             $this->assertSame(200, $ok->status(), $ok->body());
@@ -572,7 +637,18 @@ class BetterAuthPoCIntegrationTest extends TestCase
 
             $this->assertSame(400, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', str_repeat('A', 60000))->status());
             $this->assertSame(400, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', 'javascript:alert(1)')->status());
+            $this->assertSame(400, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', 'http://169.254.169.254/latest/meta-data/')->status());
             $this->assertSame(200, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', 'https://cdn.example.test/b.png')->status());
+
+            $badName = Http::acceptJson()
+                ->asJson()
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/sign-up/email', [
+                    'email' => 'xss-'.Str::lower(Str::random(8)).'@gmail.com',
+                    'password' => 'SandiKuat123!',
+                    'name' => '<img src=x onerror=alert(1)>',
+                ]);
+            $this->assertSame(400, $badName->status(), 'name HTML saat sign-up harus 400');
         } finally {
             $this->stopAuthService($process, $dir);
         }
@@ -804,6 +880,75 @@ class BetterAuthPoCIntegrationTest extends TestCase
         }
     }
 
+    public function test_google_sign_in_social_returns_authorize_url_when_configured(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService([
+            'GOOGLE_CLIENT_ID' => 'test-google-client-id',
+            'GOOGLE_CLIENT_SECRET' => 'test-google-client-secret',
+        ]);
+
+        try {
+            $response = Http::acceptJson()
+                ->asJson()
+                ->withHeaders(['Origin' => (string) config('app.url')])
+                ->post($baseUrl.'/api/auth/sign-in/social', [
+                    'provider' => 'google',
+                    'callbackURL' => '/dashboard',
+                ]);
+
+            $this->assertSame(200, $response->status(), $response->body());
+            $this->assertTrue($response->json('redirect'));
+            $url = (string) $response->json('url');
+            $this->assertNotSame('', $url);
+            $this->assertStringNotContainsString('test-google-client-secret', $response->body());
+
+            $parts = parse_url($url);
+            $this->assertIsArray($parts);
+            $this->assertSame('https', $parts['scheme'] ?? null);
+            $this->assertSame('accounts.google.com', $parts['host'] ?? null);
+            $this->assertSame('/o/oauth2/v2/auth', $parts['path'] ?? null);
+
+            parse_str($parts['query'] ?? '', $query);
+            $expectedRedirect = $baseUrl.'/api/auth/callback/google';
+            $this->assertSame('test-google-client-id', $query['client_id'] ?? null);
+            $this->assertSame($expectedRedirect, $query['redirect_uri'] ?? null);
+            $this->assertStringContainsString('redirect_uri='.rawurlencode($expectedRedirect), $url);
+            $this->assertNotSame('', $query['state'] ?? '', 'URL Google harus memuat state OAuth');
+            $scope = (string) ($query['scope'] ?? '');
+            $this->assertStringContainsString('email', $scope);
+            $this->assertStringContainsString('profile', $scope);
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_google_sign_in_social_without_credentials_returns_clear_error(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService([
+            'GOOGLE_CLIENT_ID' => '',
+            'GOOGLE_CLIENT_SECRET' => '',
+        ]);
+
+        try {
+            $response = Http::acceptJson()
+                ->asJson()
+                ->withHeaders(['Origin' => (string) config('app.url')])
+                ->post($baseUrl.'/api/auth/sign-in/social', [
+                    'provider' => 'google',
+                    'callbackURL' => '/dashboard',
+                ]);
+
+            $this->assertSame(400, $response->status(), $response->body());
+            $this->assertSame('GOOGLE_NOT_CONFIGURED', $response->json('code'));
+            $this->assertStringContainsString('GOOGLE_CLIENT_ID', (string) $response->json('message'));
+
+            // Service tetap hidup (bukan crash 500).
+            $this->assertSame(200, Http::timeout(2)->get($baseUrl.'/health')->status());
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
     private function signUpViaService(string $baseUrl, string $email, string $password, string $name): \Illuminate\Http\Client\Response
     {
         return Http::acceptJson()
@@ -881,6 +1026,125 @@ class BetterAuthPoCIntegrationTest extends TestCase
         return $token;
     }
 
+    private static function ensureMariadb(): void
+    {
+        if (getenv('BETTER_AUTH_TEST_USE_EXISTING_DB') === '1' && getenv('AUTH_DB_HOST')) {
+            self::$mariadbEnv = [
+                'AUTH_DB_HOST' => (string) getenv('AUTH_DB_HOST'),
+                'AUTH_DB_PORT' => (string) (getenv('AUTH_DB_PORT') ?: '3306'),
+                'AUTH_DB_NAME' => (string) (getenv('AUTH_DB_NAME') ?: 'dharmasagi_auth'),
+                'AUTH_DB_USER' => (string) (getenv('AUTH_DB_USER') ?: 'dharmasagi_auth'),
+                'AUTH_DB_PASSWORD' => (string) (getenv('AUTH_DB_PASSWORD') ?: ''),
+            ];
+
+            return;
+        }
+
+        $docker = new Process(['docker', 'info']);
+        $docker->run();
+        if (! $docker->isSuccessful()) {
+            throw new \RuntimeException(
+                "Test better-auth butuh MariaDB, tetapi Docker tidak tersedia.\n".
+                "Jalankan Docker, atau set BETTER_AUTH_TEST_USE_EXISTING_DB=1 + AUTH_DB_HOST/PORT/NAME/USER/PASSWORD.\n".
+                $docker->getErrorOutput()
+            );
+        }
+
+        $image = (string) (getenv('BETTER_AUTH_TEST_MARIADB_IMAGE') ?: 'mariadb:10.11');
+        $port = self::findFreePort();
+        $name = 'dmi-auth-test-mariadb-'.getmypid().'-'.bin2hex(random_bytes(4));
+
+        $run = new Process([
+            'docker', 'run', '-d', '--rm', '--name', $name,
+            '-e', 'MARIADB_ROOT_PASSWORD=rootpw',
+            '-e', 'MARIADB_DATABASE=dharmasagi_auth',
+            '-e', 'MARIADB_USER=dharmasagi_auth',
+            '-e', 'MARIADB_PASSWORD=authpw',
+            '-p', "127.0.0.1:{$port}:3306",
+            $image,
+        ], null, null, null, 180);
+        $run->run();
+        if (! $run->isSuccessful()) {
+            throw new \RuntimeException(
+                "Container MariaDB test gagal start ({$image}):\n".
+                $run->getOutput().$run->getErrorOutput()
+            );
+        }
+        self::$mariadbContainer = $name;
+
+        $ready = false;
+        $deadline = microtime(true) + 90;
+        $lastError = '';
+        while (microtime(true) < $deadline) {
+            $probe = new Process(
+                ['docker', 'exec', $name, 'mariadb', '-udharmasagi_auth', '-pauthpw', '-Nse', 'SELECT 1'],
+                null,
+                null,
+                null,
+                5
+            );
+            $probe->run();
+            if ($probe->isSuccessful()) {
+                $ready = true;
+                break;
+            }
+            $lastError = trim($probe->getErrorOutput().$probe->getOutput());
+            usleep(500_000);
+        }
+
+        if (! $ready) {
+            $logs = new Process(['docker', 'logs', '--tail', '30', $name], null, null, null, 15);
+            $logs->run();
+            self::stopMariadb();
+            throw new \RuntimeException(
+                "MariaDB sementara ({$image}) tidak siap dalam 90 detik.\n".
+                $lastError."\n".$logs->getOutput().$logs->getErrorOutput()
+            );
+        }
+
+        self::$mariadbEnv = [
+            'AUTH_DB_HOST' => '127.0.0.1',
+            'AUTH_DB_PORT' => (string) $port,
+            'AUTH_DB_NAME' => 'dharmasagi_auth',
+            'AUTH_DB_USER' => 'dharmasagi_auth',
+            'AUTH_DB_PASSWORD' => 'authpw',
+        ];
+
+        if (! self::$shutdownRegistered) {
+            self::$shutdownRegistered = true;
+            register_shutdown_function(static function (): void {
+                self::stopMariadb();
+            });
+        }
+    }
+
+    private static function stopMariadb(): void
+    {
+        $name = self::$mariadbContainer;
+        self::$mariadbContainer = null;
+        if ($name === null) {
+            return;
+        }
+        $rm = new Process(['docker', 'rm', '-f', $name], null, null, null, 30);
+        $rm->run();
+    }
+
+    private static function findFreePort(): int
+    {
+        $sock = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+        if ($sock === false) {
+            throw new \RuntimeException("Gagal mencari port kosong: {$errstr}");
+        }
+        $name = stream_socket_get_name($sock, false);
+        fclose($sock);
+        $port = (int) substr((string) strrchr((string) $name, ':'), 1);
+        if ($port <= 0) {
+            throw new \RuntimeException("Port kosong tidak valid: {$name}");
+        }
+
+        return $port;
+    }
+
     /**
      * @return array{0: string, 1: Process, 2: string}
      */
@@ -892,15 +1156,12 @@ class BetterAuthPoCIntegrationTest extends TestCase
         $port = $this->freePort();
         $dir = sys_get_temp_dir().'/dmi-better-auth-'.getmypid().'-'.bin2hex(random_bytes(5));
         mkdir($dir, 0700, true);
-        $dbPath = $dir.'/auth.sqlite';
 
-        $env = array_merge(getenv() ?: [], [
+        $env = array_merge(getenv() ?: [], self::$mariadbEnv, [
             'PORT' => (string) $port,
-            'AUTH_DB_DRIVER' => 'sqlite',
             'BETTER_AUTH_URL' => 'http://127.0.0.1:'.$port,
             'LARAVEL_APP_URL' => (string) config('app.url'),
             'BETTER_AUTH_SECRET' => bin2hex(random_bytes(32)),
-            'AUTH_DB_PATH' => $dbPath,
             'AUTH_OUTBOX_PATH' => $dir.'/outbox.jsonl',
         ], $envOverrides);
 

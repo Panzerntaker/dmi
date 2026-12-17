@@ -39,22 +39,69 @@ try {
   // abaikan
 }
 
-const { database, driver: authDbDriver, target: authDbTarget } = await createAuthDatabase();
-export { authDbDriver, authDbTarget };
+const { database, target: authDbTarget } = await createAuthDatabase();
+export { authDbTarget };
 
 const secret = (process.env.BETTER_AUTH_SECRET || "").trim();
-const placeholderSecret =
+
+function secretHasLowEntropy(value: string): boolean {
+  const normalized = value.toLowerCase();
+
+  // Tolak secret yang merupakan awalan pengulangan blok pendek
+  // (mis. "abcabc..." atau blok 12 karakter yang diulang).
+  for (let period = 1; period <= normalized.length / 2; period += 1) {
+    let repeated = true;
+    for (let i = period; i < normalized.length; i += 1) {
+      if (normalized[i] !== normalized[i % period]) {
+        repeated = false;
+        break;
+      }
+    }
+    if (repeated) return true;
+  }
+
+  // Tolak rangkaian naik/turun yang panjang ("0123456789", "abcdef").
+  let ascending = 1;
+  let descending = 1;
+  for (let i = 1; i < normalized.length; i += 1) {
+    const delta = normalized.charCodeAt(i) - normalized.charCodeAt(i - 1);
+    ascending = delta === 1 ? ascending + 1 : 1;
+    descending = delta === -1 ? descending + 1 : 1;
+    if (ascending >= 6 || descending >= 6) return true;
+  }
+
+  // Secret acak 64-hex/43-base64 punya variasi karakter jauh di atas 12.
+  if (new Set(normalized).size < 12) return true;
+
+  // Pola/kata yang jelas dapat ditebak.
+  if (
+    /(0123456789|abcdef|qwerty|letmein|welcome|password|passw0rd|secret|changeme|admin|iloveyou)/i.test(
+      normalized
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+const secretIsHex = /^[0-9a-fA-F]+$/.test(secret);
+const minSecretLength = secretIsHex ? 64 : 43;
+const invalidSecret =
   !secret ||
-  secret.length < 32 ||
+  secret.length < minSecretLength ||
+  /\s/.test(secret) ||
   /^(replace[-_]?with|change[-_]?me|changeme|your[-_]?secret|placeholder|example|secret|password)/i.test(
     secret
   ) ||
   /(replace[-_]?with|change[-_]?me|placeholder|example)/i.test(secret) ||
-  /^([A-Za-z0-9])\1{31,}$/.test(secret);
-if (placeholderSecret) {
+  /^([A-Za-z0-9])\1{31,}$/.test(secret) ||
+  secretHasLowEntropy(secret);
+if (invalidSecret) {
   throw new Error(
-    "BETTER_AUTH_SECRET wajib di-set dengan nilai acak >= 32 karakter dan BUKAN placeholder. " +
-      "Salin .env.example -> .env lalu isi: openssl rand -hex 32"
+    "BETTER_AUTH_SECRET wajib di-set dengan nilai acak berentropi tinggi: 64+ karakter hex " +
+      "(openssl rand -hex 32) atau 43+ karakter base64/URL-safe (openssl rand -base64 32). " +
+      "Placeholder, pengulangan, dan rangkaian karakter yang mudah ditebak ditolak."
   );
 }
 
@@ -284,11 +331,54 @@ const trustedProxies = (process.env.BETTER_AUTH_TRUSTED_PROXIES || "")
   .map((proxy) => proxy.trim())
   .filter(Boolean);
 
+// Google OAuth opsional: aktif hanya bila client ID dan secret dua-duanya diisi.
+const googleClientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
+const googleClientSecret = (process.env.GOOGLE_CLIENT_SECRET || "").trim();
+const googleConfigured = Boolean(googleClientId && googleClientSecret);
+
+// Tanpa kredensial, endpoint social sign-in ditolak jelas (400), bukan crash.
+const requireGoogleConfiguredHook = createAuthMiddleware(async (ctx) => {
+  if (ctx.path !== "/sign-in/social") return;
+  const body = ctx.body as { provider?: unknown } | undefined;
+  if (body?.provider === "google" && !googleConfigured) {
+    throw APIError.from("BAD_REQUEST", {
+      message:
+        "Google sign-in belum dikonfigurasi: set GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET di auth-service/.env.",
+      code: "GOOGLE_NOT_CONFIGURED",
+    });
+  }
+});
+
+const beforeAuthHooks = createAuthMiddleware(async (ctx) => {
+  await passwordPolicyHook(ctx);
+  await requireGoogleConfiguredHook(ctx);
+});
+
 export const authOptions = {
   database,
   secret,
   baseURL,
   trustedOrigins,
+  // Google hanya terdaftar bila GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET diisi.
+  socialProviders: googleConfigured
+    ? {
+        google: {
+          clientId: googleClientId,
+          clientSecret: googleClientSecret,
+          // Google adalah sumber email_verified tepercaya; sesi baru hanya
+          // dibuat bila Google menyatakan email terverifikasi.
+          requireEmailVerification: true,
+        },
+      }
+    : {},
+  // Linking otomatis hanya bila email lokal DAN email Google terverifikasi
+  // (requireLocalEmailVerified + email_verified dari Google).
+  account: {
+    accountLinking: {
+      enabled: true,
+      requireLocalEmailVerified: true,
+    },
+  },
   emailAndPassword: {
     enabled: true,
     // SEC-09/OP-05: email wajib terverifikasi sebelum sign-in; response
@@ -328,7 +418,7 @@ export const authOptions = {
     expiresIn: 3600,
   },
   hooks: {
-    before: passwordPolicyHook,
+    before: beforeAuthHooks,
     after: revokeOtherSessionsHook,
   },
   rateLimit: {

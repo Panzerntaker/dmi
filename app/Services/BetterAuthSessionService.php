@@ -12,7 +12,7 @@ use RuntimeException;
  *
  * Token sesi dari sign-up/sign-in better-auth dikirim balik sebagai Bearer.
  * Plugin bearer better-auth menerjemahkannya menjadi sesi, lalu get-session
- * memverifikasi baris sesi di SQLite. Sign-out menghapus sesi sehingga token
+ * memverifikasi baris sesi di MariaDB. Sign-out menghapus sesi sehingga token
  * langsung ditolak.
  *
  * Kontrak hasil:

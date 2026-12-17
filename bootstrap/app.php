@@ -6,6 +6,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -143,6 +144,25 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             return null;
+        });
+
+        // R2-03: 429 dari middleware throttle tidak boleh membawa pesan/stack
+        // exception internal walau APP_DEBUG lokal true. Respons tetap JSON
+        // untuk API dan teks polos untuk web, dengan Retry-After apa adanya.
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
+            $headers = $e->getHeaders();
+            if (! array_key_exists('Retry-After', $headers)) {
+                $headers['Retry-After'] = '60';
+            }
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Terlalu banyak permintaan. Coba lagi nanti.',
+                ], $e->getStatusCode(), $headers);
+            }
+
+            return response('Terlalu banyak permintaan. Coba lagi nanti.', $e->getStatusCode(), $headers + [
+                'Content-Type' => 'text/plain; charset=utf-8',
+            ]);
         });
 
         $exceptions->render(function (NotFoundHttpException $e, Request $request) {

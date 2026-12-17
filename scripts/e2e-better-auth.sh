@@ -59,19 +59,15 @@ export BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-$(openssl rand -hex 32)}"
 export PORT="$AUTH_PORT"
 export BETTER_AUTH_URL="$AUTH_BASE"
 export LARAVEL_APP_URL="$ORIGIN"
-export AUTH_DB_DRIVER="${AUTH_DB_DRIVER:-mariadb}"
 export AUTH_OUTBOX_PATH="${AUTH_OUTBOX_PATH:-$TMP_DIR/outbox.jsonl}"
 
-# Default e2e memakai MariaDB (sama dengan infra). Bila AUTH_DB_* tidak
+# E2E hanya memakai MariaDB (sama dengan infra). Bila AUTH_DB_* tidak
 # diberikan dan Docker tersedia, script menyalakan MariaDB sementara dan
-# menghapusnya saat selesai. Untuk lokal tanpa Docker/MariaDB:
-#   AUTH_DB_DRIVER=sqlite bash scripts/e2e-better-auth.sh
-if [ "$AUTH_DB_DRIVER" = "sqlite" ]; then
-  export AUTH_DB_PATH="${AUTH_DB_PATH:-$TMP_DIR/auth.sqlite}"
-elif [ -z "${AUTH_DB_HOST:-}" ]; then
+# menghapusnya saat selesai.
+if [ -z "${AUTH_DB_HOST:-}" ]; then
   if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-    echo "ERROR: AUTH_DB_DRIVER=${AUTH_DB_DRIVER} tetapi AUTH_DB_HOST belum di-set dan Docker tidak tersedia." >&2
-    echo "       Set AUTH_DB_HOST/PORT/NAME/USER/PASSWORD, atau pakai AUTH_DB_DRIVER=sqlite untuk e2e lokal." >&2
+    echo "ERROR: AUTH_DB_HOST belum di-set dan Docker tidak tersedia." >&2
+    echo "       Set AUTH_DB_HOST/PORT/NAME/USER/PASSWORD ke MariaDB yang berjalan, atau aktifkan Docker." >&2
     exit 1
   fi
   MARIADB_PORT="$(python3 - <<'PY'

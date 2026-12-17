@@ -57,6 +57,8 @@ function isValidName(value: unknown): value is string {
   if (typeof value !== "string") return false;
   if (value.length === 0 || value.length > 200) return false;
   if (/[\u0000-\u001F\u007F]/.test(value)) return false; // control chars termasuk newline/tab/NUL
+  // R2-02: nama adalah teks murni; tolak markup agar tidak tersimpan sebagai HTML.
+  if (/[<>]/.test(value)) return false;
   // QA-12: tolak bidi/format yang bisa menyamarkan nama; nama yang hanya
   // berisi zero-width/spasi tidak dianggap terisi.
   if (/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/.test(value)) return false;
@@ -64,9 +66,22 @@ function isValidName(value: unknown): value is string {
   return value.trim().length > 0;
 }
 
-// QA-12: image profil hanya URL http(s) atau data:image base64 yang wajar;
-// batasi panjang agar update-user/sign-up tidak bisa menyimpan 60 KB di DB.
+// QA-12/R2-02: image profil hanya data:image base64 wajar atau URL HTTPS
+// publik. HTTP polos, IP literal, localhost/internal, dan kredensial URL
+// ditolak. Bila BETTER_AUTH_IMAGE_HOSTS diisi, host juga harus ada di allowlist
+// (entri ".example.com" berarti subdomain example.com).
 const MAX_IMAGE_CHARS = 2048;
+const imageHostAllowlist = (process.env.BETTER_AUTH_IMAGE_HOSTS || "")
+  .split(",")
+  .map((entry) => entry.trim().toLowerCase().replace(/\.$/, ""))
+  .filter(Boolean);
+
+function isAllowedImageHost(host: string): boolean {
+  if (imageHostAllowlist.length === 0) return true;
+  return imageHostAllowlist.some((allowed) =>
+    allowed.startsWith(".") ? host.endsWith(allowed) : host === allowed
+  );
+}
 
 function isValidImage(value: unknown): boolean {
   if (value === null || value === "") return true;
@@ -74,7 +89,31 @@ function isValidImage(value: unknown): boolean {
   if (value.length > MAX_IMAGE_CHARS) return false;
   if (/[\u0000-\u001F\u007F\s]/.test(value)) return false;
   if (/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) return true;
-  return /^https?:\/\/[^\s]+$/i.test(value);
+
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+  if (!parsed.hostname) return false;
+
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    !host.includes(".")
+  ) {
+    return false;
+  }
+  // URL parser menormalkan IPv4 desimal/oktal/hex ke bentuk dotted, tetapi
+  // tetap tolak literal IP (termasuk IPv6) agar metadata/internal tidak lolos.
+  if (host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
+  return isAllowedImageHost(host);
 }
 
 function validateAuthPayload(pathname: string, body: Buffer): { ok: true } | { ok: false; message: string } {
@@ -103,20 +142,20 @@ function validateAuthPayload(pathname: string, body: Buffer): { ok: true } | { o
   }
 
   if (isSignUp && !isValidName(payload.name)) {
-    return { ok: false, message: "Name wajib diisi, tanpa karakter kontrol, dan maksimal 200 karakter." };
+    return { ok: false, message: "Name wajib diisi, tanpa karakter kontrol atau < >, dan maksimal 200 karakter." };
   }
 
   if (isUpdateUser) {
     if ("name" in payload && !isValidName(payload.name)) {
-      return { ok: false, message: "Name wajib diisi, tanpa karakter kontrol, dan maksimal 200 karakter." };
+      return { ok: false, message: "Name wajib diisi, tanpa karakter kontrol atau < >, dan maksimal 200 karakter." };
     }
     if ("image" in payload && !isValidImage(payload.image)) {
-      return { ok: false, message: "Image harus URL http(s)/data:image base64 yang valid atau null, maksimal 2048 karakter." };
+      return { ok: false, message: "Image harus URL HTTPS publik atau data:image base64 yang valid atau null, maksimal 2048 karakter." };
     }
   }
 
   if (isSignUp && "image" in payload && !isValidImage(payload.image)) {
-    return { ok: false, message: "Image harus URL http(s)/data:image base64 yang valid atau null, maksimal 2048 karakter." };
+    return { ok: false, message: "Image harus URL HTTPS publik atau data:image base64 yang valid atau null, maksimal 2048 karakter." };
   }
 
   return { ok: true };

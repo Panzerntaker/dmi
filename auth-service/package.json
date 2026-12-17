@@ -16,9 +16,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.13.0",
-    "better-sqlite3": "^11.10.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }
