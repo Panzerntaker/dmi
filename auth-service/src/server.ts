@@ -276,6 +276,10 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       headers.set(key, value);
     }
   }
+  // OP-09: rate limit default harus per klien, bukan satu bucket global.
+  // Nilai dari socket selalu menimpa header kiriman klien (anti-spoof).
+  const socketIp = req.socket.remoteAddress || "";
+  if (socketIp) headers.set("x-dmi-socket-ip", socketIp);
 
   const webRequest = new Request(url, {
     method,

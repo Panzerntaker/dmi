@@ -821,14 +821,16 @@ class BetterAuthPoCIntegrationTest extends TestCase
         try {
             $origin = (string) config('app.url');
 
-            // Tanpa proxy tepercaya, X-Forwarded-For dari klien harus diabaikan.
-            // Semua percobaan jatuh ke bucket yang sama, jadi percobaan ke-11
-            // tetap 429 meskipun header IP diganti-ganti.
+            // Klien tidak boleh memilih bucket IP: server menimpa header
+            // internal x-dmi-socket-ip dari socket, dan X-Forwarded-For tidak
+            // dipercaya tanpa proxy. Semua percobaan jatuh ke bucket yang sama,
+            // jadi percobaan ke-11 tetap 429 meskipun header IP diganti-ganti.
             for ($i = 1; $i <= 10; $i++) {
                 $res = Http::acceptJson()
                     ->withHeaders([
                         'Origin' => $origin,
                         'X-Forwarded-For' => '203.0.113.'.$i,
+                        'x-dmi-socket-ip' => '198.51.100.'.$i,
                     ])
                     ->post($baseUrl.'/api/auth/sign-in/email', [
                         'email' => 'not-registered@example.com',
@@ -841,12 +843,13 @@ class BetterAuthPoCIntegrationTest extends TestCase
                 ->withHeaders([
                     'Origin' => $origin,
                     'X-Forwarded-For' => '203.0.113.200',
+                    'x-dmi-socket-ip' => '198.51.100.200',
                 ])
                 ->post($baseUrl.'/api/auth/sign-in/email', [
                     'email' => 'not-registered@example.com',
                     'password' => 'SalahTerus999!',
                 ]);
-            $this->assertSame(429, $limited->status(), 'X-Forwarded-For palsu tidak boleh mem-bypass throttle');
+            $this->assertSame(429, $limited->status(), 'header IP palsu tidak boleh mem-bypass throttle');
         } finally {
             $this->stopAuthService($process, $dir);
         }
@@ -875,6 +878,63 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $cookie = (string) $signIn->header('Set-Cookie');
             $this->assertMatchesRegularExpression('/;\s*Secure(?:;|$)/i', $cookie, $cookie);
             $this->assertStringContainsString('__Secure-better-auth.session_token', $cookie);
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_me_accepts_signed_session_token_from_set_auth_token_header(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $origin = (string) config('app.url');
+            $email = 'signed-'.Str::lower(Str::random(10)).'@gmail.com';
+            $password = 'SandiKuat123!';
+            $rawToken = $this->createVerifiedUser($baseUrl, $dir, $email, $password, 'Signed User');
+
+            $signIn = $this->signInViaService($baseUrl, $email, $password);
+            $this->assertSame(200, $signIn->status(), $signIn->body());
+
+            // Sesi cookie flow (termasuk hasil Google) bisa diteruskan sebagai
+            // Bearer memakai nilai set-auth-token: <raw>.<signature>.
+            $signed = (string) $signIn->header('set-auth-token');
+            $this->assertNotSame('', $signed, 'bearer plugin harus expose set-auth-token');
+            $this->assertStringContainsString('.', $signed);
+            $this->assertNotSame($rawToken, $signed);
+
+            config(['better_auth.base_url' => $baseUrl]);
+            $this->withToken($signed)
+                ->getJson('/api/better-auth/me')
+                ->assertOk()
+                ->assertJsonPath('user.email', $email);
+            $this->assertNotSame('', $origin);
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_social_sign_in_rejects_control_characters_in_callback_url(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService([
+            'GOOGLE_CLIENT_ID' => 'test-google-client-id',
+            'GOOGLE_CLIENT_SECRET' => 'test-google-client-secret',
+        ]);
+
+        try {
+            $response = Http::acceptJson()
+                ->asJson()
+                ->withHeaders(['Origin' => (string) config('app.url')])
+                ->post($baseUrl.'/api/auth/sign-in/social', [
+                    'provider' => 'google',
+                    'callbackURL' => "http://127.0.0.1:8011/cb\r\nX-Injected: 1",
+                ]);
+
+            // better-auth memetakan penolakan URL callback ke 403; yang penting
+            // kontrol karakter ditolak jelas dan tidak menjadi 500.
+            $this->assertSame(403, $response->status(), $response->body());
+            $this->assertSame('INVALID_CALLBACK_URL', $response->json('code'));
+            $this->assertStringNotContainsString('X-Injected', $response->body());
         } finally {
             $this->stopAuthService($process, $dir);
         }

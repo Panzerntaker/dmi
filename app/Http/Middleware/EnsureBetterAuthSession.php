@@ -23,9 +23,12 @@ class EnsureBetterAuthSession
     {
         $token = $request->bearerToken();
 
-        // Token sesi better-auth yang dipakai PoC: 32 karakter [A-Za-z0-9_-].
-        // Validasi sebelum outbound HTTP agar token sampah tidak memicu introspeksi.
-        if (! is_string($token) || ! preg_match('/^[A-Za-z0-9_-]{32}$/', $token)) {
+        // Token sesi better-auth: raw 32 karakter [A-Za-z0-9_-] atau signed
+        // `<raw>.<signature>` (set-auth-token/bearer plugin; bisa URL-encoded).
+        // Validasi format sebelum outbound HTTP agar token sampah tidak memicu introspeksi.
+        if (! is_string($token)
+            || strlen($token) > 200
+            || ! preg_match('/^[A-Za-z0-9_-]{32}(\.[A-Za-z0-9+\/=_%.-]+)?$/', $token)) {
             return response()->json([
                 'message' => 'Unauthenticated.',
             ], 401);

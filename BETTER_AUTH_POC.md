@@ -65,6 +65,14 @@ Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──► 
 | SEC-12 | Dicek ulang: outbox/`.env` 600, folder outbox 700; feature test meng-assert 600/700. Runtime MariaDB tanpa file database di repo. | `auth-service/src/auth.ts`, `auth-service/src/database.ts`, `tests/Feature/BetterAuthPoCIntegrationTest.php` |
 | R2-03 | 429 dari middleware throttle dirender bersih (JSON API / teks web) dengan `Retry-After`; tidak membocorkan `ThrottleRequestsException`, path vendor, atau stack walau `APP_DEBUG=true`; `.env.example` produksi tetap `APP_DEBUG=false`. | `bootstrap/app.php`, `tests/Feature/BetterAuthPoCIntegrationTest.php` |
 
+## Audit ulang backend (2026-12-17)
+
+- **Database**: auth-service hanya MariaDB (`mysql2` + Kysely). Semua jalur/driver database file lokal dan dependency-nya sudah dihapus dari auth-service, env, e2e, docs, dan test (diverifikasi dengan grep; hasil kosong).
+- **Google OAuth**: hanya aktif bila `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` keduanya diisi; tanpa kredensial endpoint membalas `400 GOOGLE_NOT_CONFIGURED` (service tetap hidup). Provider memakai `requireEmailVerification: true`; account linking mensyaratkan email lokal dan email Google terverifikasi. Client secret tidak pernah dikembalikan di respons/URL.
+- **Dependency audit**: `composer audit` menemukan 39 advisory pada 9 paket (Laravel 12.74.0, Symfony 7.4.x, Guzzle 7.17.0, Carbon 3.15.1); diupdate patch-level ke Laravel 12.77.0, Symfony 7.4.27, Guzzle 7.19.1, Carbon 3.15.2 → `composer audit` 0 advisory. `npm audit --omit=dev` → 0 vulnerabilities.
+- **Hardening lanjutan**: rate limit memakai IP socket via header internal `x-dmi-socket-ip` yang ditimpa server (header kiriman klien tidak dipercaya); callback URL dengan karakter kontrol ditolak `403 INVALID_CALLBACK_URL` (bukan 500); `/api/better-auth/me` menerima token sesi bertanda tangan `<raw>.<signature>` dari `set-auth-token`/cookie flow yang diteruskan sebagai Bearer.
+- **Sisa**: uji callback Google penuh tetap manual dengan credentials asli; rate limit in-memory; outbox plaintext; lihat bagian Batasan di bawah.
+
 ## File penting
 
 | File | Fungsi |
@@ -218,10 +226,10 @@ Skrip menolak jalan bila port sudah dipakai, menyalakan service, menjalankan alu
 
 ```text
 $ php artisan test --filter=BetterAuthPoCIntegrationTest
-Tests:    26 passed (393 assertions)
+Tests:    31 passed (465 assertions)
 ```
 
-Cakupan tambahan LOW/INFO: sign-up email baru vs terdaftar seragam 200 + outbox notifikasi; email belum verifikasi sign-in 403 `EMAIL_NOT_VERIFIED`; token outbox → verify 200 → sign-in 200 → `/me` 200; password lemah/umum 400 (`WEAK_PASSWORD`) dan password pendek `PASSWORD_TOO_SHORT`; change-password T1 tetap 200 dan T2 401, password lama 401/password baru 200; change-password gagal 400 tidak mencabut sesi lain; update-user/sign-up name/image tidak valid 400; revoke-session lintas user/tidak ada 404, sesi sendiri 200; preflight CORS auth-service trusted 204 + untrusted 403 tanpa ACAO; preflight CORS Laravel 204; rotasi `X-Forwarded-For` palsu tetap kena 429 (tidak bypass rate limit); cookie `Secure` + prefix `__Secure-` saat `BETTER_AUTH_URL` https; mode DB/outbox 600 dan folder 700.
+Cakupan tambahan LOW/INFO: sign-up email baru vs terdaftar seragam 200 + outbox notifikasi; email belum verifikasi sign-in 403 `EMAIL_NOT_VERIFIED`; token outbox → verify 200 → sign-in 200 → `/me` 200; password lemah/umum 400 (`WEAK_PASSWORD`) dan password pendek `PASSWORD_TOO_SHORT`; change-password T1 tetap 200 dan T2 401, password lama 401/password baru 200; change-password gagal 400 tidak mencabut sesi lain; update-user/sign-up name/image tidak valid 400 (termasuk HTML, HTTP, IP literal/localhost); revoke-session lintas user/tidak ada 404, sesi sendiri 200; preflight CORS auth-service trusted 204 + untrusted 403 tanpa ACAO; preflight CORS Laravel 204; rotasi `X-Forwarded-For` palsu tetap kena 429 (tidak bypass rate limit); cookie `Secure` + prefix `__Secure-` saat `BETTER_AUTH_URL` https; outbox 600 dan folder 700; Google configured → 200 dengan URL `accounts.google.com/o/oauth2/v2/auth` + `client_id`/`redirect_uri`/`state`/scope `email profile`; Google tanpa kredensial → `400 GOOGLE_NOT_CONFIGURED` dan `/health` tetap 200.
 
 Test aman `paratest -p 4`: satu container MariaDB sementara per proses test class (Docker `mariadb:10.11`; atau `BETTER_AUTH_TEST_USE_EXISTING_DB=1` + `AUTH_DB_*`), setiap test menyalakan instance auth-service di port dinamis + outbox sementara, dimatikan di `finally`. Bila Docker/MariaDB tidak tersedia, test gagal dengan pesan jelas (tidak ada fallback).
 
@@ -230,7 +238,7 @@ Test aman `paratest -p 4`: satu container MariaDB sementara per proses test clas
 ```text
 $ php -d opcache.enable_cli=1 vendor/bin/paratest -p 4 --no-coverage
 OK, but some tests were skipped!
-Tests: 810, Assertions: 4596, Skipped: 3.
+Tests: 817, Assertions: 4678, Skipped: 3.
 ```
 
 (3 skipped adalah kondisi pre-existing suite; tidak ada test lama yang diubah/dihapus.)
@@ -262,7 +270,7 @@ E2E PASS: register -> verifikasi outbox -> login -> me 200 -> logout -> me 401
 
 - **Outbox lokal menggantikan email**: token/link verifikasi tersimpan plaintext di `outbox.jsonl` (mode 600) dan tidak dibersihkan otomatis. Ini setara isi email; untuk produksi pakai provider email, retensi/cleanup, dan rate limit kirim ulang. `sendOnSignIn` mengirim ulang link saat sign-in belum verifikasi.
 - **Enumeration**: status/body sign-up sudah seragam, tetapi kanal timing (hash vs hash+insert/outbox) belum diuji formal; sign-up dibatasi 10/menit/IP. `/sign-up` masih terbuka untuk registrasi publik (tidak ada allowlist/invite), sesuai desain PoC.
-- **Password policy lokal**: min 12/max 128 + daftar password umum/lemah lokal. Belum ada cek breach (HIBP) dan belum ada password reset (tidak ada `sendResetPassword`), social login, atau 2FA.
+- **Password policy lokal**: min 12/max 128 + daftar password umum/lemah lokal. Belum ada cek breach (HIBP), password reset (tidak ada `sendResetPassword`), atau 2FA. Google OAuth sudah tersedia sebagai opsi.
 - **Token sesi tetap plaintext di tabel `session` MariaDB** (desain default library); `get-session` tanpa token, `list-sessions` 404. Backup DB MariaDB = setara kredensial aktif; batasi akses user DB dan backup terenkripsi.
 - **Cookie lintas origin/situs**: auth-service mengizinkan preflight + credentials untuk origin trusted; cookie `SameSite=Lax`/`Secure` mengikuti `BETTER_AUTH_URL`. Untuk domain lintas situs tetap perlu HTTPS + konfigurasi domain/cookie/ reverse proxy; alur yang diuji memakai Bearer.
 - **TLS**: Node hanya bind `127.0.0.1` HTTP polos. Bila `BETTER_AUTH_URL=https://...`, cookie memakai `Secure`/`__Secure-`; di produksi wajib reverse proxy TLS dan jangan memakai `http://`.
@@ -270,6 +278,6 @@ E2E PASS: register -> verifikasi outbox -> login -> me 200 -> logout -> me 401
 - **Introspeksi per-request**: timeout default 2 detik; belum ada cache/circuit breaker (sengaja tanpa cache agar sign-out langsung berlaku).
 - **Revoke-session**: endpoint sekarang hanya untuk sesi milik user yang login (404 untuk token asing/tidak ada); belum ada UI daftar perangkat karena `list-sessions` dimatikan.
 - **Identitas terpisah**: tabel user/session better-auth di database MariaDB terpisah (`dharmasagi_auth`) dari `users` DMI; tidak ada sinkronisasi/SSO/mapping uid ke Sanctum.
-- **Dependency advisory (SEC-13)**: `npm audit`/`composer audit` belum dijalankan di lingkungan ini; bukan klaim aman/rentan.
+- **Dependency advisory (SEC-13)**: audit ulang 2026-12-17 — sebelum update `composer audit` menemukan 39 advisory pada 9 paket (Laravel 12.74.0, Symfony 7.4.24/7.4.25, Guzzle 7.17.0, Carbon 3.15.1); sudah diupdate ke Laravel 12.77.0, Symfony 7.4.27, Guzzle 7.19.1, Carbon 3.15.2 dan `composer audit` kembali 0. `npm audit --omit=dev` di auth-service: 0 vulnerabilities. Sisa advisory dev tooling bila ada tidak dianalisis.
 - **DB Laravel lokal vs produksi**: checkout dev ini `.env` memakai database lokal DMI (bukan database better-auth); `.env.example` produksi `DB_CONNECTION=mariadb`. auth-service hanya memakai MariaDB lewat kredensial AUTH_DB_*.
 - **Operasional**: MariaDB adalah satu-satunya backend auth-service (pool klien `mysql2`); tetap perlu service terkelola (systemd), backup terenkripsi DB auth, migrasi/role DB terpisah, audit log, dan observability.

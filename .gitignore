@@ -50,5 +50,5 @@ Homestead.yaml
 
 # Tangkapan layar audit (biner besar, cukup di mesin lokal)
 /audit/screens/
-# DB SQLite service better-auth PoC (tidak di-commit)
+# Runtime state service better-auth PoC (outbox lokal, jangan di-commit)
 /storage/better-auth/

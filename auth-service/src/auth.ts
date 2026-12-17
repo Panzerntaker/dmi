@@ -319,10 +319,11 @@ const sessionPrivacy = customSession(async ({ user, session }) => {
 // OP-01 lanjutan: better-auth default membaca `X-Forwarded-For` dari klien
 // tanpa proxy terverifikasi. Bila header itu dipercaya mentah, penyerang
 // cukup mengganti nilainya tiap request untuk melewati rate limit. Default
-// PoC: tidak percaya header IP apa pun (satu bucket per path). Di belakang
+// PoC memakai header internal `x-dmi-socket-ip` yang diisi server.ts dari
+// req.socket.remoteAddress (klien tidak bisa memalsukannya). Di belakang
 // reverse proxy, isi BETTER_AUTH_IP_HEADERS dengan header yang di-set proxy
 // (mis. `cf-connecting-ip`) dan BETTER_AUTH_TRUSTED_PROXIES dengan IP/CIDR proxy.
-const trustedIpHeaders = (process.env.BETTER_AUTH_IP_HEADERS || "")
+const trustedIpHeaders = (process.env.BETTER_AUTH_IP_HEADERS || "x-dmi-socket-ip")
   .split(",")
   .map((header) => header.trim().toLowerCase())
   .filter(Boolean);
@@ -349,9 +350,36 @@ const requireGoogleConfiguredHook = createAuthMiddleware(async (ctx) => {
   }
 });
 
+// OP-08: tolak karakter kontrol pada field redirect URL (callbackURL/redirectTo
+// dkk.) sebelum origin check; new URL() men-strip CR/LF sehingga origin check
+// bisa meloloskan nilai yang kemudian membuat Headers.set 500.
+const REDIRECT_URL_FIELDS = [
+  "callbackURL",
+  "redirectTo",
+  "errorCallbackURL",
+  "newUserCallbackURL",
+] as const;
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
+const redirectControlGuardHook = createAuthMiddleware(async (ctx) => {
+  const sources = [ctx.body, ctx.query] as Array<Record<string, unknown> | undefined>;
+  for (const source of sources) {
+    if (!source || typeof source !== "object") continue;
+    for (const field of REDIRECT_URL_FIELDS) {
+      const value = source[field];
+      if (typeof value === "string" && CONTROL_CHAR_PATTERN.test(value)) {
+        throw APIError.from("BAD_REQUEST", {
+          message: "Invalid callback URL.",
+          code: "INVALID_CALLBACK_URL",
+        });
+      }
+    }
+  }
+});
+
 const beforeAuthHooks = createAuthMiddleware(async (ctx) => {
   await passwordPolicyHook(ctx);
   await requireGoogleConfiguredHook(ctx);
+  await redirectControlGuardHook(ctx);
 });
 
 export const authOptions = {
