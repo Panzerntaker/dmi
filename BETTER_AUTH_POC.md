@@ -13,10 +13,10 @@ Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──► 
    GET /api/better-auth/me     (middleware better.auth, 30/menit)      ├─ email+password + email verification (outbox lokal)
    /api/auth/* DMI             (TETAP Sanctum, tidak disentuh)         ├─ bearer + customSession (strip token)
                                                                         ├─ password policy + revoke sesi saat ganti password
-                                                                        └─ MariaDB (default; mysql2 + Kysely) / SQLite hanya test lokal
+                                                                        └─ MariaDB (default; klien mysql2 + Kysely) / SQLite hanya test lokal
 ```
 
-- **Service better-auth** (`auth-service/`): TypeScript/Node, `betterAuth()` email+password dengan email verification, plugin `bearer`, `customSession` (strip `session.token` dari `get-session`), plugin hardening `revoke-session`, `list-sessions` dinonaktifkan, **MariaDB/MySQL default produksi** via `mysql2` + Kysely (SQLite hanya untuk test lokal dengan `AUTH_DB_DRIVER=sqlite`), `baseURL` + `trustedOrigins`. Port default `3011`. Scripts npm: `migrate`, `start`, `typecheck`.
+- **Service better-auth** (`auth-service/`): TypeScript/Node, `betterAuth()` email+password dengan email verification, plugin `bearer`, `customSession` (strip `session.token` dari `get-session`), plugin hardening `revoke-session`, `list-sessions` dinonaktifkan, **MariaDB default produksi** via library klien `mysql2` + Kysely (SQLite hanya untuk test lokal dengan `AUTH_DB_DRIVER=sqlite`), `baseURL` + `trustedOrigins`. Port default `3011`. Scripts npm: `migrate`, `start`, `typecheck`.
 - **Verifikasi email tanpa SMTP**: `emailVerification.sendVerificationEmail` menulis link + token ke outbox lokal `AUTH_OUTBOX_PATH` (JSONL, mode 600, folder 700); `onExistingUserSignUp` menulis notifikasi sign-up duplikat ke outbox yang sama. Tidak ada layanan email eksternal yang dibutuhkan test/e2e.
 - **Integrasi Laravel additive**:
   - `config/better_auth.php` — `base_url` (`BETTER_AUTH_URL`), `session_path` (`BETTER_AUTH_SESSION_PATH`), `timeout` (`BETTER_AUTH_TIMEOUT`, default 2 detik), masuk `.env.example`.
@@ -68,8 +68,8 @@ Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──► 
 | File | Fungsi |
 |---|---|
 | `auth-service/src/auth.ts` | konfigurasi `betterAuth` (database MariaDB default, secret divalidasi, baseURL, trustedOrigins, emailAndPassword + verification/outbox, password policy, hook revoke sesi, plugin `revoke-session`, rateLimit, bearer + customSession, disabledPaths list-sessions) |
-| `auth-service/src/database.ts` | pemilih koneksi: MariaDB/MySQL via `mysql2` pool (default) atau SQLite test lokal via `AUTH_DB_DRIVER=sqlite`; validasi koneksi dan pool close |
-| `auth-service/src/migrate.ts` | migrasi schema better-auth ke MariaDB/MySQL (atau SQLite mode test); menutup pool setelah selesai |
+| `auth-service/src/database.ts` | pemilih koneksi: MariaDB via pool `mysql2` (library klien, default) atau SQLite test lokal via `AUTH_DB_DRIVER=sqlite`; validasi koneksi dan pool close |
+| `auth-service/src/migrate.ts` | migrasi schema better-auth ke MariaDB (atau SQLite mode test); menutup pool setelah selesai |
 | `auth-service/src/server.ts` | HTTP server Node: `/health`, limit body 64 KB, validasi name/email, error URL → 400, CORS/preflight trusted origin, delegate `/api/auth/*` |
 | `auth-service/.env.example` | template env (`PORT`, `BETTER_AUTH_URL`, `LARAVEL_APP_URL`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_SECRET` kosong, `BETTER_AUTH_IP_HEADERS`, `BETTER_AUTH_TRUSTED_PROXIES`, `AUTH_DB_DRIVER/HOST/PORT/NAME/USER/PASSWORD/POOL_SIZE`, `AUTH_OUTBOX_PATH`) |
 | `auth-service/package.json` | scripts `migrate`, `start`, `typecheck`; better-auth `^1.7.30`, `mysql2` runtime, zod; `better-sqlite3` hanya devDependency untuk test lokal |
@@ -96,9 +96,9 @@ Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──► 
 | `BETTER_AUTH_SECRET` | (wajib diisi) | `openssl rand -hex 32`; placeholder/kosong ditolak saat start; JANGAN commit |
 | `BETTER_AUTH_IP_HEADERS` | (kosong) | header IP dari proxy tepercaya, mis. `cf-connecting-ip`; kosong = abaikan `X-Forwarded-For` klien (anti bypass rate limit) |
 | `BETTER_AUTH_TRUSTED_PROXIES` | (kosong) | IP/CIDR reverse proxy resmi, dipisah koma; hanya dipakai bila header IP dikonfigurasi |
-| `AUTH_DB_DRIVER` | `mariadb` | `mariadb`/`mysql` (default produksi) atau `sqlite` khusus test lokal |
-| `AUTH_DB_HOST` | `127.0.0.1` | host MariaDB/MySQL |
-| `AUTH_DB_PORT` | `3306` | port MariaDB/MySQL |
+| `AUTH_DB_DRIVER` | `mariadb` | `mariadb` (default produksi) atau `sqlite` khusus test lokal |
+| `AUTH_DB_HOST` | `127.0.0.1` | host MariaDB |
+| `AUTH_DB_PORT` | `3306` | port MariaDB |
 | `AUTH_DB_NAME` | `dharmasagi_auth` | database khusus better-auth (pisah dari DB DMI) |
 | `AUTH_DB_USER` | `dharmasagi_auth` | user MariaDB untuk service auth |
 | `AUTH_DB_PASSWORD` | (kosong) | password user MariaDB; jangan commit |
@@ -134,7 +134,7 @@ cd /home/hansa/Documents/projekt/dharma-masagi-web/auth-service
 cp .env.example .env
 # isi BETTER_AUTH_SECRET: openssl rand -hex 32
 # isi AUTH_DB_HOST/PORT/NAME/USER/PASSWORD (default: 127.0.0.1:3306/dharmasagi_auth)
-npm install                 # runtime: better-auth + mysql2; better-sqlite3 hanya dev
+npm install                 # runtime: better-auth + mysql2 (klien MariaDB); better-sqlite3 hanya dev
 npm run migrate             # migrasi tabel user/session/account/verification ke MariaDB
 npm start
 # → better-auth service listening on http://127.0.0.1:3011
@@ -238,4 +238,4 @@ E2E PASS: register -> verifikasi outbox -> login -> me 200 -> logout -> me 401
 - **Identitas terpisah**: tabel user/session better-auth di database MariaDB terpisah (`dharmasagi_auth`) dari `users` DMI; tidak ada sinkronisasi/SSO/mapping uid ke Sanctum.
 - **Dependency advisory (SEC-13)**: `npm audit`/`composer audit` belum dijalankan di lingkungan ini; bukan klaim aman/rentan.
 - **DB Laravel lokal vs produksi**: checkout dev ini `.env` memakai `DB_CONNECTION=sqlite` (`database/database.sqlite` untuk DMI lokal); `.env.example` produksi `DB_CONNECTION=mariadb`. Itu bukan database better-auth. File sisa `storage/better-auth/auth.sqlite` sudah dihapus dan runtime default better-auth tidak lagi membuatnya (hanya mode test eksplisit).
-- **Operasional**: MariaDB sudah menjadi backend default (pool `mysql2`); tetap perlu service terkelola (systemd), backup terenkripsi DB auth, migrasi/role DB terpisah, audit log, dan observability. SQLite hanya fallback test lokal eksplisit, bukan target STB.
+- **Operasional**: MariaDB sudah menjadi backend default (pool klien `mysql2`); tetap perlu service terkelola (systemd), backup terenkripsi DB auth, migrasi/role DB terpisah, audit log, dan observability. SQLite hanya fallback test lokal eksplisit, bukan target STB.

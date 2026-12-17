@@ -2,11 +2,13 @@ import "dotenv/config";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type BetterSqlite3 from "better-sqlite3";
-import mysql from "mysql2/promise";
+// mysql2 = library klien Node untuk protokol MariaDB (bukan server MySQL).
+// better-auth + Kysely memakai pool mysql2 untuk bicara ke server MariaDB.
+import mysql2 from "mysql2/promise";
 
-export type AuthDbDriver = "mariadb" | "mysql" | "sqlite";
+export type AuthDbDriver = "mariadb" | "sqlite";
 
-type AuthDatabase = mysql.Pool | BetterSqlite3.Database;
+type AuthDatabase = mysql2.Pool | BetterSqlite3.Database;
 
 let activeDatabase: AuthDatabase | null = null;
 let activeDriver: AuthDbDriver | null = null;
@@ -19,14 +21,14 @@ export type AuthDatabaseHandle = {
 
 function resolveDriver(): AuthDbDriver {
   const raw = (process.env.AUTH_DB_DRIVER || "mariadb").trim().toLowerCase();
-  if (raw === "mariadb" || raw === "mysql" || raw === "sqlite") return raw;
+  if (raw === "mariadb" || raw === "sqlite") return raw;
   throw new Error(
-    `AUTH_DB_DRIVER=${raw} tidak didukung. Pakai mariadb (default), mysql, atau sqlite (khusus test lokal).`
+    `AUTH_DB_DRIVER=${raw} tidak didukung. Pakai mariadb (default) atau sqlite (khusus test lokal).`
   );
 }
 
 /**
- * Database auth-service: MariaDB/MySQL adalah default produksi.
+ * Database auth-service: MariaDB adalah default produksi.
  * SQLite hanya dipakai bila AUTH_DB_DRIVER=sqlite (test/e2e lokal) dan
  * memakai file sementara; tidak ada file SQLite default di repo.
  */
@@ -77,7 +79,7 @@ export async function createAuthDatabase(): Promise<AuthDatabaseHandle> {
     throw new Error(`AUTH_DB_PORT=${process.env.AUTH_DB_PORT} tidak valid.`);
   }
 
-  const pool = mysql.createPool({
+  const pool = mysql2.createPool({
     host,
     port,
     user,
@@ -97,7 +99,7 @@ export async function createAuthDatabase(): Promise<AuthDatabaseHandle> {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
       `Koneksi ${driver} gagal (${host}:${port}/${databaseName}): ${message}. ` +
-        "Pastikan server MariaDB/MySQL berjalan dan kredensial AUTH_DB_* benar."
+        "Pastikan server MariaDB berjalan dan kredensial AUTH_DB_* benar."
     );
   }
 
@@ -120,5 +122,5 @@ export async function closeAuthDatabase(): Promise<void> {
     (database as BetterSqlite3.Database).close();
     return;
   }
-  await (database as mysql.Pool).end();
+  await (database as mysql2.Pool).end();
 }
