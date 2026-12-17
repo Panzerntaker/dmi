@@ -10,6 +10,12 @@
             'in_progress' => 'Diproses',
             'resolved' => 'Selesai',
         ];
+
+        $currentUser = auth()->user();
+        $currentUid = (string) ($currentUser?->uid ?? '');
+
+        // Hak mengelola allowlist hanya milik Super Admin (S-01/S-02).
+        $canManageAdmins = \App\Models\Admin::isSuperAdmin(auth()->user());
     @endphp
 
     <div class="admin-inbox-grid">
@@ -69,82 +75,149 @@
             </div>
 
             <p style="font-size: 12px; color: var(--ink-soft); line-height: 1.55; margin: 0;">
-                Hanya akun terverifikasi yang terdaftar di sini yang berhak mengubah katalog, pendaftaran, dan menerbitkan sertifikat BNSP.
+                Hak administrator hanya berlaku untuk akun yang terdaftar di daftar akses ini.
+                Penambahan dan pencabutan admin hanya dapat dilakukan oleh Super Admin.
             </p>
+
+            @unless($canManageAdmins)
+                <p role="status" style="font-size: 12px; color: var(--ink-soft); line-height: 1.55; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-sunken);">
+                    Daftar akses tetap dapat dilihat. Aksi menambah admin, mencabut admin, dan menyetel kata sandi hanya tersedia untuk Super Admin.
+                </p>
+            @endunless
 
             <div style="display: grid; gap: 8px;">
                 @foreach($admins as $a)
                     @php
-                        $isProtected = $a->uid === 'super-admin-bootstrap' || $a->uid === auth()->user()?->uid;
+                        $isSuperAdminRow = (bool) ($a->is_super_admin ?? false)
+                            || (string) $a->uid === 'super-admin-bootstrap';
+                        $isProtected = $isSuperAdminRow || (string) $a->uid === $currentUid;
                     @endphp
                     <div class="admin-allowlist-row">
                         <div class="u-min-w-0">
                             <div style="font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                                 {{ $a->email }}
+                                @if($isSuperAdminRow)
+                                    <span class="badge badge--confirmed" style="margin-left: 6px; font-size: 10px;">Super Admin</span>
+                                @endif
                             </div>
                             <div class="muted" style="font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                                 {{ $a->label ?: 'Administrator TUK' }} &middot; <span class="mono">{{ $a->uid }}</span>
                             </div>
                         </div>
 
-                        @if(!$isProtected)
-                            <form method="POST" action="{{ route('admin.admins.destroy', $a->uid) }}"
-                                  data-confirm="Cabut akses admin {{ $a->email }}?">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit"
-                                        style="background: transparent; border: 0; padding: 4px; color: var(--ink-muted); cursor: pointer;"
-                                        aria-label="Cabut admin {{ $a->email }}"
-                                        title="Cabut akses admin">
-                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-                                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-                                    </svg>
-                                </button>
-                            </form>
+                        @if($canManageAdmins && !$isProtected)
+                            <details style="font-size: 11.5px; color: var(--ink-muted);">
+                                <summary style="cursor: pointer; list-style-position: inside; user-select: none;">Cabut akses</summary>
+                                <form method="POST" action="{{ route('admin.admins.destroy', $a->uid) }}"
+                                      data-confirm="Cabut akses admin {{ $a->email }}?"
+                                      style="display: grid; gap: 6px; justify-items: end; margin-top: 6px; min-width: 160px;">
+                                    @csrf
+                                    @method('DELETE')
+                                    <label for="revokePassword{{ $loop->index }}" style="font-size: 11px; color: var(--ink-soft); text-align: right;">
+                                        Kata sandi Anda saat ini
+                                    </label>
+                                    <input id="revokePassword{{ $loop->index }}" name="current_password" type="password"
+                                           required autocomplete="current-password"
+                                           aria-label="Kata sandi Anda saat ini untuk mencabut akses admin {{ $a->email }}"
+                                           style="height: 30px; width: 150px; font-size: 12px;">
+                                    <button type="submit"
+                                            class="admin-pill-btn"
+                                            aria-label="Cabut akses admin {{ $a->email }}"
+                                            style="height: 30px; font-size: 11.5px; color: var(--danger);">
+                                        Cabut
+                                    </button>
+                                </form>
+                            </details>
+                        @elseif($isSuperAdminRow || (string) $a->uid === $currentUid)
+                            <span class="muted" style="font-size: 11px; white-space: nowrap;">
+                                {{ $isSuperAdminRow ? 'Dilindungi' : 'Akun Anda' }}
+                            </span>
                         @endif
                     </div>
                 @endforeach
             </div>
 
-            <form method="POST" action="{{ route('admin.admins.store') }}" class="u-form-stack">
-                @csrf
-                <div class="u-form-title">Tambah Admin Baru</div>
+            @if($canManageAdmins)
+                <form method="POST" action="{{ route('admin.admins.store') }}" class="u-form-stack" aria-labelledby="addAdminTitle">
+                    @csrf
+                    <div class="u-form-title" id="addAdminTitle">Tambah Admin Baru</div>
 
-                <input id="newAdminEmail" name="email" type="email" required value="{{ old('email') }}"
-                       placeholder="Email akun terdaftar" style="height: 36px;">
-                <input id="newAdminLabel" name="label" type="text" required value="{{ old('label') }}"
-                       placeholder="Jabatan (contoh: Staf Admisi TUK)" style="height: 36px;">
-                <input id="newAdminUid" name="uid" type="text" class="mono" value="{{ old('uid') }}"
-                       placeholder="ID pengguna (opsional)" style="height: 36px;">
+                    <div style="display: grid; gap: 4px;">
+                        <label for="newAdminEmail" style="font-size: 11.5px; font-weight: 600; color: var(--ink);">Email akun terdaftar</label>
+                        <input id="newAdminEmail" name="email" type="email" required value="{{ old('email') }}"
+                               autocomplete="email" placeholder="nama@contoh.com" style="height: 36px;">
+                        <p style="font-size: 11px; color: var(--ink-muted); line-height: 1.45; margin: 0;">
+                            Promosi dilakukan berdasarkan akun yang sudah terdaftar dengan email ini; ID pengguna diisi otomatis oleh server.
+                        </p>
+                    </div>
 
-                <button type="submit" class="admin-btn-navy" style="width: 100%; height: 36px;">
-                    Tambahkan Admin
-                </button>
-            </form>
+                    <div style="display: grid; gap: 4px;">
+                        <label for="newAdminLabel" style="font-size: 11.5px; font-weight: 600; color: var(--ink);">Jabatan / label admin</label>
+                        <input id="newAdminLabel" name="label" type="text" required value="{{ old('label') }}"
+                               placeholder="Contoh: Staf Admisi TUK" style="height: 36px;">
+                    </div>
 
-            {{-- Jalur pemulihan saat reset mandiri lewat email tidak tersedia
-                 (MAIL_MAILER=log / APP_URL masih IP internal). Admin menyetel
-                 kata sandi sementara, menyampaikannya lewat kanal aman, lalu
-                 pengguna menggantinya sendiri. Token reset tidak pernah dibuat
-                 dan tidak pernah ditampilkan di respons. --}}
-            <form method="POST" action="{{ route('admin.admins.password') }}"
-                  class="u-form-stack">
-                @csrf
-                <div class="u-form-title">Setel Kata Sandi Sementara</div>
-                <p style="font-size: 11.5px; color: var(--ink-soft); margin: 0; line-height: 1.5;">
-                    Untuk akun yang tidak bisa memakai reset lewat email. Kata sandi tidak dicatat di log audit.
-                </p>
-                <input name="email" type="email" required value="{{ old('email') }}"
-                       placeholder="Email akun" style="height: 36px;">
-                <input name="password" type="password" required minlength="10" autocomplete="new-password"
-                       placeholder="Kata sandi sementara (min. 10)" style="height: 36px;">
-                <input name="password_confirmation" type="password" required minlength="10" autocomplete="new-password"
-                       placeholder="Ulangi kata sandi" style="height: 36px;">
-                <button type="submit" class="admin-btn-navy" style="width: 100%; height: 36px;">
-                    Setel Kata Sandi
-                </button>
-            </form>
+                    <div style="display: grid; gap: 4px;">
+                        <label for="newAdminCurrentPassword" style="font-size: 11.5px; font-weight: 600; color: var(--ink);">Kata sandi Anda saat ini</label>
+                        <input id="newAdminCurrentPassword" name="current_password" type="password" required
+                               autocomplete="current-password" aria-describedby="newAdminCurrentPasswordHelp"
+                               style="height: 36px;">
+                        <p id="newAdminCurrentPasswordHelp" style="font-size: 11px; color: var(--ink-muted); line-height: 1.45; margin: 0;">
+                            Konfirmasi aksi sensitif dengan kata sandi akun Anda sendiri.
+                        </p>
+                    </div>
+
+                    <button type="submit" class="admin-btn-navy" style="width: 100%; height: 36px;">
+                        Tambahkan Admin
+                    </button>
+                </form>
+
+                {{-- Jalur pemulihan saat reset mandiri lewat email tidak tersedia
+                     (MAIL_MAILER=log / APP_URL masih IP internal). Admin menyetel
+                     kata sandi sementara, menyampaikannya lewat kanal aman, lalu
+                     pengguna menggantinya sendiri. Token reset tidak pernah dibuat
+                     dan tidak pernah ditampilkan di respons. --}}
+                <form method="POST" action="{{ route('admin.admins.password') }}"
+                      class="u-form-stack" aria-labelledby="setPasswordTitle">
+                    @csrf
+                    <div class="u-form-title" id="setPasswordTitle">Setel Kata Sandi Sementara</div>
+                    <p style="font-size: 11.5px; color: var(--ink-soft); margin: 0; line-height: 1.5;">
+                        Untuk akun yang tidak bisa memakai reset lewat email. Kata sandi tidak dicatat di log audit.
+                    </p>
+
+                    <div style="display: grid; gap: 4px;">
+                        <label for="tempPasswordEmail" style="font-size: 11.5px; font-weight: 600; color: var(--ink);">Email akun</label>
+                        <input id="tempPasswordEmail" name="email" type="email" required value="{{ old('email') }}"
+                               autocomplete="email" placeholder="nama@contoh.com" style="height: 36px;">
+                    </div>
+
+                    <div style="display: grid; gap: 4px;">
+                        <label for="tempPasswordCurrent" style="font-size: 11.5px; font-weight: 600; color: var(--ink);">Kata sandi Anda saat ini</label>
+                        <input id="tempPasswordCurrent" name="current_password" type="password" required
+                               autocomplete="current-password" aria-describedby="tempPasswordCurrentHelp"
+                               style="height: 36px;">
+                        <p id="tempPasswordCurrentHelp" style="font-size: 11px; color: var(--ink-muted); line-height: 1.45; margin: 0;">
+                            Konfirmasi aksi sensitif dengan kata sandi akun Anda sendiri.
+                        </p>
+                    </div>
+
+                    <div style="display: grid; gap: 4px;">
+                        <label for="tempPasswordNew" style="font-size: 11.5px; font-weight: 600; color: var(--ink);">Kata sandi sementara baru</label>
+                        <input id="tempPasswordNew" name="password" type="password" required minlength="10" autocomplete="new-password"
+                               placeholder="Minimal 10 karakter, huruf dan angka" style="height: 36px;">
+                    </div>
+
+                    <div style="display: grid; gap: 4px;">
+                        <label for="tempPasswordConfirm" style="font-size: 11.5px; font-weight: 600; color: var(--ink);">Ulangi kata sandi sementara</label>
+                        <input id="tempPasswordConfirm" name="password_confirmation" type="password" required minlength="10" autocomplete="new-password"
+                               style="height: 36px;">
+                    </div>
+
+                    <button type="submit" class="admin-btn-navy" style="width: 100%; height: 36px;">
+                        Setel Kata Sandi
+                    </button>
+                </form>
+            @endif
         </div>
     </div>
 @endsection

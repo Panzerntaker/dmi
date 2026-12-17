@@ -76,7 +76,9 @@ class Wave18RegressionTest extends TestCase
         ]);
 
         $resp = $this->actingAs($admin)
-            ->delete('/admin/akses/SUPER-ADMIN-BOOTSTRAP');
+            ->delete('/admin/akses/SUPER-ADMIN-BOOTSTRAP', [
+                'current_password' => 'password-admin-123',
+            ]);
 
         $resp->assertSessionHasErrors('admin');
         $this->assertDatabaseHas('admins', ['uid' => 'super-admin-bootstrap']);

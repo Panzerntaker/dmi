@@ -20,7 +20,8 @@
                     <p style="font-size:13.5px;margin-top:4px">
                         Pengiriman email belum diaktifkan di server ini, jadi tautan verifikasi
                         tidak dapat dikirim ke <strong>{{ $email !== '' ? $email : 'akun Anda' }}</strong>.
-                        Akun Anda tetap dapat dipakai; hubungi admin admisi bila perlu bantuan.
+                        Akun Anda tetap dapat dipakai; hubungi admisi bila memerlukan bantuan akses akun.
+                        Email ini akan tetap berstatus belum terverifikasi sampai pengiriman email diaktifkan.
                     </p>
                 @endif
             </div>
@@ -41,8 +42,9 @@
                 </form>
             @else
                 <p style="font-size:13px;color:var(--ink-soft);margin-bottom:0">
-                    <a href="{{ route('kontak') }}">Hubungi admisi</a> bila akun Anda perlu
-                    diverifikasi secara manual oleh admin.
+                    <a href="{{ route('kontak') }}">Hubungi admisi</a> bila memerlukan bantuan akses akun.
+                    Verifikasi email belum dapat dilakukan sampai pengiriman email diaktifkan, jadi
+                    status email tetap belum terverifikasi.
                 </p>
             @endif
 

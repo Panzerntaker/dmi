@@ -51,6 +51,16 @@ return Application::configure(basePath: dirname(__DIR__))
         // dipalsukan untuk melewati throttle/login lockout/allowlist admin.
         $middleware->trustProxies(at: '*', headers: Request::HEADER_X_FORWARDED_PROTO);
 
+        // S-06: allowlist Host persis (tanpa wildcard/subdomain). TrustHosts
+        // Laravel menyetel Symfony trusted hosts; nilai dibaca saat request
+        // dari config yang dibangun config/trusted_hosts.php. Bawaan:
+        // host APP_URL, localhost, 127.0.0.1, [::1], 100.79.26.53, ditambah
+        // env TRUSTED_HOSTS (mis. host Cloudflare tunnel publik).
+        $middleware->trustHosts(
+            at: static fn (): array => (array) config('trusted_hosts.hosts', []),
+            subdomains: false,
+        );
+
         // Sesi web diikat ke hash kata sandi saat ini. Tanpa ini, mengganti
         // kata sandi (reset mandiri atau setel-dari-panel-admin) TIDAK mematikan
         // sesi/perangkat lain: cookie sesi lama tetap terautentikasi sampai
@@ -71,6 +81,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->appendToGroup('web', App\Http\Middleware\BindSessionToPassword::class);
         $middleware->appendToGroup('web', App\Http\Middleware\EnsureUserNotDisabled::class);
+        $middleware->appendToGroup('web', App\Http\Middleware\EnsurePasswordChanged::class);
 
         $middleware->alias([
             'admin' => App\Http\Middleware\EnsureAdmin::class,
@@ -88,6 +99,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'not.disabled' => App\Http\Middleware\EnsureUserNotDisabled::class,
             // PoC better-auth (additive): validasi sesi lewat service Node/TS.
             'better.auth' => App\Http\Middleware\EnsureBetterAuthSession::class,
+            // I-01: rute PoC /api/better-auth/* gated oleh flag config.
+            'better.auth.enabled' => App\Http\Middleware\EnsureBetterAuthRoutesEnabled::class,
         ]);
 
         // API murni stateless: autentikasi HANYA lewat Bearer token Sanctum.

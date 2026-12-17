@@ -39,6 +39,7 @@ class AdminPasswordResetTest extends TestCase
         $this->actingAs($admin)
             ->post('/admin/akses/sandi', [
                 'email' => 'peserta.lupa@example.com',
+                'current_password' => 'password',
                 'password' => self::NEW_PASSWORD,
                 'password_confirmation' => self::NEW_PASSWORD,
             ])
@@ -57,6 +58,7 @@ class AdminPasswordResetTest extends TestCase
 
         $this->actingAs($admin)->post('/admin/akses/sandi', [
             'email' => 'peserta.lupa@example.com',
+            'current_password' => 'password',
             'password' => self::NEW_PASSWORD,
             'password_confirmation' => self::NEW_PASSWORD,
         ]);
@@ -71,6 +73,7 @@ class AdminPasswordResetTest extends TestCase
 
         $this->actingAs($admin)->post('/admin/akses/sandi', [
             'email' => 'peserta.lupa@example.com',
+            'current_password' => 'password',
             'password' => self::NEW_PASSWORD,
             'password_confirmation' => self::NEW_PASSWORD,
         ]);
@@ -92,6 +95,7 @@ class AdminPasswordResetTest extends TestCase
         $this->actingAs($member)
             ->post('/admin/akses/sandi', [
                 'email' => 'peserta.lupa@example.com',
+                'current_password' => 'password',
                 'password' => self::NEW_PASSWORD,
                 'password_confirmation' => self::NEW_PASSWORD,
             ])
@@ -107,6 +111,7 @@ class AdminPasswordResetTest extends TestCase
         $this->actingAs($admin)
             ->post('/admin/akses/sandi', [
                 'email' => 'tidak.ada@example.com',
+                'current_password' => 'password',
                 'password' => self::NEW_PASSWORD,
                 'password_confirmation' => self::NEW_PASSWORD,
             ])
@@ -121,6 +126,7 @@ class AdminPasswordResetTest extends TestCase
         $this->actingAs($admin)
             ->post('/admin/akses/sandi', [
                 'email' => 'peserta.lupa@example.com',
+                'current_password' => 'password',
                 'password' => 'pendek',
                 'password_confirmation' => 'pendek',
             ])

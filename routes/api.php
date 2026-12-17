@@ -108,8 +108,11 @@ Route::middleware(['auth:sanctum', 'not.disabled', EnsureAdmin::class, 'token.ab
 | PoC better-auth (additive — auth lama tetap Sanctum)
 |--------------------------------------------------------------------------
 | Prefix /api/better-auth/* terisolasi dari /api/auth/* DMI.
+| I-01: seluruh grup digated flag config better_auth.routes_enabled (default
+| false); saat nonaktif ketiga rute membalas 404 seragam tanpa menyentuh
+| service better-auth.
 */
-Route::prefix('better-auth')->group(function (): void {
+Route::prefix('better-auth')->middleware('better.auth.enabled')->group(function (): void {
     Route::get('ping', function () {
         return response()->json([
             'ok' => true,

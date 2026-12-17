@@ -77,6 +77,7 @@ class OrchAuditDedupeTest extends TestCase
             ->post('/admin/akses', [
                 'email' => 'grant.target@example.com',
                 'label' => 'Operator dedupe',
+                'current_password' => 'password',
             ])
             ->assertRedirect();
 

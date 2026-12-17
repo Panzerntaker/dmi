@@ -69,7 +69,11 @@ final class AccountLifecycleService
     {
         $uid = trim((string) $target->uid);
 
+        // S-01: Super Admin (flag admins.is_super_admin / config / bootstrap)
+        // selalu terlindungi. Semua akun admin tetap dilindungi seperti
+        // sebelumnya, jadi guard ini adalah superset perilaku lama.
         return $uid === 'super-admin-bootstrap'
+            || Admin::isSuperAdmin($target)
             || $target->isAdmin()
             || ($uid !== '' && Admin::query()->where('uid', $uid)->exists());
     }
@@ -124,7 +128,10 @@ final class AccountLifecycleService
             /** @var User $locked */
             $locked = User::query()->whereKey($target->getKey())->lockForUpdate()->firstOrFail();
 
-            if ((string) $locked->uid === 'super-admin-bootstrap' || (string) $locked->uid === (string) $actor->uid) {
+            $lockedUid = trim((string) $locked->uid);
+            if ($lockedUid === 'super-admin-bootstrap'
+                || Admin::isSuperAdmin($locked)
+                || $lockedUid === trim((string) $actor->uid)) {
                 throw ValidationException::withMessages([
                     'account' => 'Akun ini tidak dapat diubah melalui aksi ini.',
                 ]);
@@ -288,7 +295,11 @@ final class AccountLifecycleService
 
     private function guardAdminAction(User $locked, User $actor, string $verb): void
     {
-        if ((string) $locked->uid === 'super-admin-bootstrap') {
+        // S-01: perlindungan administrator utama tidak lagi hanya literal
+        // 'super-admin-bootstrap'; Super Admin eksplisit (flag/config) dan
+        // bootstrap sama-sama ditolak. Semua admin lain tetap tertahan oleh
+        // isProtectedAdminAccount() di bawah (perilaku lama dipertahankan).
+        if ((string) $locked->uid === 'super-admin-bootstrap' || Admin::isSuperAdmin($locked)) {
             throw ValidationException::withMessages([
                 'account' => 'Tidak dapat '.$verb.' akun administrator utama.',
             ]);

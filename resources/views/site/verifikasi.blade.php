@@ -58,9 +58,11 @@
                                 <label for="verifyChallengeAnswer">
                                     {{ $fallbackChallenge['prompt'] }}
                                     <span data-pow-status style="display:block;font-size:12px;color:var(--ink-muted);margin-top:2px">Menghitung bukti kerja…</span>
+                                    <span data-pow-expiry style="display:block;font-size:12px;color:var(--ink-muted);margin-top:2px"></span>
                                 </label>
                                 <input type="hidden" name="_challenge_token" value="{{ $fallbackChallenge['token'] }}">
                                 <input type="hidden" name="_challenge_answer" value="" data-pow-answer>
+                                <button type="button" class="btn btn--ghost" data-pow-refresh style="margin-top:8px">Muat ulang CAPTCHA</button>
                                 <noscript>
                                     <span style="font-size:12.5px;color:var(--danger)">
                                         JavaScript diperlukan untuk menyelesaikan verifikasi keamanan.

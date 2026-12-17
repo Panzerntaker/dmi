@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin;
 use App\Models\Registration;
 use App\Models\User;
 use App\Services\AccountLifecycleService;
@@ -16,9 +17,11 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -100,7 +103,19 @@ class AuthController extends Controller
         /** @var User $user */
         $user = $result['user'];
 
-        Auth::login($user, $request->boolean('remember'));
+        // S-02: admin-capable ditentukan SEBELUM Auth::login (role admin atau
+        // baris allowlist `admins`). Akun admin tidak boleh mendapat cookie
+        // remember-me 400 hari; remember dipaksa false dan token recaller lama
+        // diputar agar cookie yang sudah ada tidak bisa menghidupkan sesi.
+        $isListedAdmin = Admin::query()->where('uid', $user->uid)->exists();
+        $adminCapable = $user->isAdmin() || $isListedAdmin;
+
+        Auth::login($user, $adminCapable ? false : $request->boolean('remember'));
+
+        if ($adminCapable) {
+            $this->forgetAdminRememberToken($user);
+        }
+
         RateLimiter::clear($throttleKey);
         $request->session()->regenerate();
 
@@ -132,6 +147,24 @@ class AuthController extends Controller
         }
 
         return redirect()->intended(route('account'));
+    }
+
+    /**
+     * Buang cookie remember-me dan putar `remember_token` akun admin.
+     *
+     * S-02: cookie recaller 400 hari tidak boleh tersisa untuk akun admin.
+     * Token lama yang sudah terlanjur dipegang peramban langsung tidak cocok
+     * lagi dengan DB (cookie recaller = id|token|hash-sandi).
+     */
+    private function forgetAdminRememberToken(User $user): void
+    {
+        $guard = Auth::guard('web');
+
+        if (method_exists($guard, 'getRecallerName')) {
+            Cookie::queue(Cookie::forget($guard->getRecallerName()));
+        }
+
+        $user->forceFill(['remember_token' => Str::random(60)])->save();
     }
 
     public function register(Request $request): RedirectResponse

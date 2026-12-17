@@ -107,6 +107,7 @@ class OrchResetLinkAndSessionTest extends TestCase
         $this->actingAs($admin)
             ->post('/admin/akses/sandi', [
                 'email' => $target->email,
+                'current_password' => 'password',
                 'password' => 'SandiSementara789',
                 'password_confirmation' => 'SandiSementara789',
             ])

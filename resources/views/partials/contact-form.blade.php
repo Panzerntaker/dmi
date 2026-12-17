@@ -2,6 +2,7 @@
     $dmi ??= config('dmi');
     $topics = $topics ?? $dmi['inquiry_topics'];
 @endphp
+@inject('contactToken', 'App\Support\ContactFormToken')
 <div class="panel contact-form-panel" id="formulir-admisi">
     <h3 class="mono" style="margin-bottom:6px">Formulir Pesan Admisi</h3>
     <p style="font-size:13px;color:var(--ink-soft);margin-bottom:20px">
@@ -12,6 +13,11 @@
 
     <form method="POST" action="{{ route('kontak.store') }}" class="contact-form">
         @csrf
+        <input type="hidden" name="{{ \App\Support\ContactFormToken::INPUT }}" value="{{ $contactToken->issue() }}">
+        <div aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);">
+            <label for="cfWebsite">Website</label>
+            <input id="cfWebsite" name="{{ \App\Support\ContactFormToken::HONEYPOT }}" type="text" aria-hidden="true" tabindex="-1" autocomplete="off" value="">
+        </div>
         <div class="field-row">
             <div class="field">
                 <label for="cfName">Nama lengkap *</label>
@@ -23,9 +29,9 @@
             </div>
         </div>
         <div class="field">
-            <label for="cfTopic">Kebutuhan <span style="font-weight:400;color:var(--ink-muted)">(opsional)</span></label>
-            <select id="cfTopic" name="topic">
-                <option value="">Pilih layanan</option>
+            <label for="cfTopic">Kebutuhan *</label>
+            <select id="cfTopic" name="topic" required aria-required="true">
+                <option value="" disabled @selected(old('topic') === null || old('topic') === '')>Pilih layanan</option>
                 @foreach ($topics as $topic)
                     <option value="{{ $topic }}" @selected(old('topic') === $topic)>{{ $topic }}</option>
                 @endforeach

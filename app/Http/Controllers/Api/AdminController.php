@@ -35,10 +35,13 @@ class AdminController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $this->authorizeSuperAdmin($request->user());
+
         $data = $request->validate([
             'uid' => ['required', 'string', 'max:128'],
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
             'label' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'is_super_admin' => ['sometimes', 'boolean'],
         ]);
 
         $email = strtolower(trim((string) $data['email']));
@@ -70,17 +73,24 @@ class AdminController extends Controller
         // bukan body mentah — paritas web (lookup by-email) dan tidak
         // bisa memblokir promosi sah berikutnya lewat email silang.
         $email = strtolower(trim((string) $user->email));
+        $isSuper = (bool) ($data['is_super_admin'] ?? false);
 
         try {
-            $admin = DbRetry::run(fn (): Admin => DB::transaction(function () use ($data, $email, $uid, $request, $user): Admin {
+            $admin = DbRetry::run(fn (): Admin => DB::transaction(function () use ($data, $email, $uid, $request, $user, $isSuper): Admin {
                 $admin = Admin::create([
                     'uid' => $uid,
                     'email' => $email,
                     'label' => trim(strip_tags((string) ($data['label'] ?? ''))),
                     'added_by' => (string) ($request->user()->email ?: $request->user()->uid),
+                    'is_super_admin' => $isSuper,
                 ]);
 
-                $user->forceFill(['role' => User::ROLE_ADMIN])->save();
+                // Promosi member -> admin: matikan remember-me lama agar
+                // tidak menghidupkan sesi admin persisten (S-02).
+                $user->forceFill([
+                    'role' => User::ROLE_ADMIN,
+                    'remember_token' => null,
+                ])->save();
 
                 return $admin;
             }));
@@ -104,6 +114,7 @@ class AdminController extends Controller
     public function destroy(Request $request, string $uid): JsonResponse
     {
         $current = $request->user();
+        $this->authorizeSuperAdmin($current);
 
         // wave-18: cek param ternormalisasi dulu (SQLite '=' case-
         // sensitive -> varian kapital 404 sebelum lookup; lihat web).
@@ -147,5 +158,19 @@ class AdminController extends Controller
         }));
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * S-01: hanya Super Admin yang boleh mengubah allowlist lewat API.
+     *
+     * @throws ValidationException
+     */
+    private function authorizeSuperAdmin(?User $actor): void
+    {
+        if (! Admin::isSuperAdmin($actor)) {
+            throw ValidationException::withMessages([
+                'uid' => 'Hanya Super Admin yang dapat mengelola allowlist administrator.',
+            ]);
+        }
     }
 }

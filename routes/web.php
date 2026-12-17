@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Web\AccountLinkController;
+use App\Http\Controllers\Web\AccountPasswordController;
 use App\Http\Controllers\Web\AdminAccessController;
 use App\Http\Controllers\Web\AdminUserController;
 use App\Http\Controllers\Web\CertificateAdminController;
@@ -153,6 +154,13 @@ Route::middleware(['auth', 'verified.if_enforced'])->group(function (): void {
     Route::post('/akun/tautkan', [AccountLinkController::class, 'store'])
         ->middleware(['throttle:account-link'])
         ->name('account.link');
+
+    // Ganti kata sandi mandiri (S-03). Harus tetap terjangkau pengguna yang
+    // ditandai `must_change_password`; EnsurePasswordChanged mengizinkan
+    // seluruh path /akun/*.
+    Route::patch('/akun/sandi', [AccountPasswordController::class, 'update'])
+        ->middleware('throttle:10,1')
+        ->name('account.password');
 });
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin.web', 'audit.admin'])->group(function (): void {

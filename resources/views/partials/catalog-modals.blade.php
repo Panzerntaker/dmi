@@ -150,19 +150,24 @@
             <div class="curriculum-box tabular" data-reg-fees style="display:grid;gap:6px;font-size:13px"></div>
 
             @if (!empty($regCaptcha) && ($regCaptcha['mode'] ?? '') === 'pow')
-                <div class="field" style="margin-bottom:0" data-reg-pow-box
+                <div class="field" style="margin-bottom:0" data-reg-pow-box data-reg-pow-mode="pow"
                      data-reg-pow-challenge="{{ $regCaptcha['challenge'] }}"
                      data-reg-pow-difficulty="{{ $regCaptcha['difficulty'] }}">
-                    <label>{{ $regCaptcha['prompt'] }}</label>
+                    <label data-reg-pow-prompt>{{ $regCaptcha['prompt'] }}</label>
                     <span data-reg-pow-status style="display:block;font-size:12px;color:var(--ink-muted)">Menghitung verifikasi…</span>
+                    <button type="button" class="btn btn--ghost" data-reg-pow-refresh style="margin-top:8px">Muat ulang CAPTCHA</button>
                     <input type="hidden" name="_challenge_token" value="{{ $regCaptcha['token'] }}">
                     <input type="hidden" name="_challenge_answer" value="" data-reg-pow-answer>
                 </div>
             @elseif (!empty($regCaptcha) && ($regCaptcha['mode'] ?? '') === 'turnstile')
-                <div class="cf-turnstile" data-sitekey="{{ $regCaptcha['siteKey'] }}" data-theme="auto"></div>
-                <script nonce="@cspNonce" src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+                <div class="field" style="margin-bottom:0" data-reg-pow-box data-reg-pow-mode="turnstile">
+                    <span data-reg-pow-status style="display:block;font-size:12px;color:var(--ink-muted)">Menunggu verifikasi keamanan…</span>
+                    <button type="button" class="btn btn--ghost" data-reg-pow-refresh style="margin-top:8px">Muat ulang CAPTCHA</button>
+                    <div class="cf-turnstile" data-sitekey="{{ $regCaptcha['siteKey'] }}" data-theme="auto"></div>
+                    <script nonce="@cspNonce" src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+                </div>
             @endif
-            @error('_challenge')<p style="color:var(--danger, #b42318);font-size:13px">{{ $message }}</p>@enderror
+            @error('_challenge')<p data-reg-pow-error style="color:var(--danger, #b42318);font-size:13px">{{ $message }}</p>@enderror
 
             <label class="check">
                 <input type="checkbox" name="consent" value="1" required>

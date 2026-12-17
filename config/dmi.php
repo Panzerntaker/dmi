@@ -183,6 +183,13 @@ return [
         explode(',', (string) env('ADMIN_IP_ALLOWLIST', ''))
     ))),
 
+    // UID yang dipaksa menjadi Super Admin (otoritas penuh allowlist admin),
+    // terpisah dari flag admins.is_super_admin. Isi dipisahkan koma.
+    'super_admin_uids' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', strtolower((string) env('SUPER_ADMIN_UIDS', '')))
+    ))),
+
     // ID contoh yang ditampilkan sebagai tombol "Uji" di halaman verifikasi.
     // SENGAJA kosong secara default: mempublikasikan ID nyata memberi penyerang
     // titik awal yang valid dan membocorkan sertifikat terbaru. Isi hanya dengan

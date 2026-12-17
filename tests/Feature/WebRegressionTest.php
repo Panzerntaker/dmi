@@ -340,6 +340,7 @@ class WebRegressionTest extends TestCase
             ->post('/admin/akses', [
                 'email' => 'staf.baru@example.com',
                 'label' => 'Staf Admisi TUK',
+                'current_password' => 'password',
             ])
             ->assertRedirect();
 
@@ -348,12 +349,14 @@ class WebRegressionTest extends TestCase
 
         // Tidak boleh mencabut diri sendiri.
         $this->actingAs($admin)
-            ->delete('/admin/akses/'.$admin->uid)
+            ->delete('/admin/akses/'.$admin->uid, ['current_password' => 'password'])
             ->assertSessionHasErrors('admin');
 
         // Mencabut staf baru -> kembali ke role member.
         $this->actingAs($admin)
-            ->delete('/admin/akses/'.$member->uid)
+            ->delete('/admin/akses/'.$member->uid, [
+                'current_password' => 'password',
+            ])
             ->assertRedirect();
 
         $this->assertSame('member', $member->fresh()->role);
@@ -493,7 +496,10 @@ class WebRegressionTest extends TestCase
         $this->assertStringContainsString('<span>Kirim</span>', $kontakHtml);
         $this->assertStringNotContainsString('atau langsung ke WhatsApp', $kontakHtml);
 
+        $contactToken = app(\App\Support\ContactFormToken::class)->issue(now()->subSeconds(5)->getTimestamp());
+
         $response = $this->from('/kontak')->post('/kontak', [
+            '_contact_token' => $contactToken,
             'name' => 'Andi Wijaya',
             'email' => 'andi@example.com',
             'topic' => 'Sertifikasi Kompetensi BNSP',

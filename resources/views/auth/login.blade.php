@@ -109,6 +109,9 @@
                 <label for="regAccountEmail">Email *</label>
                 <input id="regAccountEmail" name="email" type="email" required maxlength="160" autocomplete="email" placeholder="nama@email.com" value="{{ $activeTab === 'register' ? old('email') : '' }}">
             </div>
+            <p style="font-size:12.5px;color:var(--ink-muted);margin:-6px 0 12px">
+                Pendaftaran akun baru hanya menerima email @gmail.com.
+            </p>
             <div class="field">
                 <label for="regAccountPassword">Kata sandi * <span style="font-weight:400;color:var(--ink-muted)">(min. 10 karakter, huruf &amp; angka)</span></label>
                 <input id="regAccountPassword" name="password" type="password" required minlength="10" autocomplete="new-password" placeholder="Minimal 10 karakter, kombinasi huruf dan angka">

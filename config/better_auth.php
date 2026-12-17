@@ -13,4 +13,13 @@ return [
     'base_url' => rtrim((string) env('BETTER_AUTH_URL', 'http://127.0.0.1:3011'), '/'),
     'session_path' => (string) env('BETTER_AUTH_SESSION_PATH', '/api/auth/get-session'),
     'timeout' => (int) env('BETTER_AUTH_TIMEOUT', 2),
+
+    /*
+    | I-01: rute PoC /api/better-auth/* hanya diaktifkan secara eksplisit.
+    | Default false; "false"/"0"/"" -> false, "true"/"1" -> true.
+    */
+    'routes_enabled' => filter_var(
+        env('BETTER_AUTH_ROUTES_ENABLED', false),
+        FILTER_VALIDATE_BOOLEAN
+    ),
 ];

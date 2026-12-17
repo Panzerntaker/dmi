@@ -5,6 +5,18 @@
 @section('robots', 'noindex, nofollow')
 
 @section('content')
+@php
+    // Label status portal peserta (bukan status mentah berbahasa Inggris).
+    $portalStatusLabels = [
+        'pending' => 'Menunggu Pembayaran',
+        'confirmed' => 'Dikonfirmasi',
+        'paid' => 'Lunas / Terdaftar',
+        'cancelled' => 'Dibatalkan',
+        'expired' => 'Kedaluwarsa',
+    ];
+    // HOLDING_STATUSES mencakup pending + confirmed; backend hanya menolak `paid`.
+    $portalActionStatuses = ['pending', 'confirmed'];
+@endphp
 <section class="section section--plain">
     <div class="wrap" style="max-width:760px">
         <div class="section__head" style="margin-bottom:24px;padding-bottom:18px">
@@ -40,6 +52,8 @@
                 </form>
             </div>
         </div>
+
+        @includeIf('auth.partials.change-password')
 
         <div class="panel" style="margin-bottom:18px">
             <h3 class="mono" style="color:var(--ink-muted);margin-bottom:6px">Tautkan Pendaftaran Tamu</h3>
@@ -79,7 +93,7 @@
                     <article class="panel panel--sm u-grid-8" >
                         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
                             <code style="font-family:var(--font-mono);font-size:12.5px;font-weight:700;color:var(--accent-strong)">{{ $reg->reg_code }}</code>
-                            <span class="badge badge--{{ $reg->status }}">{{ $reg->status }}</span>
+                            <span class="badge badge--{{ $reg->status }}">{{ $portalStatusLabels[$reg->status] ?? 'Status Tidak Dikenal' }}</span>
                         </div>
                         <div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--ink)">
                             {{ $reg->program_title }}
@@ -93,7 +107,7 @@
                              yang menjamin peserta tidak menerima memo internal
                              admisi; menampilkannya di portal web membatalkan
                              jaminan itu lewat pintu lain. --}}
-                        @if ($reg->status === 'pending')
+                        @if (in_array($reg->status, $portalActionStatuses, true))
                             <div style="display:flex;flex-wrap:wrap;gap:8px;padding-top:4px">
                                 <a href="{{ app(\App\Services\WhatsAppService::class)->buildRegistrationUrl($reg) }}"
                                    target="_blank"

@@ -66,6 +66,7 @@ class OrchSessionForgetHashTest extends TestCase
         // oleh storeIfAuthenticated() sesudah respons.
         $this->post('/admin/akses/sandi', [
             'email' => $admin->email,
+            'current_password' => 'SandiAdmin12345',
             'password' => 'SandiSementara99',
             'password_confirmation' => 'SandiSementara99',
         ])->assertSessionHasNoErrors();

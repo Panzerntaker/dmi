@@ -11,13 +11,19 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Panel admin web — domain access (TODO100 #21: pecahan dari Web\AdminController, nol perubahan perilaku).
+ *
+ * S-01: hanya Super Admin (`Admin::isSuperAdmin`) yang boleh menambah/mencabut
+ * allowlist admin dan menyetel kata sandi akun administrator lain.
+ * S-02: aksi sensitif (tambah admin, cabut admin, setel sandi sementara)
+ * mewajibkan `current_password` aktor (step-up) walau sesi masih hidup.
  */
 class AdminAccessController extends Controller
 {
@@ -27,11 +33,18 @@ class AdminAccessController extends Controller
 
     public function storeAdmin(Request $request): RedirectResponse
     {
+        $actor = $request->user();
+        $this->authorizeSuperAdmin($actor);
+
         $data = $request->validate([
+            'current_password' => ['required', 'string'],
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
             'label' => ['required', 'string', 'max:120'],
             'uid' => ['nullable', 'string', 'max:128'],
+            'is_super_admin' => ['sometimes', 'boolean'],
         ]);
+
+        $this->assertCurrentPassword($request, (string) $data['current_password']);
 
         $email = strtolower(trim((string) $data['email']));
         $user = User::query()->where('email', $email)->first();
@@ -53,17 +66,26 @@ class AdminAccessController extends Controller
             ]);
         }
 
+        $isSuper = (bool) ($data['is_super_admin'] ?? false);
+
         try {
-            DbRetry::run(fn () => DB::transaction(function () use ($uid, $email, $data, $request, $user): void {
+            DbRetry::run(fn () => DB::transaction(function () use ($uid, $email, $data, $request, $user, $isSuper): void {
                 Admin::create([
                     'uid' => $uid,
                     'email' => $email,
                     'label' => trim(strip_tags((string) $data['label'])),
                     'added_by' => (string) ($request->user()?->email ?: $request->user()?->uid),
+                    'is_super_admin' => $isSuper,
                 ]);
 
                 if ($user !== null) {
-                    $user->forceFill(['role' => User::ROLE_ADMIN])->save();
+                    // Promosi member -> admin: matikan remember-me lama yang
+                    // mungkin dimiliki member sebelum promosi agar tidak bisa
+                    // menghidupkan sesi admin persisten (S-02).
+                    $user->forceFill([
+                        'role' => User::ROLE_ADMIN,
+                        'remember_token' => null,
+                    ])->save();
                 }
             }));
         } catch (QueryException $e) {
@@ -79,6 +101,7 @@ class AdminAccessController extends Controller
             'uid' => $uid,
             'email' => $email,
             'label' => trim(strip_tags((string) $data['label'])),
+            'is_super_admin' => $isSuper,
         ]);
 
         return back()->with('status', 'Administrator '.$email.' ditambahkan ke daftar akses.');
@@ -87,6 +110,9 @@ class AdminAccessController extends Controller
     public function destroyAdmin(Request $request, string $uid): RedirectResponse
     {
         $current = $request->user();
+        $this->authorizeSuperAdmin($current);
+
+        $this->confirmCurrentPassword($request);
 
         // wave-18: cek param ternormalisasi dulu (SQLite '=' case-
         // sensitive -> varian kapital 404 sebelum lookup; MariaDB _ci
@@ -104,7 +130,10 @@ class AdminAccessController extends Controller
         // wave-18 L3-TERBUKTI-1: guard harus membaca uid DB, bukan route
         // param. Kolasi utf8mb4_unicode_ci membuat SUPER-ADMIN-BOOTSTRAP
         // lolos === lalu where() tetap menemukan baris — guard tembus.
-        if ((string) $admin->uid === 'super-admin-bootstrap' || ($current !== null && (string) $current->uid === (string) $admin->uid)) {
+        // S-01: Super Admin eksplisit (flag/config) dilindungi di semua varian
+        // penulisan; dibaca dari baris DB, bukan hanya string route.
+        if (mb_strtolower(trim((string) $admin->uid), 'UTF-8') === 'super-admin-bootstrap'
+            || ($current !== null && (string) $current->uid === (string) $admin->uid)) {
             return back()->withErrors([
                 'admin' => 'Anda tidak dapat mencabut akses administrator utama atau akun Anda sendiri.',
             ]);
@@ -126,6 +155,7 @@ class AdminAccessController extends Controller
         $this->audit->record('admin.revoked', 'admin', (string) $admin->uid, [
             'email' => $admin->email,
             'label' => $admin->label,
+            'is_super_admin' => (bool) $admin->is_super_admin,
         ], [], ['by' => $current?->email]);
 
         return back()->with('status', 'Akses admin '.$admin->email.' dicabut.');
@@ -139,6 +169,11 @@ class AdminAccessController extends Controller
      * sandi sementara, menyampaikannya lewat kanal aman (WhatsApp/telepon), lalu
      * pengguna menggantinya sendiri.
      *
+     * S-01: admin biasa (non-Super Admin) hanya boleh menyetel sandi akun
+     * non-admin atau sandinya sendiri; sandi admin lain (khususnya Super Admin)
+     * hanya boleh disetel Super Admin.
+     * S-02: wajib `current_password` aktor.
+     *
      * Yang SENGAJA tidak dilakukan: membuat token reset dan menampilkannya di
      * respons. Token di respons berarti token masuk riwayat peramban, cache
      * proxy, dan log akses. Kata sandi tidak pernah masuk audit_logs (kunci
@@ -146,10 +181,15 @@ class AdminAccessController extends Controller
      */
     public function setTemporaryPassword(Request $request): RedirectResponse
     {
+        $actor = $request->user();
+
         $data = $request->validate([
+            'current_password' => ['required', 'string'],
             'email' => ['required', 'string', 'email:rfc', 'max:160'],
             'password' => ['required', 'string', 'max:200', 'confirmed', PasswordRule::min(10)->letters()->numbers()],
         ]);
+
+        $this->assertCurrentPassword($request, (string) $data['current_password']);
 
         $email = strtolower(trim((string) $data['email']));
         $user = User::query()->where('email', $email)->first();
@@ -162,19 +202,44 @@ class AdminAccessController extends Controller
 
         // wave-13: akun administrator utama (bootstrap yatim) tidak dapat
         // disetel dari panel — jalur pemulihan darurat (seeder/DB) saja.
-        // Admin lain menyetel kata sandi sendiri tetap sah (dirusak oleh
-        // OrchSessionForgetHashTest yang disengaja).
-        if ((string) $user->uid === 'super-admin-bootstrap') {
+        // Dibaca dari baris user DB (bukan input) dan case-insensitive.
+        if (mb_strtolower(trim((string) $user->uid), 'UTF-8') === 'super-admin-bootstrap') {
             throw ValidationException::withMessages([
                 'email' => 'Kata sandi akun administrator tidak dapat disetel dari panel ini. Gunakan jalur pemulihan darurat (seeder/DB).',
             ]);
         }
 
-        DbRetry::run(fn () => DB::transaction(function () use ($user, $data): void {
-            $user->forceFill([
+        // S-01: jangan pernah membiarkan admin non-Super Admin menyetel sandi
+        // admin lain (termasuk Super Admin). Sandi sendiri & akun peserta tetap
+        // boleh. Status admin target dibaca dari role + allowlist, bukan label.
+        $targetIsAdmin = $user->isAdmin()
+            || Admin::query()->where('uid', $user->uid)->exists()
+            || Admin::isSuperAdmin($user);
+        $isSelf = $actor !== null && (int) $actor->getKey() === (int) $user->getKey();
+
+        if ($targetIsAdmin && ! Admin::isSuperAdmin($actor) && ! $isSelf) {
+            throw ValidationException::withMessages([
+                'email' => 'Hanya Super Admin yang dapat menyetel kata sandi akun administrator lain.',
+            ]);
+        }
+
+        DbRetry::run(fn () => DB::transaction(function () use ($user, $data, $isSelf): void {
+            $attributes = [
                 'password' => $data['password'],
                 'remember_token' => Str::random(60),
-            ])->save();
+            ];
+
+            // S-03: tandai sandi sementara agar pengguna wajib menggantinya.
+            // Admin yang menyetel sandi SENDIRI sudah tahu sandinya (dan sandi
+            // barunya ia pilih sendiri), jadi tidak perlu dipaksa ganti lagi —
+            // ini juga menjaga sesi admin yang sedang berjalan tetap bisa
+            // dipakai setelah reset diri (OrchSessionForgetHashTest).
+            // Guard Schema supaya test tetap jalan sebelum migrasi kolom ada.
+            if (! $isSelf && Schema::hasColumn('users', 'must_change_password')) {
+                $attributes['must_change_password'] = true;
+            }
+
+            $user->forceFill($attributes)->save();
 
             // Semua token API lama mati: bila kata sandi disetel karena akun
             // disalahgunakan, token yang sudah beredar harus ikut dicabut.
@@ -201,4 +266,41 @@ class AdminAccessController extends Controller
         return back()->with('status', 'Kata sandi sementara untuk '.$email.' sudah disetel. Sampaikan lewat kanal aman dan minta pengguna segera menggantinya.');
     }
 
+    /**
+     * @throws ValidationException
+     */
+    private function authorizeSuperAdmin(?User $actor): void
+    {
+        if (! Admin::isSuperAdmin($actor)) {
+            throw ValidationException::withMessages([
+                'admin' => 'Hanya Super Admin yang dapat mengelola allowlist administrator.',
+            ]);
+        }
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function confirmCurrentPassword(Request $request): void
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+        ]);
+
+        $this->assertCurrentPassword($request, (string) $data['current_password']);
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function assertCurrentPassword(Request $request, string $password): void
+    {
+        $actor = $request->user();
+
+        if ($actor === null || ! Hash::check($password, (string) $actor->getAuthPassword())) {
+            throw ValidationException::withMessages([
+                'current_password' => 'Kata sandi saat ini salah.',
+            ]);
+        }
+    }
 }

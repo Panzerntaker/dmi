@@ -50,7 +50,9 @@ class OrchBootstrapAdminApiDeleteTest extends TestCase
         );
 
         // Kontrol: DELETE web memang menolak (guard literal sudah ada).
-        $this->actingAs($admin)->delete('/admin/akses/super-admin-bootstrap');
+        $this->actingAs($admin)->delete('/admin/akses/super-admin-bootstrap', [
+            'current_password' => 'password',
+        ]);
         $this->assertTrue(
             Admin::query()->where('uid', 'super-admin-bootstrap')->exists(),
             'DELETE web harus tetap ditolak; baris bootstrap tidak boleh lenyap.'

@@ -39,6 +39,17 @@ class BetterAuthPoCIntegrationTest extends TestCase
         parent::tearDownAfterClass();
     }
 
+    /**
+     * I-01: rute PoC dimatikan secara default; integration test ini menguji
+     * perilaku saat rute sengaja diaktifkan.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['better_auth.routes_enabled' => true]);
+    }
+
     public function test_ping_is_public(): void
     {
         $this->getJson('/api/better-auth/ping')

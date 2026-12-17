@@ -50,7 +50,7 @@ class OrchWave25SiblingTest extends TestCase
         $target = User::factory()->admin()->create(['email' => 'target.w25@example.com']);
 
         $this->actingAs($actor)
-            ->post('/admin/akses', ['email' => $target->email, 'label' => 'Duplikat W25'])
+            ->post('/admin/akses', ['email' => $target->email, 'label' => 'Duplikat W25', 'current_password' => 'password'])
             ->assertSessionHasErrors('email');
 
         $this->assertSame(1, Admin::query()->where('uid', $target->uid)->count());

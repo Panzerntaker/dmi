@@ -78,6 +78,8 @@ class OrchWave41AccountLifecycleTest extends TestCase
         $this->actingAs($admin)
             ->patch('/admin/pengguna/'.$member->uid.'/disable', [
                 'reason' => '<b>Pelanggaran</b> scraping berulang',
+                // Step-up S-02: aksi destruktif admin wajib konfirmasi sandi.
+                'current_password' => 'password',
             ])
             ->assertRedirect();
 
@@ -175,7 +177,10 @@ class OrchWave41AccountLifecycleTest extends TestCase
         $rawToken = Password::broker()->createToken($member);
 
         $this->actingAs($admin)
-            ->patch('/admin/pengguna/'.$member->uid.'/disable', ['reason' => 'Spam'])
+            ->patch('/admin/pengguna/'.$member->uid.'/disable', [
+                'reason' => 'Spam',
+                'current_password' => 'password',
+            ])
             ->assertRedirect();
 
         // Job reset & verifikasi harus refund budget tanpa mengirim email.
@@ -232,7 +237,7 @@ class OrchWave41AccountLifecycleTest extends TestCase
 
         // Setelah akses admin dicabut lewat /admin/akses, baru bisa dinonaktifkan & dihapus.
         $this->actingAs($admin)
-            ->delete('/admin/akses/'.$otherAdmin->uid)
+            ->delete('/admin/akses/'.$otherAdmin->uid, ['current_password' => 'password'])
             ->assertRedirect();
 
         $this->actingAs($admin)

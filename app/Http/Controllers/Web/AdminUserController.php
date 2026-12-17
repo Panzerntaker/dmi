@@ -9,6 +9,8 @@ use App\Services\AccountLifecycleService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Manajemen akun peserta di panel admin: daftar, nonaktifkan, aktifkan, hapus/anonimisasi.
@@ -51,7 +53,10 @@ class AdminUserController extends Controller
     {
         $data = $request->validate([
             'reason' => ['nullable', 'string', 'max:255'],
-        ]);
+            'current_password' => ['required', 'string', 'max:200'],
+        ], $this->stepUpMessages());
+
+        $this->assertCurrentPassword($request, (string) $data['current_password']);
 
         $target = User::query()->where('uid', $uid)->firstOrFail();
 
@@ -77,6 +82,12 @@ class AdminUserController extends Controller
 
     public function destroy(Request $request, string $uid): RedirectResponse
     {
+        $data = $request->validate([
+            'current_password' => ['required', 'string', 'max:200'],
+        ], $this->stepUpMessages());
+
+        $this->assertCurrentPassword($request, (string) $data['current_password']);
+
         $target = User::query()->where('uid', $uid)->firstOrFail();
 
         /** @var User $actor */
@@ -90,5 +101,34 @@ class AdminUserController extends Controller
             .$result['cancelledHolds'].' kursi hold dilepas & '
             .$result['anonymizedRegistrations'].' riwayat dianonimkan.'
         );
+    }
+
+    /**
+     * Pesan validasi step-up untuk aksi destruktif lewat panel admin.
+     *
+     * @return array<string, string>
+     */
+    private function stepUpMessages(): array
+    {
+        return [
+            'current_password.required' => 'Masukkan kata sandi Anda saat ini untuk mengonfirmasi aksi ini.',
+            'current_password.string' => 'Kata sandi saat ini tidak valid.',
+            'current_password.max' => 'Kata sandi saat ini terlalu panjang.',
+        ];
+    }
+
+    /**
+     * Konfirmasi ulang kata sandi admin yang sedang login (step-up auth).
+     */
+    private function assertCurrentPassword(Request $request, string $password): void
+    {
+        /** @var User|null $actor */
+        $actor = $request->user();
+
+        if ($actor === null || ! Hash::check($password, (string) $actor->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => 'Kata sandi saat ini tidak cocok.',
+            ]);
+        }
     }
 }

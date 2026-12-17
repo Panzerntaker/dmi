@@ -132,6 +132,7 @@ class SessionPasswordBindingTest extends TestCase
         $this->actingAs($admin)
             ->post('/admin/akses/sandi', [
                 'email' => $target->email,
+                'current_password' => 'password',
                 'password' => 'SandiBaruTemp99',
                 'password_confirmation' => 'SandiBaruTemp99',
             ])

@@ -106,6 +106,9 @@ class AdminSeeder extends Seeder
                 'email' => $email,
                 'label' => trim((string) $readEnv('ADMIN_LABEL', 'Super Admin Utama')),
                 'added_by' => 'Sistem Dharma Masagi',
+                // S-01: admin utama hasil seeder adalah Super Admin (instalasi
+                // baru). Instalasi lama sudah ditandai migrasi 000025.
+                'is_super_admin' => true,
                 'updated_at' => now(),
             ];
 

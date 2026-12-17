@@ -23,6 +23,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'display_name',
         'email',
         'password',
+        'must_change_password',
         'role',
         'photo_url',
         'email_verified_at',
@@ -47,6 +48,7 @@ class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'disabled_at' => 'datetime',
+            'must_change_password' => 'boolean',
             'password' => 'hashed',
         ];
     }
@@ -92,6 +94,15 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isDisabled(): bool
     {
         return $this->disabled_at !== null;
+    }
+
+    /**
+     * Apakah akun ini masih memakai kata sandi sementara dari admin dan
+     * wajib menggantinya lewat /akun/sandi sebelum memakai halaman lain.
+     */
+    public function mustChangePassword(): bool
+    {
+        return (bool) $this->must_change_password;
     }
 
     /** @return HasMany<Registration, $this> */

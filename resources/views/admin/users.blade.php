@@ -111,15 +111,23 @@
                                     <div style="display: grid; gap: 6px; min-width: 210px;">
                                         @if(!$isDisabled)
                                             <form method="POST" action="{{ route('admin.users.disable', $u->uid) }}"
-                                                  style="display: flex; gap: 6px; align-items: center;"
+                                                  style="display: grid; gap: 6px;"
                                                   data-confirm="Nonaktifkan akun {{ $u->email }}? Semua sesi &amp; token API akan dicabut seketika.">
                                                 @csrf
                                                 @method('PATCH')
-                                                <input type="text" name="reason" maxlength="255" placeholder="Alasan (opsional)"
-                                                       style="height: 30px; font-size: 12px; min-width: 110px; flex: 1;">
-                                                <button type="submit" class="admin-pill-btn" style="height: 30px; font-size: 11.5px; color: var(--warn);">
-                                                    Nonaktifkan
-                                                </button>
+                                                <label for="disable-current-password-{{ $u->uid }}" style="font-size: 11px; color: var(--ink-soft);">Kata sandi admin (wajib)</label>
+                                                <input id="disable-current-password-{{ $u->uid }}" type="password" name="current_password"
+                                                       autocomplete="current-password" required maxlength="200"
+                                                       aria-label="Kata sandi admin untuk menonaktifkan {{ $u->email }}"
+                                                       placeholder="Kata sandi Anda"
+                                                       style="height: 30px; font-size: 12px;">
+                                                <div style="display: flex; gap: 6px; align-items: center;">
+                                                    <input type="text" name="reason" maxlength="255" placeholder="Alasan (opsional)"
+                                                           style="height: 30px; font-size: 12px; min-width: 110px; flex: 1;">
+                                                    <button type="submit" class="admin-pill-btn" style="height: 30px; font-size: 11.5px; color: var(--warn);">
+                                                        Nonaktifkan
+                                                    </button>
+                                                </div>
                                             </form>
                                         @else
                                             <form method="POST" action="{{ route('admin.users.enable', $u->uid) }}"
@@ -134,9 +142,16 @@
 
                                         @if($paidCount === 0)
                                             <form method="POST" action="{{ route('admin.users.destroy', $u->uid) }}"
+                                                  style="display: grid; gap: 6px;"
                                                   data-confirm="Hapus permanen akun {{ $u->email }}? Hold unpaid dilepas &amp; riwayat lama dianonimkan.">
                                                 @csrf
                                                 @method('DELETE')
+                                                <label for="delete-current-password-{{ $u->uid }}" style="font-size: 11px; color: var(--ink-soft);">Kata sandi admin (wajib)</label>
+                                                <input id="delete-current-password-{{ $u->uid }}" type="password" name="current_password"
+                                                       autocomplete="current-password" required maxlength="200"
+                                                       aria-label="Kata sandi admin untuk menghapus {{ $u->email }}"
+                                                       placeholder="Kata sandi Anda"
+                                                       style="height: 30px; font-size: 12px;">
                                                 <button type="submit" class="admin-pill-btn" style="height: 30px; font-size: 11.5px; color: var(--danger);">
                                                     Hapus / Anonimkan
                                                 </button>
