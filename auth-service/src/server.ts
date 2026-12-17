@@ -51,7 +51,7 @@ function readBody(req: http.IncomingMessage): Promise<Buffer> {
   });
 }
 
-async function validateAuthPayload(pathname: string, body: Buffer): Promise<{ ok: true } | { ok: false; message: string }> {
+function validateAuthPayload(pathname: string, body: Buffer): { ok: true } | { ok: false; message: string } {
   const isSignUp = pathname === "/api/auth/sign-up/email";
   const isSignIn = pathname === "/api/auth/sign-in/email";
   const isUpdateUser = pathname === "/api/auth/update-user";
@@ -84,12 +84,12 @@ async function validateAuthPayload(pathname: string, body: Buffer): Promise<{ ok
     if ("name" in payload && !isValidName(payload.name)) {
       return { ok: false, message: "Name wajib diisi, tanpa karakter kontrol atau < >, dan maksimal 200 karakter." };
     }
-    if ("image" in payload && !(await isValidImage(payload.image))) {
+    if ("image" in payload && !(isValidImage(payload.image))) {
       return { ok: false, message: "Image harus URL HTTPS publik atau data:image base64 yang valid atau null, maksimal 2048 karakter." };
     }
   }
 
-  if (isSignUp && "image" in payload && !(await isValidImage(payload.image))) {
+  if (isSignUp && "image" in payload && !(isValidImage(payload.image))) {
     return { ok: false, message: "Image harus URL HTTPS publik atau data:image base64 yang valid atau null, maksimal 2048 karakter." };
   }
 
@@ -193,7 +193,7 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       return;
     }
 
-    const validation = await validateAuthPayload(pathname, body);
+    const validation = validateAuthPayload(pathname, body);
     if (!validation.ok) {
       json(res, 400, { message: validation.message, code: "INVALID_REQUEST" });
       return;

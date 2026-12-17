@@ -98,7 +98,7 @@ async function resolvesToPublicAddresses(host: string): Promise<boolean> {
   }
 }
 
-export async function isValidImage(value: unknown): Promise<boolean> {
+export function isValidImage(value: unknown): boolean {
   if (value === null || value === "") return true;
   if (typeof value !== "string") return false;
   if (value.length > MAX_IMAGE_CHARS) return false;
@@ -128,7 +128,20 @@ export async function isValidImage(value: unknown): Promise<boolean> {
   // URL parser menormalkan IPv4 desimal/oktal/hex ke bentuk dotted, tetapi
   // tetap tolak literal IP (termasuk IPv6) agar metadata/internal tidak lolos.
   if (host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
-  if (!isAllowedImageHost(host)) return false;
+  return isAllowedImageHost(host);
+}
+
+/** Versi async (dipakai setelah autentikasi/rate limit): hostname tanpa
+ * allowlist harus resolve ke alamat publik, bukan hanya lolos cek literal. */
+export async function isValidImageHostPublic(value: unknown): Promise<boolean> {
+  if (!isValidImage(value)) return false;
+  if (value === null || value === "" || typeof value !== "string") return true;
+  if (/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) return true;
   if (imageHostAllowlist.length > 0) return true;
-  return resolvesToPublicAddresses(host);
+  try {
+    const host = new URL(value).hostname.toLowerCase().replace(/\.$/, "");
+    return resolvesToPublicAddresses(host);
+  } catch {
+    return false;
+  }
 }

@@ -13,7 +13,7 @@ import {
 import { z } from "zod";
 import { bearer, customSession } from "better-auth/plugins";
 import { createAuthDatabase } from "./database.ts";
-import { isValidImage, isValidName } from "./validation.ts";
+import { isValidImageHostPublic, isValidName } from "./validation.ts";
 
 // PoC: file DB/.env/outbox hanya untuk user proses (600/700).
 process.umask(0o077);
@@ -384,6 +384,18 @@ const beforeAuthHooks = createAuthMiddleware(async (ctx) => {
   await redirectControlGuardHook(ctx);
 });
 
+async function userPolicyError(
+  user: Record<string, unknown>
+): Promise<{ code: string; message: string } | null> {
+  if (user.name !== undefined && !isValidName(user.name)) {
+    return { code: "INVALID_NAME", message: "Nama tidak valid." };
+  }
+  if (user.image !== undefined && !(await isValidImageHostPublic(user.image))) {
+    return { code: "INVALID_IMAGE", message: "Image tidak valid." };
+  }
+  return null;
+}
+
 export const authOptions = {
   database,
   secret,
@@ -413,12 +425,25 @@ export const authOptions = {
   // hanya memvalidasi payload sign-up/update-user email+password.
   user: {
     validateUserInfo: async ({ user }: { user: Record<string, unknown> }) => {
-      if (user.name !== undefined && !isValidName(user.name)) {
-        return { error: "INVALID_NAME", errorDescription: "Nama tidak valid." };
-      }
-      if (user.image !== undefined && !(await isValidImage(user.image))) {
-        return { error: "INVALID_IMAGE", errorDescription: "Image tidak valid." };
-      }
+      const error = await userPolicyError(user);
+      return error ? { error: error.code, errorDescription: error.message } : undefined;
+    },
+  },
+  // update-user tidak selalu melewati validateUserInfo; validasi setelah
+  // autentikasi + rate limit lewat database hook (termasuk DNS cek image).
+  databaseHooks: {
+    user: {
+      update: {
+        before: async (user: Record<string, unknown>) => {
+          const error = await userPolicyError(user);
+          if (error) {
+            throw APIError.from("BAD_REQUEST", {
+              code: error.code,
+              message: error.message,
+            });
+          }
+        },
+      },
     },
   },
   emailAndPassword: {
@@ -477,10 +502,13 @@ export const authOptions = {
       // bucket global 60/menit mengubah sesi valid menjadi 503. Token bearer
       // 32+ karakter acak tidak bisa ditebak, jadi request ber-Authorization
       // dikecualikan dari limit per-IP; cookie flow tetap dibatasi.
-      "/get-session": (request: Request) =>
-        request.headers.get("authorization")
-          ? false
-          : { window: 60, max: 60 },
+      "/get-session": (request: Request) => {
+        const ip = (request.headers.get("x-dmi-socket-ip") || "").trim();
+        const loopback = ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+        const internalIntrospection =
+          loopback && !request.headers.get("origin") && Boolean(request.headers.get("authorization"));
+        return internalIntrospection ? false : { window: 60, max: 60 };
+      },
     },
   },
   // list-sessions mengembalikan token mentah semua sesi pengguna; endpoint

@@ -1,7 +1,8 @@
 /* global importScripts */
 (function () {
-    var m = (self.location && self.location.search ? self.location.search : '').match(/[?&]v=([0-9A-Za-z._-]+)/);
-    importScripts('/js/pow-solver.js' + (m ? '?v=' + encodeURIComponent(m[1]) : ''));
+    var params = new URLSearchParams(self.location && self.location.search ? self.location.search : '');
+    var solverV = params.get('solver') || params.get('v') || '';
+    importScripts('/js/pow-solver.js' + (solverV ? '?v=' + encodeURIComponent(solverV) : ''));
 })();
 
 self.addEventListener('message', function (event) {

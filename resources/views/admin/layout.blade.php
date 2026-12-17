@@ -17,6 +17,7 @@
     <script src="{{ asset('js/theme.js') }}?v={{ filemtime(public_path('js/theme.js')) }}"></script>
 </head>
 <body>
+<a class="skip-link" href="#admin-main">Langsung ke konten</a>
 @php
     $navCounts = $adminNavCounts ?? ['pending' => 0, 'intake' => 0, 'enrolled' => 0, 'partners' => 0, 'inquiries' => 0];
 @endphp
@@ -211,7 +212,7 @@
             </div>
         </header>
 
-        <main class="admin-main">
+        <main id="admin-main" class="admin-main" tabindex="-1">
             @include('partials.flash')
             @yield('admin_content')
         </main>

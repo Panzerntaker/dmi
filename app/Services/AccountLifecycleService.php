@@ -164,14 +164,8 @@ final class AccountLifecycleService
         $summary = DbRetry::run(fn (): array => DB::transaction(function () use ($target, $actor, $mode): array {
             $uid = (string) $target->uid;
 
-            // Kunci user lebih dulu: intake mengambil kunci batch lalu user,
-            // jadi setelah user terkunci tidak ada registrasi baru yang bisa
-            // disisipkan sebelum daftar registrations dibaca. (Deadlock tetap
-            // di-retry oleh DbRetry pada pemanggil.)
-            /** @var User $locked */
-            $locked = User::query()->whereKey($target->getKey())->lockForUpdate()->firstOrFail();
-
-            // Urutan kunci batch (deterministik) sebelum registrations.
+            // Urutan kunci kanonik MARIA-P1-5: batch dahulu, lalu registrations,
+            // lalu user — sama dengan jalur intake (batch -> program -> user).
             $batchPairs = DB::table('registrations')
                 ->select('program_id', 'batch_label')
                 ->where('user_uid', $uid)
@@ -185,6 +179,18 @@ final class AccountLifecycleService
                 $this->seats->lockBatchByLabel((string) $pair->program_id, (string) $pair->batch_label);
             }
 
+            $registrations = Registration::query()
+                ->where('user_uid', $uid)
+                ->orderBy('reg_code')
+                ->lockForUpdate()
+                ->get();
+
+            /** @var User $locked */
+            $locked = User::query()->whereKey($target->getKey())->lockForUpdate()->firstOrFail();
+
+            // Intake memeriksa ulang user setelah lock; bila ia sempat commit
+            // registrasi baru sebelum kita mendapatkan lock user, baca ulang
+            // daftar registrasi (current read) agar baris itu ikut dianonimkan.
             $registrations = Registration::query()
                 ->where('user_uid', $uid)
                 ->orderBy('reg_code')

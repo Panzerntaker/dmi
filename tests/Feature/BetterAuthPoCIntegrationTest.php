@@ -1002,7 +1002,7 @@ class BetterAuthPoCIntegrationTest extends TestCase
                     'image' => 'https://169.254.169.254.nip.io/a.png',
                 ]);
             $this->assertSame(400, $response->status(), $response->body());
-            $this->assertSame('INVALID_REQUEST', $response->json('code'));
+            $this->assertSame('INVALID_IMAGE', $response->json('code'));
         } finally {
             $this->stopAuthService($process, $dir);
         }

@@ -43,6 +43,9 @@ class AdminSeeder extends Seeder
         $name = trim((string) $readEnv('ADMIN_NAME', 'Administrator PT Dharma Masagi Indonesia')) ?: 'Administrator PT Dharma Masagi Indonesia';
         $password = (string) $readEnv('ADMIN_PASSWORD', '');
         $forceUpdate = filter_var($readEnv('ADMIN_FORCE_UPDATE', false), FILTER_VALIDATE_BOOLEAN);
+        $passwordStrong = strlen($password) >= 10
+            && preg_match('/[A-Za-z]/', $password) === 1
+            && preg_match('/[0-9]/', $password) === 1;
 
         // Guard klaim email: bila sudah ada baris allowlist dengan email ini
         // tetapi uid-nya berbeda, jangan promosikan pemilik email sekarang.
@@ -62,18 +65,18 @@ class AdminSeeder extends Seeder
             return;
         }
 
-        DB::transaction(function () use ($email, $name, $password, $forceUpdate, $user, $readEnv): void {
+        if (($user === null || $forceUpdate) && ! $passwordStrong) {
+            $this->command?->error('ADMIN_PASSWORD minimal 10 karakter dan harus mengandung huruf serta angka. Admin default tidak dibuat/diubah.');
+
+            return;
+        }
+
+        DB::transaction(function () use ($email, $name, $password, $forceUpdate, $user, $readEnv, $passwordStrong): void {
             $isNewUser = $user === null;
             $previousRole = $user?->role;
             $previousVerifiedAt = $user?->email_verified_at;
 
             if ($user === null) {
-                if (strlen($password) < 8) {
-                    $this->command?->error('ADMIN_PASSWORD minimal 8 karakter. Admin default tidak dibuat.');
-
-                    return;
-                }
-
                 $user = User::create([
                     'display_name' => $name,
                     'email' => $email,
@@ -88,7 +91,7 @@ class AdminSeeder extends Seeder
                     'email_verified_at' => $user->email_verified_at ?? now(),
                 ]);
 
-                if ($forceUpdate && strlen($password) >= 8) {
+                if ($forceUpdate && $passwordStrong) {
                     $user->password = Hash::make($password);
                 }
 
