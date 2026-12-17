@@ -96,6 +96,7 @@ class BetterAuthPoCIntegrationTest extends TestCase
         try {
             $env = array_merge(getenv() ?: [], [
                 'BETTER_AUTH_SECRET' => 'replace-with-openssl-rand-hex-32',
+                'AUTH_DB_DRIVER' => 'sqlite',
                 'AUTH_DB_PATH' => $dir.'/auth.sqlite',
                 'AUTH_OUTBOX_PATH' => $dir.'/outbox.jsonl',
             ]);
@@ -532,6 +533,96 @@ class BetterAuthPoCIntegrationTest extends TestCase
         }
     }
 
+    public function test_update_user_and_sign_up_image_are_validated(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $origin = (string) config('app.url');
+            $email = 'profile-'.Str::lower(Str::random(10)).'@gmail.com';
+            $token = $this->createVerifiedUser($baseUrl, $dir, $email, 'SandiKuat123!', 'Profile User');
+
+            $update = fn (array $payload) => Http::acceptJson()
+                ->asJson()
+                ->withToken($token)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/update-user', $payload);
+
+            $this->assertSame(400, $update(['name' => str_repeat('Y', 50000)])->status(), 'name 50 KB harus 400');
+            $this->assertSame(400, $update(['name' => "A\x00B"])->status(), 'name NUL harus 400');
+            $this->assertSame(400, $update(['name' => "\u{200B}\u{200B}"])->status(), 'name zero-width harus 400');
+            $this->assertSame(400, $update(['name' => ['a']])->status(), 'name array harus 400 bukan 500');
+            $this->assertSame(400, $update(['image' => str_repeat('A', 60000)])->status(), 'image 60 KB harus 400');
+            $this->assertSame(400, $update(['image' => 'javascript:alert(1)'])->status(), 'image javascript: harus 400');
+
+            $ok = $update(['name' => 'Nama Baru', 'image' => 'https://cdn.example.test/a.png']);
+            $this->assertSame(200, $ok->status(), $ok->body());
+            $session = Http::acceptJson()->withToken($token)->get($baseUrl.'/api/auth/get-session');
+            $this->assertSame('Nama Baru', $session->json('user.name'));
+
+            $signUp = fn (string $email, mixed $image) => Http::acceptJson()
+                ->asJson()
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/sign-up/email', [
+                    'email' => $email,
+                    'password' => 'SandiKuat123!',
+                    'name' => 'Nama Uji',
+                    'image' => $image,
+                ]);
+
+            $this->assertSame(400, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', str_repeat('A', 60000))->status());
+            $this->assertSame(400, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', 'javascript:alert(1)')->status());
+            $this->assertSame(200, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', 'https://cdn.example.test/b.png')->status());
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_failed_change_password_does_not_revoke_other_sessions(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $origin = (string) config('app.url');
+            $email = 'chgfail-'.Str::lower(Str::random(10)).'@gmail.com';
+            $password = 'SandiKuat123!';
+            $t1 = $this->createVerifiedUser($baseUrl, $dir, $email, $password, 'Change Fail User');
+            $signIn = $this->signInViaService($baseUrl, $email, $password);
+            $this->assertSame(200, $signIn->status(), $signIn->body());
+            $t2 = (string) $signIn->json('token');
+
+            $bad = Http::acceptJson()
+                ->asJson()
+                ->withToken($t1)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/change-password', [
+                    'currentPassword' => 'WrongPass999!',
+                    'newPassword' => 'SandiBaru456!',
+                ]);
+            $this->assertSame(400, $bad->status(), $bad->body());
+            $this->assertSame('INVALID_PASSWORD', $bad->json('code'));
+
+            // Password gagal diganti: kedua sesi harus tetap hidup.
+            config(['better_auth.base_url' => $baseUrl]);
+            $this->withToken($t1)->getJson('/api/better-auth/me')->assertOk();
+            $this->withToken($t2)->getJson('/api/better-auth/me')->assertOk();
+
+            $good = Http::acceptJson()
+                ->asJson()
+                ->withToken($t1)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/change-password', [
+                    'currentPassword' => $password,
+                    'newPassword' => 'SandiBaru456!',
+                ]);
+            $this->assertSame(200, $good->status(), $good->body());
+            $this->withToken($t1)->getJson('/api/better-auth/me')->assertOk();
+            $this->withToken($t2)->getJson('/api/better-auth/me')->assertUnauthorized();
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
     public function test_revoke_session_rejects_cross_user_or_unknown_token(): void
     {
         [$baseUrl, $process, $dir] = $this->startAuthService();
@@ -805,6 +896,7 @@ class BetterAuthPoCIntegrationTest extends TestCase
 
         $env = array_merge(getenv() ?: [], [
             'PORT' => (string) $port,
+            'AUTH_DB_DRIVER' => 'sqlite',
             'BETTER_AUTH_URL' => 'http://127.0.0.1:'.$port,
             'LARAVEL_APP_URL' => (string) config('app.url'),
             'BETTER_AUTH_SECRET' => bin2hex(random_bytes(32)),

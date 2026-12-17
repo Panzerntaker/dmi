@@ -57,11 +57,31 @@ function isValidName(value: unknown): value is string {
   if (typeof value !== "string") return false;
   if (value.length === 0 || value.length > 200) return false;
   if (/[\u0000-\u001F\u007F]/.test(value)) return false; // control chars termasuk newline/tab/NUL
+  // QA-12: tolak bidi/format yang bisa menyamarkan nama; nama yang hanya
+  // berisi zero-width/spasi tidak dianggap terisi.
+  if (/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/.test(value)) return false;
+  if (value.replace(/[\p{Cf}\s]/gu, "").length === 0) return false;
   return value.trim().length > 0;
 }
 
+// QA-12: image profil hanya URL http(s) atau data:image base64 yang wajar;
+// batasi panjang agar update-user/sign-up tidak bisa menyimpan 60 KB di DB.
+const MAX_IMAGE_CHARS = 2048;
+
+function isValidImage(value: unknown): boolean {
+  if (value === null || value === "") return true;
+  if (typeof value !== "string") return false;
+  if (value.length > MAX_IMAGE_CHARS) return false;
+  if (/[\u0000-\u001F\u007F\s]/.test(value)) return false;
+  if (/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) return true;
+  return /^https?:\/\/[^\s]+$/i.test(value);
+}
+
 function validateAuthPayload(pathname: string, body: Buffer): { ok: true } | { ok: false; message: string } {
-  if (pathname !== "/api/auth/sign-up/email" && pathname !== "/api/auth/sign-in/email") {
+  const isSignUp = pathname === "/api/auth/sign-up/email";
+  const isSignIn = pathname === "/api/auth/sign-in/email";
+  const isUpdateUser = pathname === "/api/auth/update-user";
+  if (!isSignUp && !isSignIn && !isUpdateUser) {
     return { ok: true };
   }
 
@@ -76,12 +96,27 @@ function validateAuthPayload(pathname: string, body: Buffer): { ok: true } | { o
   }
   const payload = data as Record<string, unknown>;
 
-  if (!isValidEmail(payload.email)) {
-    return { ok: false, message: "Invalid email address." };
+  if (isSignUp || isSignIn) {
+    if (!isValidEmail(payload.email)) {
+      return { ok: false, message: "Invalid email address." };
+    }
   }
 
-  if (pathname === "/api/auth/sign-up/email" && !isValidName(payload.name)) {
+  if (isSignUp && !isValidName(payload.name)) {
     return { ok: false, message: "Name wajib diisi, tanpa karakter kontrol, dan maksimal 200 karakter." };
+  }
+
+  if (isUpdateUser) {
+    if ("name" in payload && !isValidName(payload.name)) {
+      return { ok: false, message: "Name wajib diisi, tanpa karakter kontrol, dan maksimal 200 karakter." };
+    }
+    if ("image" in payload && !isValidImage(payload.image)) {
+      return { ok: false, message: "Image harus URL http(s)/data:image base64 yang valid atau null, maksimal 2048 karakter." };
+    }
+  }
+
+  if (isSignUp && "image" in payload && !isValidImage(payload.image)) {
+    return { ok: false, message: "Image harus URL http(s)/data:image base64 yang valid atau null, maksimal 2048 karakter." };
   }
 
   return { ok: true };

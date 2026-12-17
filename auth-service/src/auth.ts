@@ -8,6 +8,7 @@ import {
   APIError,
   createAuthEndpoint,
   createAuthMiddleware,
+  isAPIError,
   sensitiveSessionMiddleware,
 } from "better-auth/api";
 import { z } from "zod";
@@ -209,9 +210,9 @@ const passwordPolicyHook = createAuthMiddleware(async (ctx) => {
   let candidate: unknown;
   switch (ctx.path) {
     case "/sign-up/email":
-    case "/reset-password":
       candidate = body.password;
       break;
+    case "/reset-password":
     case "/change-password":
     case "/set-password":
       candidate = body.newPassword;
@@ -230,6 +231,9 @@ const passwordPolicyHook = createAuthMiddleware(async (ctx) => {
 // mempertahankan sesi yang dipakai untuk mengganti password.
 const revokeOtherSessionsHook = createAuthMiddleware(async (ctx) => {
   if (ctx.path !== "/change-password") return;
+  // QA-12: hook after tetap dipanggil walau handler gagal (mis. current
+  // password salah). Jangan mencabut sesi lain bila password TIDAK berubah.
+  if (isAPIError(ctx.context.returned)) return;
   const body = ctx.body as Record<string, unknown> | undefined;
   // Bila klien meminta rotasi penuh, handler better-auth sudah menghapus
   // semua sesi lama dan membuat sesi baru; jangan hapus sesi baru itu.

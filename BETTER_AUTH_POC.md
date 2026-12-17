@@ -57,6 +57,8 @@ Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──► 
 | SEC-09 / OP-03 / OP-04 / OP-05 | `minPasswordLength: 12`, `maxPasswordLength: 128`, kebijakan password lemah/umum ditolak (kode `WEAK_PASSWORD`) untuk sign-up, change-password, set-password, reset-password; `requireEmailVerification: true`; `autoSignIn: false`; `sendOnSignUp`/`sendOnSignIn`; `autoSignInAfterVerification: false`; sign-in belum verifikasi → `403 EMAIL_NOT_VERIFIED`; Laravel juga menolak sesi dengan `emailVerified !== true`. | `auth-service/src/auth.ts`, `app/Services/BetterAuthSessionService.php` |
 | QA-05 | auth-service menangani preflight `OPTIONS /api/auth/*` untuk origin trusted → `204` + `Access-Control-Allow-Origin`/`Allow-Credentials`/`Allow-Methods`/`Allow-Headers`; origin asing → `403` tanpa ACAO; respons aktual membawa ACAO + `Access-Control-Expose-Headers: set-auth-token`. Laravel `config/cors.php` memasukkan `APP_URL` + `CORS_ALLOWED_ORIGINS` + `BETTER_AUTH_TRUSTED_ORIGINS`; preflight route PoC → 204 untuk origin yang diizinkan. | `auth-service/src/server.ts`, `auth-service/src/auth.ts`, `config/cors.php` |
 | QA-06 | Hook `after` `/change-password` menghapus semua sesi user selain sesi yang dipakai mengganti password; default T1 tetap 200, T2 (sesi lain) 401. Bila klien mengirim `revokeOtherSessions: true`, perilaku rotasi bawaan better-auth dipertahankan. Kebijakan password juga berlaku di change-password. | `auth-service/src/auth.ts` |
+| QA-12 | `update-user` dan `sign-up` memvalidasi `name`/`image` sebelum better-auth: name 50 KB, NUL, zero-width, bidi, array/object → `400` (bukan `500`); image 60 KB/`javascript:`/`data:text/html` → `400`; image hanya URL `http(s)` atau `data:image/...;base64` ≤ 2048 karakter; nama Unicode/emoji valid tetap diterima. | `auth-service/src/server.ts` |
+| QA-13 | Hook `after` `/change-password` mengenali `APIError`: current password salah (`400 INVALID_PASSWORD`) tidak lagi mencabut sesi lain; password berhasil tetap mencabut sesi lain. Hook `/reset-password` membaca field `newPassword` yang benar. | `auth-service/src/auth.ts` |
 | SEC-11 | Bila `BETTER_AUTH_URL=https://...`, cookie sesi better-auth otomatis memakai `Secure` dan prefix `__Secure-` (diuji); bila `http://...` cookie tanpa `Secure` dan ini hanya untuk localhost/dev. Tidak ada TLS termination di Node; produksi gunakan reverse proxy TLS + `BETTER_AUTH_URL` https. | `auth-service/src/auth.ts` (perilaku library), docs ini |
 | OP-06 | Endpoint `/revoke-session` diganti: hanya sesi milik user yang sedang login yang dapat dicabut; token user lain/tidak ada → `404 {"code":"SESSION_NOT_FOUND"}` (bukan sukses palsu). `/revoke-sessions` dan `/revoke-other-sessions` tetap tersedia. | `auth-service/src/auth.ts` |
 | SEC-12 | Dicek ulang: DB/outbox/`.env` 600, folder DB/outbox 700; test feature meng-assert mode file/folder. | `auth-service/src/auth.ts`, `tests/Feature/BetterAuthPoCIntegrationTest.php` |
@@ -160,10 +162,10 @@ Skrip menolak jalan bila port sudah dipakai, menyalakan service, menjalankan alu
 
 ```text
 $ php artisan test --filter=BetterAuthPoCIntegrationTest
-Tests:    24 passed (352 assertions)
+Tests:    26 passed (393 assertions)
 ```
 
-Cakupan tambahan LOW/INFO: sign-up email baru vs terdaftar seragam 200 + outbox notifikasi; email belum verifikasi sign-in 403 `EMAIL_NOT_VERIFIED`; token outbox → verify 200 → sign-in 200 → `/me` 200; password lemah/umum 400 (`WEAK_PASSWORD`) dan password pendek `PASSWORD_TOO_SHORT`; change-password T1 tetap 200 dan T2 401, password lama 401/password baru 200; revoke-session lintas user/tidak ada 404, sesi sendiri 200; preflight CORS auth-service trusted 204 + untrusted 403 tanpa ACAO; preflight CORS Laravel 204; rotasi `X-Forwarded-For` palsu tetap kena 429 (tidak bypass rate limit); cookie `Secure` + prefix `__Secure-` saat `BETTER_AUTH_URL` https; mode DB/outbox 600 dan folder 700.
+Cakupan tambahan LOW/INFO: sign-up email baru vs terdaftar seragam 200 + outbox notifikasi; email belum verifikasi sign-in 403 `EMAIL_NOT_VERIFIED`; token outbox → verify 200 → sign-in 200 → `/me` 200; password lemah/umum 400 (`WEAK_PASSWORD`) dan password pendek `PASSWORD_TOO_SHORT`; change-password T1 tetap 200 dan T2 401, password lama 401/password baru 200; change-password gagal 400 tidak mencabut sesi lain; update-user/sign-up name/image tidak valid 400; revoke-session lintas user/tidak ada 404, sesi sendiri 200; preflight CORS auth-service trusted 204 + untrusted 403 tanpa ACAO; preflight CORS Laravel 204; rotasi `X-Forwarded-For` palsu tetap kena 429 (tidak bypass rate limit); cookie `Secure` + prefix `__Secure-` saat `BETTER_AUTH_URL` https; mode DB/outbox 600 dan folder 700.
 
 Test aman `paratest -p 4`: setiap test yang butuh service menyalakan instance sendiri di port dinamis + SQLite/outbox sementara, dimatikan di `finally`.
 
@@ -172,7 +174,7 @@ Test aman `paratest -p 4`: setiap test yang butuh service menyalakan instance se
 ```text
 $ php -d opcache.enable_cli=1 vendor/bin/paratest -p 4 --no-coverage
 OK, but some tests were skipped!
-Tests: 808, Assertions: 4555, Skipped: 3.
+Tests: 810, Assertions: 4596, Skipped: 3.
 ```
 
 (3 skipped adalah kondisi pre-existing suite; tidak ada test lama yang diubah/dihapus.)
