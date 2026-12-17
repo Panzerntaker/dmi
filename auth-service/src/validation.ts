@@ -11,13 +11,14 @@ export function isValidEmail(value: unknown): value is string {
 export function isValidName(value: unknown): value is string {
   if (typeof value !== "string") return false;
   if (value.length === 0 || value.length > 200) return false;
-  if (/[\u0000-\u001F\u007F]/.test(value)) return false; // control chars termasuk newline/tab/NUL
+  if (/[\p{Cc}\u2028\u2029]/u.test(value)) return false; // C0/C1 + line/paragraph separators
   // R2-02: nama adalah teks murni; tolak markup agar tidak tersimpan sebagai HTML.
   if (/[<>]/.test(value)) return false;
-  // QA-12: tolak bidi/format yang bisa menyamarkan nama; nama yang hanya
-  // berisi zero-width/spasi tidak dianggap terisi.
+  // QA-12/QA-16: tolak bidi dan karakter format tak terlihat (kecuali ZWJ
+  // yang dipakai urutan emoji); nama yang tampak kosong tidak dianggap terisi.
   if (/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/.test(value)) return false;
-  if (value.replace(/[\p{Cf}\s]/gu, "").length === 0) return false;
+  if (/\p{Cf}/u.test(value.replace(/\u200D/g, ""))) return false;
+  if (value.replace(/[\p{Cf}\p{Mn}\p{Me}\s\u3164\uFFA0]/gu, "").length === 0) return false;
   return value.trim().length > 0;
 }
 

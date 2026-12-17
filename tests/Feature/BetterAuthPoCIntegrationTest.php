@@ -539,6 +539,9 @@ class BetterAuthPoCIntegrationTest extends TestCase
                 ['password' => 'Password123!', 'code' => 'WEAK_PASSWORD'],
                 ['password' => 'P@ssw0rd1234', 'code' => 'WEAK_PASSWORD'],
                 ['password' => 'Passw0rd123!', 'code' => 'WEAK_PASSWORD'],
+                ['password' => 'Passwordpasswordpassword', 'code' => 'WEAK_PASSWORD'],
+                ['password' => "Xyzkvqpmln12\u{0085}", 'code' => 'WEAK_PASSWORD'],
+                ['password' => "Xyzkvqpmln12\u{202E}", 'code' => 'WEAK_PASSWORD'],
             ];
 
             foreach ($cases as $i => $case) {
@@ -625,6 +628,10 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $this->assertSame(400, $update(['name' => str_repeat('Y', 50000)])->status(), 'name 50 KB harus 400');
             $this->assertSame(400, $update(['name' => "A\x00B"])->status(), 'name NUL harus 400');
             $this->assertSame(400, $update(['name' => "\u{200B}\u{200B}"])->status(), 'name zero-width harus 400');
+            $this->assertSame(400, $update(['name' => "Ali\u{200B}ce"])->status(), 'name zero-width tersisip harus 400');
+            $this->assertSame(400, $update(['name' => "Ali\u{0085}ce"])->status(), 'name C1 control harus 400');
+            $this->assertSame(400, $update(['name' => "Ali\u{2028}ce"])->status(), 'name line separator harus 400');
+            $this->assertSame(400, $update(['name' => "\u{FE0F}"])->status(), 'name hanya variation selector harus 400');
             $this->assertSame(400, $update(['name' => ['a']])->status(), 'name array harus 400 bukan 500');
             $this->assertSame(400, $update(['name' => '<script>alert(1)</script>'])->status(), 'name HTML harus 400');
             $this->assertSame(400, $update(['image' => str_repeat('A', 60000)])->status(), 'image 60 KB harus 400');
@@ -662,6 +669,53 @@ class BetterAuthPoCIntegrationTest extends TestCase
                     'name' => '<img src=x onerror=alert(1)>',
                 ]);
             $this->assertSame(400, $badName->status(), 'name HTML saat sign-up harus 400');
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_form_urlencoded_signup_and_trace_are_rejected(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $origin = (string) config('app.url');
+            $email = 'poly-'.Str::lower(Str::random(10)).'@gmail.com';
+            $polyglot = json_encode([
+                'email' => 'valid.sender@example.com',
+                'name' => 'Valid Name',
+                'x' => '&email='.$email.'&name=<script>alert(1)</script>&image=javascript:alert(1)&password=SandiKuat123!&z=1',
+            ], JSON_UNESCAPED_SLASHES);
+
+            // QA-14: JSON valid yang dikirim sebagai form-urlencoded tidak boleh
+            // divalidasi sebagai JSON lalu diparse sebagai form oleh better-auth.
+            $form = Http::withHeaders(['Origin' => $origin, 'Accept' => 'application/json'])
+                ->withBody((string) $polyglot, 'application/x-www-form-urlencoded')
+                ->post($baseUrl.'/api/auth/sign-up/email');
+            $this->assertSame(415, $form->status(), $form->body());
+            $this->assertSame('UNSUPPORTED_MEDIA_TYPE', $form->json('code'));
+
+            $normalForm = Http::withHeaders(['Origin' => $origin, 'Accept' => 'application/json'])
+                ->withBody('email=form@example.com&name=Good&password=SandiKuat123%21', 'application/x-www-form-urlencoded')
+                ->post($baseUrl.'/api/auth/sign-in/email');
+            $this->assertSame(415, $normalForm->status(), $normalForm->body());
+
+            // JSON normal tetap diterima dan membuat user.
+            $ok = $this->signUpViaService($baseUrl, $email, 'SandiKuat123!', 'Nama Uji');
+            $this->assertSame(200, $ok->status(), $ok->body());
+
+            // QA-15: TRACE tidak boleh menjadi 500 (atau 200 di /health).
+            $port = (int) parse_url($baseUrl, PHP_URL_PORT);
+            foreach (['/api/auth/get-session', '/health'] as $path) {
+                $sock = stream_socket_client("tcp://127.0.0.1:{$port}", $errno, $errstr, 2);
+                $this->assertIsResource($sock, "Tidak bisa konek ke auth-service: {$errstr}");
+                fwrite($sock, "TRACE {$path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+                stream_set_timeout($sock, 2);
+                $raw = (string) stream_get_contents($sock);
+                fclose($sock);
+                $this->assertStringContainsString('405', $raw, "TRACE {$path} harus 405: {$raw}");
+            }
+            $this->assertSame(200, Http::timeout(2)->get($baseUrl.'/health')->status());
         } finally {
             $this->stopAuthService($process, $dir);
         }

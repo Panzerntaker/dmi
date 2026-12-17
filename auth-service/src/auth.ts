@@ -110,7 +110,11 @@ function normalizeOrigin(value: string): string | null {
   const trimmed = value.trim().replace(/\/+$/, "");
   if (!trimmed) return null;
   try {
-    return new URL(trimmed).origin;
+    const parsed = new URL(trimmed);
+    // Hanya HTTP(S); menolak nilai aneh seperti "localhost:8028" yang
+    // diparse WHATWG menjadi origin literal "null".
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.origin;
   } catch {
     return null;
   }
@@ -118,17 +122,22 @@ function normalizeOrigin(value: string): string | null {
 
 // Origin browser yang diizinkan: Laravel, baseURL service, plus daftar
 // tambahan lewat BETTER_AUTH_TRUSTED_ORIGINS (dipisah koma). Tanpa wildcard.
+const extraTrustedOrigins = (process.env.BETTER_AUTH_TRUSTED_ORIGINS || "").split(",");
 export const trustedOrigins = Array.from(
   new Set(
     [
       laravelOrigin,
       baseURL,
-      ...(process.env.BETTER_AUTH_TRUSTED_ORIGINS || "").split(","),
+      ...extraTrustedOrigins,
     ]
       .map(normalizeOrigin)
       .filter((origin): origin is string => Boolean(origin))
   )
 );
+// Better Auth membaca BETTER_AUTH_TRUSTED_ORIGINS mentah dari process.env dan
+// menambahkannya lagi (termasuk wildcard). Daftar yang sudah dinormalisasi di
+// atas adalah sumber tunggal; kosongkan env agar raw wildcard tidak dipakai.
+delete process.env.BETTER_AUTH_TRUSTED_ORIGINS;
 
 // Outbox lokal pengganti SMTP: verifikasi email dan notifikasi sign-up
 // duplikat ditulis ke file JSONL (mode 600, folder 700), bukan ke stdout.
@@ -196,8 +205,8 @@ function weakPasswordReason(password: string): string | null {
   // Panjang di luar 12..128 ditolak better-auth dengan kode
   // PASSWORD_TOO_SHORT / PASSWORD_TOO_LONG; hook ini menangani kualitas.
   if (password.length < 12 || password.length > 128) return null;
-  if (/[\u0000-\u001F\u007F]/.test(password)) {
-    return "Password tidak boleh memuat karakter kontrol.";
+  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(password)) {
+    return "Password tidak boleh memuat karakter kontrol atau format.";
   }
   if (password.trim().length === 0) return "Password tidak boleh hanya spasi.";
   if (/^\s|\s$/.test(password)) {
@@ -222,7 +231,6 @@ function weakPasswordReason(password: string): string | null {
     return "Password terlalu umum. Gunakan password yang tidak mudah ditebak.";
   }
   if (
-    password.length < 20 &&
     variants.some((variant) =>
       /(password|passw0rd|qwerty|123456|abcdef|letmein|welcome|admin|iloveyou)/.test(variant)
     )

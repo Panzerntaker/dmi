@@ -130,6 +130,16 @@ function readBody(req: http.IncomingMessage): Promise<Buffer> {
   });
 }
 
+// QA-14: endpoint yang divalidasi wrapper JSON harus benar-benar JSON.
+// Tanpa ini, body JSON-polyglot ber-Content-Type form-urlencoded divalidasi
+// sebagai JSON oleh server tetapi diparse sebagai form oleh better-auth,
+// sehingga name/image yang ditolak validasi justru tersimpan.
+function isJsonContentType(value: string | string[] | undefined): boolean {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (typeof raw !== "string") return false;
+  return /^application\/(?:json|[a-z0-9.+-]+\+json)(?:\s*;.*)?$/i.test(raw.trim());
+}
+
 function validateAuthPayload(pathname: string, body: Buffer): { ok: true } | { ok: false; message: string } {
   const isSignUp = pathname === "/api/auth/sign-up/email";
   const isSignIn = pathname === "/api/auth/sign-in/email";
@@ -195,6 +205,13 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("Vary", "Origin");
+  }
+
+  // QA-15: TRACE/TRACK bukan metode auth dan new Request() menolaknya dengan
+  // TypeError (menjadi 500). Tolak eksplisit; /health juga tidak boleh 200.
+  if (method === "TRACE" || method === "TRACK") {
+    json(res, 405, { message: "Metode tidak didukung." });
+    return;
   }
 
   if (method === "OPTIONS" && (pathname === "/api/auth" || pathname.startsWith("/api/auth/"))) {
@@ -269,6 +286,19 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     if (body.length > MAX_BODY_BYTES) {
       res.writeHead(413, { "Content-Type": "application/json; charset=utf-8", "Connection": "close" });
       res.end(JSON.stringify({ message: "Request body too large." }));
+      return;
+    }
+
+    if (
+      (pathname === "/api/auth/sign-up/email"
+        || pathname === "/api/auth/sign-in/email"
+        || pathname === "/api/auth/update-user")
+      && !isJsonContentType(req.headers["content-type"])
+    ) {
+      json(res, 415, {
+        message: "Content-Type harus application/json.",
+        code: "UNSUPPORTED_MEDIA_TYPE",
+      });
       return;
     }
 
