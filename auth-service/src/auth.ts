@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { bearer, customSession } from "better-auth/plugins";
 import { createAuthDatabase } from "./database.ts";
+import { isValidImage, isValidName } from "./validation.ts";
 
 // PoC: file DB/.env/outbox hanya untuk user proses (600/700).
 process.umask(0o077);
@@ -350,16 +351,17 @@ const requireGoogleConfiguredHook = createAuthMiddleware(async (ctx) => {
   }
 });
 
-// OP-08: tolak karakter kontrol pada field redirect URL (callbackURL/redirectTo
-// dkk.) sebelum origin check; new URL() men-strip CR/LF sehingga origin check
-// bisa meloloskan nilai yang kemudian membuat Headers.set 500.
+// OP-08/OP-14: tolak karakter kontrol, C1, line separator, dan non-ASCII pada
+// field redirect URL (callbackURL/redirectTo dkk.) sebelum origin check; new
+// URL() men-strip CR/LF sehingga origin check bisa meloloskan nilai yang
+// kemudian membuat Headers.set 500 atau menulis byte mentah ke Location.
 const REDIRECT_URL_FIELDS = [
   "callbackURL",
   "redirectTo",
   "errorCallbackURL",
   "newUserCallbackURL",
 ] as const;
-const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
+const CONTROL_CHAR_PATTERN = /[^\x20-\x7E]/;
 const redirectControlGuardHook = createAuthMiddleware(async (ctx) => {
   const sources = [ctx.body, ctx.query] as Array<Record<string, unknown> | undefined>;
   for (const source of sources) {
@@ -405,6 +407,18 @@ export const authOptions = {
     accountLinking: {
       enabled: true,
       requireLocalEmailVerified: true,
+    },
+  },
+  // Validasi yang sama untuk semua provider (termasuk Google OAuth); server.ts
+  // hanya memvalidasi payload sign-up/update-user email+password.
+  user: {
+    validateUserInfo: async ({ user }: { user: Record<string, unknown> }) => {
+      if (user.name !== undefined && !isValidName(user.name)) {
+        return { error: "INVALID_NAME", errorDescription: "Nama tidak valid." };
+      }
+      if (user.image !== undefined && !(await isValidImage(user.image))) {
+        return { error: "INVALID_IMAGE", errorDescription: "Image tidak valid." };
+      }
     },
   },
   emailAndPassword: {
@@ -459,6 +473,14 @@ export const authOptions = {
     customRules: {
       "/sign-in/email": { window: 60, max: 10 },
       "/sign-up/email": { window: 60, max: 10 },
+      // OP-11: introspeksi Laravel memakai bearer dari loopback; jangan biarkan
+      // bucket global 60/menit mengubah sesi valid menjadi 503. Token bearer
+      // 32+ karakter acak tidak bisa ditebak, jadi request ber-Authorization
+      // dikecualikan dari limit per-IP; cookie flow tetap dibatasi.
+      "/get-session": (request: Request) =>
+        request.headers.get("authorization")
+          ? false
+          : { window: 60, max: 60 },
     },
   },
   // list-sessions mengembalikan token mentah semua sesi pengguna; endpoint

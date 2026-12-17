@@ -164,8 +164,14 @@ final class AccountLifecycleService
         $summary = DbRetry::run(fn (): array => DB::transaction(function () use ($target, $actor, $mode): array {
             $uid = (string) $target->uid;
 
-            // Urutan kunci MARIA-P1-5: batch dahulu (terurut deterministik)
-            // sebelum mengunci registrations dan users.
+            // Kunci user lebih dulu: intake mengambil kunci batch lalu user,
+            // jadi setelah user terkunci tidak ada registrasi baru yang bisa
+            // disisipkan sebelum daftar registrations dibaca. (Deadlock tetap
+            // di-retry oleh DbRetry pada pemanggil.)
+            /** @var User $locked */
+            $locked = User::query()->whereKey($target->getKey())->lockForUpdate()->firstOrFail();
+
+            // Urutan kunci batch (deterministik) sebelum registrations.
             $batchPairs = DB::table('registrations')
                 ->select('program_id', 'batch_label')
                 ->where('user_uid', $uid)
@@ -184,9 +190,6 @@ final class AccountLifecycleService
                 ->orderBy('reg_code')
                 ->lockForUpdate()
                 ->get();
-
-            /** @var User $locked */
-            $locked = User::query()->whereKey($target->getKey())->lockForUpdate()->firstOrFail();
 
             if ($mode === 'self') {
                 if ($this->isProtectedAdminAccount($locked)) {

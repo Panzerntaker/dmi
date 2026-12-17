@@ -87,6 +87,15 @@ else
     note "PERINGATAN: ekstensi intl tidak ada pada '$PHP_BIN' server — lockout tetap jalan (tabel PHP murni), tapi NFKC IdentifierService no-op; pasang php8.3-intl untuk paritas penuh"
 fi
 
+# Preflight Node: auth-service (branch better-auth) bagian dari deploy. STB
+# tidak punya node dari apt; runtime dipasang manual dari tarball nodejs.org
+# arm64 ke /opt/node (lihat BETTER_AUTH_POC.md bagian Live STB).
+NODE_VERSION="$(ssh "$TARGET" "/opt/node/bin/node -v 2>/dev/null || true")"
+if [ -z "$NODE_VERSION" ]; then
+    die "runtime Node tidak ada di /opt/node pada server — pasang tarball nodejs.org arm64 ke /opt/node dulu (BETTER_AUTH_POC.md bagian Live STB)"
+fi
+note "node auth-service: $NODE_VERSION (/opt/node/bin/node)"
+
 COMMIT="$(git rev-parse --short "$REF")"
 COMMIT_LONG="$(git rev-parse "$REF")"
 note "sumber : $ROOT"
@@ -249,15 +258,18 @@ ssh "$TARGET" "set -e
     # www-data bisa menembus direktori. Yang ditulis FPM diurus di bawah.
     chown -R root:root '$DEST'
     chmod 755 '$DEST'
-    mkdir -p storage/app/public/partners bootstrap/cache
+    mkdir -p storage/app/public/partners bootstrap/cache storage/better-auth
     # .env dibaca FPM, bukan ditulis: root pemiliknya, grup www-data yang baca.
     # Tanpa ini chown -R root:root di atas membuat 500 No application
     # encryption key has been specified di seluruh halaman HTML.
     if [ -f .env ]; then chown root:'$WEB_USER' .env; chmod 640 .env; fi
+    # .env auth-service dibaca proses Node (www-data), bukan root/FPM.
+    if [ -f auth-service/.env ]; then chown '$WEB_USER':'$WEB_USER' auth-service/.env; chmod 600 auth-service/.env; fi
     if [ ! -e public/storage ]; then $PHP_BIN artisan storage:link >/dev/null; fi
     chown -R '$WEB_USER':'$WEB_USER' storage bootstrap/cache
     find storage bootstrap/cache -type d -exec chmod 775 {} +
     find storage bootstrap/cache -type f -exec chmod 664 {} +
+    chmod 700 storage/better-auth
 "
 note "storage, bootstrap/cache -> $WEB_USER:$WEB_USER 775/664 (database TIDAK disentuh, MARIA-P2-6)"
 
@@ -297,6 +309,24 @@ else
     note "composer.lock tidak berubah; composer install dilewati"
 fi
 
+
+# auth-service (Node/TS): auth-service/node_modules di-exclude dari rsync,
+# jadi bump package-lock.json harus memicu npm ci — pola sama dengan
+# composer.lock di atas. Runtime Node ada di /opt/node (preflight step 0).
+say "3a. Sinkronisasi dependensi auth-service (npm)"
+NPM_LOCK_HASH="$(git show "$COMMIT_LONG:auth-service/package-lock.json" 2>/dev/null | sha1sum | cut -d' ' -f1)"
+REMOTE_NPM_LOCK="$(ssh "$TARGET" "test -f '$DEST/storage/app/deployed-auth-npm-lock' && cat '$DEST/storage/app/deployed-auth-npm-lock' || echo belum-pernah")"
+if [ "$NPM_LOCK_HASH" != "$REMOTE_NPM_LOCK" ]; then
+    note "auth-service/package-lock.json berubah (lokal ${NPM_LOCK_HASH:0:12}, server ${REMOTE_NPM_LOCK:0:12}) -> npm ci"
+    ssh "$TARGET" "set -e
+        cd '$DEST/auth-service'
+        PATH=/opt/node/bin:\$PATH npm ci --no-audit --no-fund
+    "
+    ssh "$TARGET" "printf '%s' '$NPM_LOCK_HASH' > '$DEST/storage/app/deployed-auth-npm-lock'"
+    note "npm ci selesai"
+else
+    note "auth-service/package-lock.json tidak berubah; npm ci dilewati"
+fi
 
 # Wave-22 HUNT-SEC-W21-CNF-DEPLOY-GAP: cnf MariaDB wajib terpasang dari repo,
 # bukan pin manual. sha256 sama -> tidak ada tulis/restart. Berubah -> tulis ke
@@ -365,6 +395,7 @@ sync_unit deploy/dmi-tunnel.service /etc/systemd/system/dmi-tunnel.service 644 d
 sync_unit deploy/dmi-backup.service /etc/systemd/system/dmi-backup.service 644 ""
 sync_unit deploy/dmi-backup.timer /etc/systemd/system/dmi-backup.timer 644 dmi-backup.timer
 sync_unit deploy/dmi-backup.sh /usr/local/bin/dmi-backup.sh 750 ""
+sync_unit deploy/dmi-auth.service /etc/systemd/system/dmi-auth.service 644 ""
 sync_unit deploy/php-fpm-dmi.conf /etc/php/8.3/fpm/pool.d/dmi.conf 644 ""
 if [ "$UNIT_CHANGED" = "1" ]; then
     ssh "$TARGET" "set -e; systemctl daemon-reload"
@@ -390,6 +421,11 @@ ssh "$TARGET" "set -e
     sudo -u '$WEB_USER' $PHP_BIN artisan route:cache
     sudo -u '$WEB_USER' $PHP_BIN artisan view:cache
     sudo -u '$WEB_USER' $PHP_BIN artisan event:cache
+    # Skema better-auth (MariaDB dharmasagi_auth) ikut dimigrasi tiap deploy;
+    # migrate.ts exit 1 bila ada perubahan tak aman/masalah skema.
+    if [ -f auth-service/.env ] && [ -d auth-service/node_modules ]; then
+        (cd auth-service && sudo -u '$WEB_USER' /opt/node/bin/node --import tsx src/migrate.ts)
+    fi
 "
 # Skema final + seluruh cache terbangun: mulai titik ini aman menyalakan
 # aplikasi lagi walau langkah setelahnya gagal.
@@ -417,6 +453,29 @@ if [ -n "$UNITS_TO_RESTART" ]; then
     note "unit di-restart:$UNITS_TO_RESTART"
 fi
 
+# auth-service Node memuat modul sekali di memori (berbeda dari PHP: reload
+# FPM cukup). Jadi KODE BARU hanya berlaku bila proses Node di-restart — tiap
+# deploy, bukan hanya saat unit berubah. Tunggu /health 200 sebelum lanjut.
+say "5b. Restart auth-service (dmi-auth.service)"
+ssh "$TARGET" bash -s <<'REMOTE'
+set -e
+systemctl enable dmi-auth.service >/dev/null 2>&1 || true
+systemctl restart dmi-auth.service
+code="000"
+for i in $(seq 1 30); do
+    code="$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:3011/health || true)"
+    [ "$code" = "200" ] && break
+    sleep 1
+done
+if [ "$code" != "200" ]; then
+    echo "auth-service /health mengembalikan $code setelah 30 dtk" >&2
+    journalctl -u dmi-auth.service -n 30 --no-pager >&2 || true
+    exit 1
+fi
+systemctl is-active dmi-auth.service
+REMOTE
+note "dmi-auth.service aktif dan /health 200"
+
 # Window HUNT-BACKEND-W21-04 sudah lewat (worker hidup lagi di atas) — matikan
 # trap recovery supaya EXIT normal sesudahnya tidak menyentuh apa pun.
 # Cleanup $WORK ada di akhir skrip: step 6-7 masih membaca berkas dari $WORK.
@@ -432,13 +491,19 @@ say "6. Smoke test"
 STATUS="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/")"
 API="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'Accept: application/json' http://$SMOKE_HOST/api/programs")"
 UPCODE="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/up")"
-note "GET /             -> $STATUS"
-note "GET /api/programs -> $API"
-note "GET /up           -> $UPCODE"
+AUTHPING="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' -H 'Host: $SMOKE_SNI' http://$SMOKE_HOST/api/better-auth/ping")"
+AUTHHEALTH="$(ssh "$TARGET" "curl -s --max-time 15 -o /dev/null -w '%{http_code}' http://127.0.0.1:3011/health")"
+note "GET /                  -> $STATUS"
+note "GET /api/programs      -> $API"
+note "GET /up                -> $UPCODE"
+note "GET /api/better-auth/ping -> $AUTHPING"
+note "GET :3011/health       -> $AUTHHEALTH"
 [ "$STATUS" = "200" ] || die "halaman utama mengembalikan $STATUS"
 [ "$API" = "200" ]    || die "/api/programs mengembalikan $API"
 [ "$UPCODE" = "200" ] || die "/up mengembalikan $UPCODE"
-for svc in php8.3-fpm nginx mariadb dmi-tunnel dmi-queue-worker dmi-scheduler.timer; do
+[ "$AUTHPING" = "200" ] || die "/api/better-auth/ping mengembalikan $AUTHPING"
+[ "$AUTHHEALTH" = "200" ] || die "auth-service /health mengembalikan $AUTHHEALTH"
+for svc in php8.3-fpm nginx mariadb dmi-tunnel dmi-queue-worker dmi-scheduler.timer dmi-auth; do
     state="$(ssh "$TARGET" "systemctl is-active '$svc' 2>/dev/null || echo tidak-aktif")"
     note "service $svc -> $state"
     [ "$state" = "active" ] || die "service $svc tidak active ($state)"

@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -34,6 +35,17 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureRateLimiting();
         $this->registerBladeDirectives();
+
+        // SEC/audit: tautan bertanda tangan (verifikasi email/reset) tidak boleh
+        // dibangun dari header Host request; pakai origin publik APP_URL.
+        $appUrl = trim((string) config('app.url'));
+        if ($appUrl !== '') {
+            URL::forceRootUrl(rtrim($appUrl, '/'));
+            $scheme = parse_url($appUrl, PHP_URL_SCHEME);
+            if ($scheme === 'http' || $scheme === 'https') {
+                URL::forceScheme($scheme);
+            }
+        }
 
         // DMI tidak memakai Tailwind; view pagination default Laravel
         // (class w-5/h-5) membuat ikon panah raksasa di panel admin.

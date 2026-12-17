@@ -24,7 +24,7 @@ return new class extends Migration
         }
 
         DB::transaction(function (): void {
-            $batches = DB::table('program_batches')->get(['id', 'program_id', 'label']);
+            $batches = DB::table('program_batches')->get(['id', 'program_id', 'label', 'capacity', 'seats']);
 
             foreach ($batches as $row) {
                 if (! preg_match('/^(.*) \((\d+)\)$/u', (string) $row->label, $m)) {
@@ -51,10 +51,23 @@ return new class extends Migration
                     ->where('program_id', $row->program_id)->where('batch_label', $row->label)
                     ->update(['batch_label' => $base]);
 
-                // Gabung kapasitas/kursi ke batch terlama agar tidak hilang.
+                // Gabung kapasitas DAN sisa kursi ke batch terlama agar tidak
+                // hilang saat batch ber-sufiks dihapus (dulu hanya capacity).
+                $keptRow = DB::table('program_batches')->where('id', $kept->id)->first(['capacity', 'seats']);
+                $mergedSeats = (int) $keptRow->seats + (int) $row->seats;
+                $mergedCapacity = (int) $keptRow->capacity + (int) $row->capacity;
                 if (Schema::hasColumn('program_batches', 'capacity')) {
-                    $merged = (int) $kept->capacity + (int) DB::table('program_batches')->where('id', $row->id)->value('capacity');
-                    DB::table('program_batches')->where('id', $kept->id)->update(['capacity' => $merged]);
+                    $mergedCapacity = max($mergedCapacity, $mergedSeats);
+                }
+                $update = [];
+                if (Schema::hasColumn('program_batches', 'capacity')) {
+                    $update['capacity'] = $mergedCapacity;
+                }
+                if (Schema::hasColumn('program_batches', 'seats')) {
+                    $update['seats'] = $mergedSeats;
+                }
+                if ($update !== []) {
+                    DB::table('program_batches')->where('id', $kept->id)->update($update);
                 }
                 DB::table('program_batches')->where('id', $row->id)->delete();
             }

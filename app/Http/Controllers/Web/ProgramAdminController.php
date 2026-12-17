@@ -176,7 +176,9 @@ class ProgramAdminController extends Controller
                 $hasBatch = ! empty($data['batch_label']) && ! empty($data['batch_place']);
 
                 $firstBatch = $hasBatch
-                    ? ($lockedBatches->first() ?? $lockedProgram->batches()->orderBy('id')->lockForUpdate()->first())
+                    ? ($lockedBatches
+                        ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+                        ->first() ?? $lockedProgram->batches()->lockForUpdate()->first())
                     : null;
 
                 $newLabel = $hasBatch ? trim((string) $data['batch_label']) : '';

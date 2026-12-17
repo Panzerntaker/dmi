@@ -61,6 +61,35 @@ class SeatQuotaService
     }
 
     /**
+     * Versi resolveBatch untuk intake: baca batch dengan locking read (bukan
+     * consistent read) agar tidak menciptakan snapshot REPEATABLE READ sebelum
+     * baris program/user dikunci. Semua batch program dikunci deterministik.
+     */
+    public function resolveBatchForUpdate(string $programId, int $batchIndex): ?ProgramBatch
+    {
+        $batches = ProgramBatch::query()
+            ->where('program_id', $programId)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        if ($batches->isEmpty()) {
+            return null;
+        }
+
+        $batch = $batches->get($batchIndex);
+        if ($batch === null) {
+            throw ValidationException::withMessages([
+                'batchIndex' => 'Jadwal yang dipilih tidak tersedia. Program ini memiliki '.$batches->count()
+                    .' jadwal (indeks 0 sampai '.($batches->count() - 1).').',
+            ]);
+        }
+
+        return $batch;
+    }
+
+    /**
      * Kunci baris batch untuk menserialisasi cek+insert intake (OPFOR102-01).
      *
      * WAJIB dipanggil di dalam DB::transaction() milik pemanggil, SEBELUM cek

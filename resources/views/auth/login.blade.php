@@ -26,6 +26,9 @@
             <button
                 type="button"
                 role="tab"
+                id="authTabLogin"
+                aria-controls="authPanelLogin"
+                tabindex="{{ $activeTab === 'login' ? '0' : '-1' }}"
                 data-auth-tab="login"
                 aria-selected="{{ $activeTab === 'login' ? 'true' : 'false' }}"
                 class="{{ $activeTab === 'login' ? 'is-active' : '' }}"
@@ -35,6 +38,9 @@
             <button
                 type="button"
                 role="tab"
+                id="authTabRegister"
+                aria-controls="authPanelRegister"
+                tabindex="{{ $activeTab === 'register' ? '0' : '-1' }}"
                 data-auth-tab="register"
                 aria-selected="{{ $activeTab === 'register' ? 'true' : 'false' }}"
                 class="{{ $activeTab === 'register' ? 'is-active' : '' }}"
@@ -48,6 +54,10 @@
         <form
             method="POST"
             action="{{ route('login') }}"
+            id="authPanelLogin"
+            role="tabpanel"
+            aria-labelledby="authTabLogin"
+            tabindex="0"
             class="panel {{ $activeTab === 'login' ? '' : 'is-hidden' }}"
             data-auth-panel="login"
         >
@@ -82,6 +92,10 @@
         <form
             method="POST"
             action="{{ route('register.store') }}"
+            id="authPanelRegister"
+            role="tabpanel"
+            aria-labelledby="authTabRegister"
+            tabindex="0"
             class="panel {{ $activeTab === 'register' ? '' : 'is-hidden' }}"
             data-auth-panel="register"
         >

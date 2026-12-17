@@ -1,0 +1,43 @@
+# /etc/systemd/system/dmi-auth.service
+#
+# better-auth service PoC DMI (Node/TS, port 3011). Di-deploy dari
+# deploy/deploy.sh (step 3c) dan di-restart tiap deploy (step 5).
+#
+# Runtime Node dipasang manual di /opt/node (tarball resmi nodejs.org arm64)
+# karena STB tidak punya paket node dari apt. Working directory auth-service;
+# database MariaDB dharmasagi_auth. Browser memanggil /api/auth/* langsung
+# ke port ini (BETTER_AUTH_HOST=0.0.0.0), Laravel mengintrospeksi lewat
+# 127.0.0.1:3011.
+[Unit]
+Description=better-auth service (Dharma Masagi TUK, Node/TS)
+Documentation=file:///var/www/dharmasagi/BETTER_AUTH_POC.md
+After=network-online.target
+Wants=network-online.target
+After=mariadb.service
+Wants=mariadb.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/dharmasagi/auth-service
+ExecStart=/opt/node/bin/node --import tsx src/server.ts
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=5
+Nice=10
+# Node + tsx + better-auth: baseline ~90-130 MB RSS; 256M memberi ruang
+# sementara tetap di bawah anggaran RAM STB 1,8 GB.
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# Satu-satunya path tulis: outbox email lokal (verifikasi/notifikasi duplikat).
+ReadWritePaths=/var/www/dharmasagi/storage/better-auth
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dmi-auth
+
+[Install]
+WantedBy=multi-user.target

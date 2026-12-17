@@ -210,6 +210,17 @@
             var modalDownload = document.getElementById('adminCertModalDownload');
             var modalClose = document.getElementById('adminCertModalClose');
             var lastRendered = null;
+            var lastFocus = null;
+            var adminShell = document.querySelector('.admin-shell');
+
+            function certModalFocusables() {
+                if (!modal) return [];
+                return Array.prototype.slice.call(modal.querySelectorAll(
+                    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                )).filter(function (el) {
+                    return el.offsetParent !== null || el === document.activeElement;
+                });
+            }
 
             function closeCertModal() {
                 // Reset render terakhir agar unduh tidak memakai
@@ -218,6 +229,9 @@
                 if (modalImg) { modalImg.removeAttribute('src'); modalImg.style.display = 'none'; }
                 if (modalLoading) modalLoading.style.display = 'none';
                 if (modal) modal.classList.remove('is-open');
+                if (adminShell) adminShell.inert = false;
+                if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
+                lastFocus = null;
             }
             if (modalClose) modalClose.addEventListener('click', closeCertModal);
             if (modal) {
@@ -226,8 +240,22 @@
                 });
             }
             document.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape' && modal && modal.classList.contains('is-open')) {
+                if (!modal || !modal.classList.contains('is-open')) return;
+                if (e.key === 'Escape') {
                     closeCertModal();
+                    return;
+                }
+                if (e.key !== 'Tab') return;
+                var items = certModalFocusables();
+                if (items.length === 0) return;
+                var first = items[0];
+                var last = items[items.length - 1];
+                if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+                    e.preventDefault();
+                    first.focus();
                 }
             });
             if (modalDownload) {
@@ -258,7 +286,10 @@
                 btn.addEventListener('click', function () {
                     var cert = JSON.parse(btn.getAttribute('data-cert-preview'));
                     if (!window.DmiCert || !modal) return;
+                    lastFocus = btn;
                     modal.classList.add('is-open');
+                    if (adminShell) adminShell.inert = true;
+                    if (modalClose) modalClose.focus();
                     modalTitle.textContent = cert.certId + ' — ' + cert.holder;
                     modalImg.style.display = 'none';
                     modalLoading.style.display = 'block';

@@ -756,19 +756,40 @@
     var authPanels = document.querySelectorAll('[data-auth-panel]');
     if (authTabs.length && authPanels.length) {
         var authHeading = document.querySelector('[data-auth-heading]');
+        var activateAuthTab = function (tab, moveFocus) {
+            var target = tab.getAttribute('data-auth-tab');
+            authTabs.forEach(function (t) {
+                var on = t === tab;
+                t.classList.toggle('is-active', on);
+                t.setAttribute('aria-selected', on ? 'true' : 'false');
+                t.tabIndex = on ? 0 : -1;
+            });
+            authPanels.forEach(function (panel) {
+                var on = panel.getAttribute('data-auth-panel') === target;
+                panel.classList.toggle('is-hidden', !on);
+            });
+            if (authHeading) {
+                authHeading.textContent = target === 'register' ? 'Daftar Akun Peserta' : 'Masuk Portal Dharma Masagi';
+            }
+            if (moveFocus) tab.focus();
+        };
         authTabs.forEach(function (tab) {
-            tab.addEventListener('click', function () {
-                var target = tab.getAttribute('data-auth-tab');
-                authTabs.forEach(function (t) {
-                    var on = t === tab;
-                    t.classList.toggle('is-active', on);
-                    t.setAttribute('aria-selected', on ? 'true' : 'false');
-                });
-                authPanels.forEach(function (panel) {
-                    panel.classList.toggle('is-hidden', panel.getAttribute('data-auth-panel') !== target);
-                });
-                if (authHeading) {
-                    authHeading.textContent = target === 'register' ? 'Daftar Akun Peserta' : 'Masuk Portal Dharma Masagi';
+            tab.addEventListener('click', function () { activateAuthTab(tab, false); });
+            tab.addEventListener('keydown', function (e) {
+                var list = Array.prototype.slice.call(authTabs);
+                var i = list.indexOf(tab);
+                if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    activateAuthTab(list[(i + 1) % list.length], true);
+                } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    activateAuthTab(list[(i - 1 + list.length) % list.length], true);
+                } else if (e.key === 'Home') {
+                    e.preventDefault();
+                    activateAuthTab(list[0], true);
+                } else if (e.key === 'End') {
+                    e.preventDefault();
+                    activateAuthTab(list[list.length - 1], true);
                 }
             });
         });
@@ -792,6 +813,7 @@
 
     // Anchor smooth scroll khusus klik navigasi (tanpa membuat wheel/trackpad lag)
     document.querySelectorAll('a[href^="#"]').forEach(function (anchor) {
+        if (anchor.classList.contains('skip-link')) return; // biarkan native focus/scroll
         anchor.addEventListener('click', function (e) {
             var id = anchor.getAttribute('href');
             if (!id || id === '#') return;

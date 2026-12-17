@@ -170,7 +170,8 @@ class RegistrationAdminController extends Controller
         } else {
             $filtered = $query->where('status', '!=', Registration::STATUS_PAID)
                 ->orderByDesc('created_at')->orderByDesc('reg_code')
-                ->paginate($perPage, ['*'], 'page', $page);
+                ->paginate($perPage, ['*'], 'page', $page)
+                ->withQueryString();
         }
 
         $pageRows = $filtered instanceof \Illuminate\Contracts\Pagination\Paginator && method_exists($filtered, 'getCollection')
@@ -316,6 +317,9 @@ class RegistrationAdminController extends Controller
 
             $registration->status = $data['status'];
             $registration->admin_note = trim((string) ($data['admin_note'] ?? ''));
+            if ($registration->status === Registration::STATUS_PENDING && $previousStatus !== Registration::STATUS_PENDING) {
+                $registration->hold_expires_at = $this->seats->holdExpiryFromNow();
+            }
             $registration->save();
 
             // Menyamakan perilaku panel web dengan API: cancel mengembalikan kursi, reaktivasi mengklaim ulang.

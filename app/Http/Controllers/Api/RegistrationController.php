@@ -394,6 +394,13 @@ class RegistrationController extends Controller
                 $locked->hold_expires_at = $this->seats->holdExpiryFromNow();
             }
 
+            // Reaktivasi cancelled/expired/paid -> pending wajib memberi hold
+            // baru; kalau tidak, scheduler langsung meng-expire baris yang
+            // baru saja diklaim kursinya.
+            if ($locked->status === Registration::STATUS_PENDING && $previousStatus !== Registration::STATUS_PENDING) {
+                $locked->hold_expires_at = $this->seats->holdExpiryFromNow();
+            }
+
             $locked->save();
 
             $previousStatusForMail = $previousStatus;

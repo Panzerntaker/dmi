@@ -275,6 +275,8 @@ html.dark .admin-topbar__title { color: #f4efe6; }
   gap: 10px;
 }
 
+.admin-topbar__logout { display: none; }
+
 .admin-topbar__status {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -1314,6 +1316,8 @@ html.dark .admin-side { border-bottom-color: #1f365b; }
 .admin-nav { flex-direction: row; overflow-x: auto; }
 
 .admin-side__foot { display: none; }
+
+.admin-topbar__logout { display: inline-flex; }
 
 .admin-topbar { padding: 0 20px; }
 

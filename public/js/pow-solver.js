@@ -234,6 +234,8 @@
         try {
             var cs = global.document && global.document.currentScript;
             var src = cs && cs.src ? String(cs.src) : '';
+            var explicitWorkerVersion = cs && cs.getAttribute ? cs.getAttribute('data-worker-v') : '';
+            if (explicitWorkerVersion) return explicitWorkerVersion;
             var m = src.match(/[?&]v=([0-9A-Za-z._-]+)/);
             return m ? m[1] : '';
         } catch (err) {

@@ -100,6 +100,7 @@ Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──► 
 | Key | Default | Keterangan |
 |---|---|---|
 | `PORT` | `3011` | port service Node |
+| `BETTER_AUTH_HOST` | `127.0.0.1` | alamat bind; default loopback. Di STB produksi diisi `0.0.0.0` agar browser bisa memanggil `/api/auth/*` di port 3011 |
 | `BETTER_AUTH_URL` | `http://127.0.0.1:3011` | baseURL service; https → cookie Secure/`__Secure-` |
 | `LARAVEL_APP_URL` | `http://127.0.0.1:8011` | origin Laravel yang di-trust (`trustedOrigins`) |
 | `BETTER_AUTH_TRUSTED_ORIGINS` | (kosong) | origin browser tambahan dipisah koma; tanpa wildcard |
@@ -219,6 +220,25 @@ bash scripts/e2e-better-auth.sh
 ```
 
 Skrip menolak jalan bila port sudah dipakai, menyalakan service, menjalankan alur sign-up → cek `token: null` → sign-in sebelum verifikasi 403 → verifikasi token dari outbox → sign-in 200 → get-session → preflight CORS kedua service → sign-up duplikat 200 → password lemah 400 → `/me` 200 → sign-out → `/me` 401. **E2E hanya memakai MariaDB**: bila `AUTH_DB_HOST` tidak di-set dan Docker tersedia, skrip menyalakan `mariadb:10.11` sementara lalu menghapusnya saat selesai; bila MariaDB infra sudah ada, set `AUTH_DB_HOST/PORT/NAME/USER/PASSWORD`. Bila MariaDB/Docker tidak tersedia, skrip gagal dengan pesan jelas. Bila `BETTER_AUTH_SECRET` tak di-set, skrip membuat secret sementara khusus proses e2e.
+
+## Live deployment (STB `100.79.26.53`)
+
+Service berjalan di `/var/www/dharmasagi/auth-service` sebagai unit systemd `dmi-auth.service`. Runtime Node = tarball resmi `nodejs.org` arm64 di `/opt/node` (tidak ada paket node apt di STB):
+
+```bash
+# sekali, manual (root@100.79.26.53)
+curl -fsSLO https://nodejs.org/dist/v22.23.3/node-v22.23.3-linux-arm64.tar.xz
+mkdir -p /opt/node && tar -xJf node-v22.23.3-linux-arm64.tar.xz --strip-components=1 -C /opt/node
+```
+
+- DB: `dharmasagi_auth` di MariaDB lokal, user `dharmasagi_auth`@`127.0.0.1` + `@`localhost (password hanya di `auth-service/.env`, mode 600, owner `www-data`).
+- Env STB: `BETTER_AUTH_HOST=0.0.0.0`, `BETTER_AUTH_URL=http://100.79.26.53:3011`, `LARAVEL_APP_URL=http://100.79.26.53`, `BETTER_AUTH_TRUSTED_ORIGINS=http://100.79.26.53,http://192.168.1.19`, `AUTH_OUTBOX_PATH=../storage/better-auth/outbox.jsonl`.
+- Laravel memakai default `BETTER_AUTH_URL=http://127.0.0.1:3011` untuk introspeksi `get-session` (loopback tetap listen karena bind `0.0.0.0`); `GET /api/better-auth/me` live membaca token bearer dari auth-service.
+- URL live: `http://100.79.26.53:3011/health`, `http://100.79.26.53:3011/api/auth/*` (browser), `http://100.79.26.53/api/better-auth/ping`, `http://100.79.26.53/api/better-auth/me` (Bearer).
+- `deploy/deploy.sh` sekarang: preflight `/opt/node/bin/node`; `npm ci` bila hash `auth-service/package-lock.json` berubah (penanda `storage/app/deployed-auth-npm-lock`); sinkron unit `deploy/dmi-auth.service`; `migrate.ts` tiap deploy; `dmi-auth.service` selalu di-restart dan ditunggu `/health` 200; smoke `/api/better-auth/ping` + `:3011/health` + service `dmi-auth`.
+- Outbox verifikasi: `/var/www/dharmasagi/storage/better-auth/outbox.jsonl` (folder 700, file 600, owner `www-data`).
+- Port 3011 terbuka di Tailscale (`100.79.26.53`) dan LAN (`192.168.1.19`); HTTP polos, sama seperti situs `http://100.79.26.53` (tanpa TLS).
+- Google OAuth belum aktif di live: `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` belum diisi, dan Google menolak redirect URI `http://` non-localhost — butuh domain HTTPS tetap (mis. tunnel/domain) sebelum Google sign-in bisa dipakai end-to-end.
 
 ## Hasil verifikasi
 

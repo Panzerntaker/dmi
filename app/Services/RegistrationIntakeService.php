@@ -109,7 +109,10 @@ final class RegistrationIntakeService
         ?User $user,
         string $ipHash,
     ): Registration {
-        $batch = $this->seats->resolveBatch($program->id, $batchIndex);
+        // Locking read sejak awal: jangan biarkan resolveBatch() biasa membuat
+        // snapshot REPEATABLE READ sebelum baris batch/program/user terkunci;
+        // cek duplikat/hold di bawah harus membaca data terbaru.
+        $batch = $this->seats->resolveBatchForUpdate($program->id, $batchIndex);
         $batchLabel = $batch?->label ?? 'Jadwal Menyusul';
         $phoneNorm = Registration::normalizePhone((string) $input['phone']);
 
@@ -136,7 +139,14 @@ final class RegistrationIntakeService
         // telepon lintas batch tidak lagi bisa lolos dua request paralel).
         $userUidLocked = (string) ($user?->uid ?? '');
         if ($userUidLocked !== '') {
-            User::query()->where('uid', $userUidLocked)->lockForUpdate()->first();
+            $lockedUser = User::query()->where('uid', $userUidLocked)->lockForUpdate()->first();
+            // Akun bisa dihapus bersamaan (AccountLifecycleService): jangan
+            // lanjut insert dengan baris registrations yatim.
+            if ($lockedUser === null || $lockedUser->isDisabled()) {
+                throw ValidationException::withMessages([
+                    'email' => 'Akun tidak ditemukan atau sudah dinonaktifkan. Silakan masuk ulang.',
+                ]);
+            }
         }
 
         $this->assertNoActiveDuplicate($program, $batchLabel, $email);

@@ -902,6 +902,11 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $this->assertNotSame('', $signed, 'bearer plugin harus expose set-auth-token');
             $this->assertStringContainsString('.', $signed);
             $this->assertNotSame($rawToken, $signed);
+            // Token sesi tidak boleh terbaca JavaScript lintas origin.
+            $this->assertStringNotContainsString(
+                'set-auth-token',
+                strtolower((string) $signIn->header('Access-Control-Expose-Headers'))
+            );
 
             config(['better_auth.base_url' => $baseUrl]);
             $this->withToken($signed)
@@ -922,19 +927,82 @@ class BetterAuthPoCIntegrationTest extends TestCase
         ]);
 
         try {
+            $trustedBase = (string) config('app.url');
+            // better-auth default rule: max 3 request /sign-in* per 10 detik;
+            // tiga payload ini mewakili C0 (CR/LF), line separator, dan emoji.
+            $badCallbacks = [
+                $trustedBase."/dashboard\r\nX-Injected: 1",
+                $trustedBase."/dashboard\u{2028}",
+                $trustedBase."/dashboard\u{FFFE}",
+            ];
+
+            foreach ($badCallbacks as $callback) {
+                $response = Http::acceptJson()
+                    ->asJson()
+                    ->withHeaders(['Origin' => (string) config('app.url')])
+                    ->post($baseUrl.'/api/auth/sign-in/social', [
+                        'provider' => 'google',
+                        'callbackURL' => $callback,
+                    ]);
+
+                $this->assertSame(400, $response->status(), $response->body());
+                $this->assertSame('INVALID_CALLBACK_URL', $response->json('code'));
+                $this->assertStringNotContainsString('X-Injected', $response->body());
+            }
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_get_session_burst_does_not_lock_valid_bearer_me(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $email = 'burst-'.Str::lower(Str::random(10)).'@gmail.com';
+            $token = $this->createVerifiedUser($baseUrl, $dir, $email, 'SandiKuat123!', 'Burst User');
+            $bogus = str_repeat('a', 32);
+
+            // OP-11: 60 introspeksi gagal dari Laravel (loopback) tidak boleh
+            // menghabiskan bucket /get-session dan membuat sesi valid 503.
+            for ($i = 0; $i < 60; $i++) {
+                $response = Http::acceptJson()
+                    ->withToken($bogus)
+                    ->get($baseUrl.'/api/auth/get-session');
+                $this->assertContains($response->status(), [200, 401, 404], $response->body());
+                $this->assertNotSame(429, $response->status(), 'bearer get-session tidak boleh kena bucket global');
+            }
+
+            config(['better_auth.base_url' => $baseUrl]);
+            $this->withToken($token)
+                ->getJson('/api/better-auth/me')
+                ->assertOk()
+                ->assertJsonPath('user.email', $email);
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_image_url_private_dns_alias_is_rejected_without_allowlist(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService([
+            'BETTER_AUTH_IMAGE_HOSTS' => '',
+        ]);
+
+        try {
+            $origin = (string) config('app.url');
+            $email = 'dnsalias-'.Str::lower(Str::random(10)).'@gmail.com';
+            $token = $this->createVerifiedUser($baseUrl, $dir, $email, 'SandiKuat123!', 'DNS User');
+
             $response = Http::acceptJson()
                 ->asJson()
-                ->withHeaders(['Origin' => (string) config('app.url')])
-                ->post($baseUrl.'/api/auth/sign-in/social', [
-                    'provider' => 'google',
-                    'callbackURL' => "http://127.0.0.1:8011/cb\r\nX-Injected: 1",
+                ->withToken($token)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/update-user', [
+                    'image' => 'https://169.254.169.254.nip.io/a.png',
                 ]);
-
-            // better-auth memetakan penolakan URL callback ke 403; yang penting
-            // kontrol karakter ditolak jelas dan tidak menjadi 500.
-            $this->assertSame(403, $response->status(), $response->body());
-            $this->assertSame('INVALID_CALLBACK_URL', $response->json('code'));
-            $this->assertStringNotContainsString('X-Injected', $response->body());
+            $this->assertSame(400, $response->status(), $response->body());
+            $this->assertSame('INVALID_REQUEST', $response->json('code'));
         } finally {
             $this->stopAuthService($process, $dir);
         }
@@ -1222,6 +1290,9 @@ class BetterAuthPoCIntegrationTest extends TestCase
             'BETTER_AUTH_URL' => 'http://127.0.0.1:'.$port,
             'LARAVEL_APP_URL' => (string) config('app.url'),
             'BETTER_AUTH_SECRET' => bin2hex(random_bytes(32)),
+            // Host uji tidak punya DNS publik; allowlist eksplisit melewati
+            // resolusi DNS untuk URL image pada test update-user.
+            'BETTER_AUTH_IMAGE_HOSTS' => 'cdn.example.test',
             'AUTH_OUTBOX_PATH' => $dir.'/outbox.jsonl',
         ], $envOverrides);
 

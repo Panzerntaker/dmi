@@ -246,6 +246,6 @@
 @endsection
 
 @push('scripts')
-    <script src="{{ asset('js/pow-solver.js') }}?v={{ filemtime(public_path('js/pow-solver.js')) }}" defer></script>
+    <script src="{{ asset('js/pow-solver.js') }}?v={{ filemtime(public_path('js/pow-solver.js')) }}" data-worker-v="{{ filemtime(public_path('js/pow-worker.js')) }}" defer></script>
     <script src="{{ asset('js/reg-pow-boot.js') }}?v={{ filemtime(public_path('js/reg-pow-boot.js')) }}" defer></script>
 @endpush
