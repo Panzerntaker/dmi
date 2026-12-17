@@ -537,6 +537,8 @@ class BetterAuthPoCIntegrationTest extends TestCase
                 ['password' => '123456789012', 'code' => 'WEAK_PASSWORD'],
                 ['password' => 'abcdefghijkl', 'code' => 'WEAK_PASSWORD'],
                 ['password' => 'Password123!', 'code' => 'WEAK_PASSWORD'],
+                ['password' => 'P@ssw0rd1234', 'code' => 'WEAK_PASSWORD'],
+                ['password' => 'Passw0rd123!', 'code' => 'WEAK_PASSWORD'],
             ];
 
             foreach ($cases as $i => $case) {
@@ -631,7 +633,7 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $this->assertSame(400, $update(['image' => 'https://169.254.169.254/latest/meta-data/'])->status(), 'image HTTPS IP metadata harus 400');
             $this->assertSame(400, $update(['image' => 'https://localhost/a.png'])->status(), 'image localhost harus 400');
 
-            $ok = $update(['name' => 'Nama Baru', 'image' => 'https://cdn.example.test/a.png']);
+            $ok = $update(['name' => 'Nama Baru', 'image' => 'https://example.com/a.png']);
             $this->assertSame(200, $ok->status(), $ok->body());
             $session = Http::acceptJson()->withToken($token)->get($baseUrl.'/api/auth/get-session');
             $this->assertSame('Nama Baru', $session->json('user.name'));
@@ -649,7 +651,7 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $this->assertSame(400, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', str_repeat('A', 60000))->status());
             $this->assertSame(400, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', 'javascript:alert(1)')->status());
             $this->assertSame(400, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', 'http://169.254.169.254/latest/meta-data/')->status());
-            $this->assertSame(200, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', 'https://cdn.example.test/b.png')->status());
+            $this->assertSame(200, $signUp('img-'.Str::lower(Str::random(8)).'@gmail.com', 'https://example.com/b.png')->status());
 
             $badName = Http::acceptJson()
                 ->asJson()
@@ -827,7 +829,12 @@ class BetterAuthPoCIntegrationTest extends TestCase
 
     public function test_spoofed_forwarded_for_does_not_bypass_sign_in_rate_limit(): void
     {
-        [$baseUrl, $process, $dir] = $this->startAuthService();
+        // Header proxy dikonfigurasi, tetapi TCP peer klien uji (loopback)
+        // BUKAN proxy tepercaya: header harus diabaikan.
+        [$baseUrl, $process, $dir] = $this->startAuthService([
+            'BETTER_AUTH_IP_HEADERS' => 'x-forwarded-for',
+            'BETTER_AUTH_TRUSTED_PROXIES' => '10.0.0.1',
+        ]);
 
         try {
             $origin = (string) config('app.url');
@@ -861,6 +868,31 @@ class BetterAuthPoCIntegrationTest extends TestCase
                     'password' => 'SalahTerus999!',
                 ]);
             $this->assertSame(429, $limited->status(), 'header IP palsu tidak boleh mem-bypass throttle');
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_get_session_proxy_client_is_rate_limited_not_exempt(): void
+    {
+        // Proxy tepercaya (loopback) + header IP -> klien eksternal ter-resolve
+        // sebagai 203.0.113.5; exemption introspeksi Laravel tidak boleh berlaku.
+        [$baseUrl, $process, $dir] = $this->startAuthService([
+            'BETTER_AUTH_IP_HEADERS' => 'x-forwarded-for',
+            'BETTER_AUTH_TRUSTED_PROXIES' => '127.0.0.1,::1',
+        ]);
+
+        try {
+            $bogus = str_repeat('b', 32);
+            $statuses = [];
+            for ($i = 0; $i < 61; $i++) {
+                $response = Http::acceptJson()
+                    ->withToken($bogus)
+                    ->withHeaders(['X-Forwarded-For' => '203.0.113.5'])
+                    ->get($baseUrl.'/api/auth/get-session');
+                $statuses[] = $response->status();
+            }
+            $this->assertContains(429, $statuses, 'Klien proxy eksternal tidak boleh mendapat exemption get-session.');
         } finally {
             $this->stopAuthService($process, $dir);
         }
@@ -1004,6 +1036,31 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $origin = (string) config('app.url');
             $email = 'dnsalias-'.Str::lower(Str::random(10)).'@gmail.com';
             $token = $this->createVerifiedUser($baseUrl, $dir, $email, 'SandiKuat123!', 'DNS User');
+
+            $response = Http::acceptJson()
+                ->asJson()
+                ->withToken($token)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/update-user', [
+                    'image' => 'https://169.254.169.254.nip.io/a.png',
+                ]);
+            $this->assertSame(400, $response->status(), $response->body());
+            $this->assertSame('INVALID_IMAGE', $response->json('code'));
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_allowlisted_image_host_still_requires_public_dns_resolution(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService([
+            'BETTER_AUTH_IMAGE_HOSTS' => '.nip.io',
+        ]);
+
+        try {
+            $origin = (string) config('app.url');
+            $email = 'dnsallow-'.Str::lower(Str::random(10)).'@gmail.com';
+            $token = $this->createVerifiedUser($baseUrl, $dir, $email, 'SandiKuat123!', 'DNS Allowlist User');
 
             $response = Http::acceptJson()
                 ->asJson()
@@ -1301,9 +1358,9 @@ class BetterAuthPoCIntegrationTest extends TestCase
             'BETTER_AUTH_URL' => 'http://127.0.0.1:'.$port,
             'LARAVEL_APP_URL' => (string) config('app.url'),
             'BETTER_AUTH_SECRET' => bin2hex(random_bytes(32)),
-            // Host uji tidak punya DNS publik; allowlist eksplisit melewati
-            // resolusi DNS untuk URL image pada test update-user.
-            'BETTER_AUTH_IMAGE_HOSTS' => 'cdn.example.test',
+            // Host uji publik yang resolve ke alamat publik; allowlist kini
+            // hanya mempersempit dan tetap wajib lolos resolusi DNS publik.
+            'BETTER_AUTH_IMAGE_HOSTS' => 'example.com',
             'AUTH_OUTBOX_PATH' => $dir.'/outbox.jsonl',
         ], $envOverrides);
 

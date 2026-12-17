@@ -1,7 +1,9 @@
 import "dotenv/config";
 import http from "node:http";
+import { BlockList, isIP } from "node:net";
 import { auth, trustedOrigins } from "./auth.ts";
 import { isValidEmail, isValidName, isValidImage } from "./validation.ts";
+import { closeAuthDatabase } from "./database.ts";
 
 const port = Number(process.env.PORT || 3011);
 // Default loopback. Di STB produksi service di-bind ke antarmuka lain lewat
@@ -12,6 +14,83 @@ const loopbackHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
 const baseURL = process.env.BETTER_AUTH_URL || `http://${loopbackHost}:${port}`;
 const MAX_BODY_BYTES = 64 * 1024; // 64 KB
 const trustedOriginSet = new Set(trustedOrigins);
+
+// OP-01: resolusi IP klien dilakukan di sini, bukan diserahkan ke header
+// mentah. Hanya TCP peer yang ada di BETTER_AUTH_TRUSTED_PROXIES yang boleh
+// memakai header BETTER_AUTH_IP_HEADERS; peer lain selalu memakai alamat
+// socket. Hasilnya ditulis ke x-dmi-client-ip yang dibaca auth.ts.
+const configuredIpHeaders = (process.env.BETTER_AUTH_IP_HEADERS || "")
+  .split(",")
+  .map((header) => header.trim().toLowerCase())
+  .filter(Boolean);
+const trustedProxyList = new BlockList();
+let trustedProxyCount = 0;
+
+for (const rawEntry of (process.env.BETTER_AUTH_TRUSTED_PROXIES || "").split(",")) {
+  const entry = rawEntry.trim();
+  if (!entry) continue;
+  const slash = entry.indexOf("/");
+  const rawAddress = slash === -1 ? entry : entry.slice(0, slash);
+  const rawPrefix = slash === -1 ? null : entry.slice(slash + 1);
+  const address = normalizeIpAddress(rawAddress);
+  const family = isIP(address);
+  if (!family) continue;
+  const type = family === 4 ? "ipv4" : "ipv6";
+  try {
+    if (rawPrefix === null) {
+      trustedProxyList.addAddress(address, type);
+    } else {
+      const prefix = Number(rawPrefix);
+      if (!Number.isInteger(prefix) || prefix < 0 || prefix > (family === 4 ? 32 : 128)) continue;
+      trustedProxyList.addSubnet(address, prefix, type);
+    }
+    trustedProxyCount += 1;
+  } catch {
+    // Entri tidak valid diabaikan; jangan pernah membuat semua peer trusted.
+  }
+}
+
+function normalizeIpAddress(address: string): string {
+  const bare = address.trim().split("%")[0]?.toLowerCase() ?? "";
+  if (bare.startsWith("::ffff:")) {
+    const mappedV4 = bare.slice(7);
+    if (isIP(mappedV4) === 4) return mappedV4;
+  }
+  return bare;
+}
+
+function isTrustedProxy(address: string): boolean {
+  const ip = normalizeIpAddress(address);
+  const family = isIP(ip);
+  if (trustedProxyCount === 0 || family === 0) return false;
+  try {
+    return trustedProxyList.check(ip, family === 4 ? "ipv4" : "ipv6");
+  } catch {
+    return false;
+  }
+}
+
+function resolveClientIp(req: http.IncomingMessage, socketIp: string): string {
+  if (!isTrustedProxy(socketIp)) return socketIp;
+
+  // Peer adalah proxy tepercaya: baca header yang di-set proxy, dari kanan
+  // (paling dekat proxy), lewati entri proxy lain. Nilai non-IP diabaikan.
+  for (const header of configuredIpHeaders) {
+    const raw = req.headers[header];
+    const value = Array.isArray(raw) ? raw.join(",") : raw;
+    if (!value) continue;
+    const parts = value.split(",").map((part) => part.trim()).filter(Boolean);
+    for (let index = parts.length - 1; index >= 0; index -= 1) {
+      const candidate = normalizeIpAddress(parts[index] ?? "");
+      if (isIP(candidate) === 0 || isTrustedProxy(candidate)) continue;
+      return candidate;
+    }
+  }
+
+  // Tanpa header proxy yang valid, fallback ke socket (loopback internal
+  // Laravel). Operator wajib mengisi BETTER_AUTH_IP_HEADERS di belakang proxy.
+  return socketIp;
+}
 
 function json(res: http.ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload);
@@ -202,18 +281,29 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
 
   const url = new URL(pathname + (new URL(req.url ?? "/", baseURL).search || ""), baseURL);
   const headers = new Headers();
+  // OP-09/OP-01: IP klien selalu ditetapkan server dari socket + proxy yang
+  // benar-benar tepercaya. Header IP kiriman klien tidak pernah dipakai.
+  const socketIp = normalizeIpAddress(req.socket.remoteAddress || "");
+  const peerTrusted = isTrustedProxy(socketIp);
+  const clientIp = resolveClientIp(req, socketIp);
   for (const [key, value] of Object.entries(req.headers)) {
     if (value === undefined) continue;
+    const lowerKey = key.toLowerCase();
+    if (lowerKey === "x-dmi-socket-ip" || lowerKey === "x-dmi-client-ip") continue;
+    if (
+      !peerTrusted &&
+      (lowerKey === "x-forwarded-for" || lowerKey === "x-real-ip" || configuredIpHeaders.includes(lowerKey))
+    ) {
+      continue;
+    }
     if (Array.isArray(value)) {
       for (const item of value) headers.append(key, item);
     } else {
       headers.set(key, value);
     }
   }
-  // OP-09: rate limit default harus per klien, bukan satu bucket global.
-  // Nilai dari socket selalu menimpa header kiriman klien (anti-spoof).
-  const socketIp = req.socket.remoteAddress || "";
   if (socketIp) headers.set("x-dmi-socket-ip", socketIp);
+  if (clientIp) headers.set("x-dmi-client-ip", clientIp);
 
   const webRequest = new Request(url, {
     method,
@@ -270,18 +360,40 @@ server.on("clientError", (_err, socket) => {
 
 process.on("uncaughtException", (err) => {
   console.error("uncaughtException:", err instanceof Error ? err.message : String(err));
+  shutdown(1);
 });
 process.on("unhandledRejection", (reason) => {
   console.error("unhandledRejection:", reason instanceof Error ? reason.message : String(reason));
+  shutdown(1);
 });
 
 server.listen(port, host, () => {
   console.log(`better-auth service listening on http://${host}:${port}`);
 });
 
-const shutdown = () => {
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 2000).unref();
-};
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+let shuttingDown = false;
+
+function shutdown(code: number): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  server.close(() => {
+    void closeAuthDatabase()
+      .catch((err) => {
+        console.error("gagal menutup pool MariaDB:", err instanceof Error ? err.message : String(err));
+        if (code === 0) code = 1;
+      })
+      .finally(() => process.exit(code));
+  });
+  server.closeIdleConnections();
+
+  // Jangan menggantung selamanya bila ada koneksi keep-alive; tutup paksa
+  // tetap menutup pool agar koneksi MariaDB tidak ditinggalkan.
+  setTimeout(() => {
+    void closeAuthDatabase()
+      .catch(() => undefined)
+      .finally(() => process.exit(code === 0 ? 1 : code));
+  }, 5000).unref();
+}
+process.on("SIGINT", () => shutdown(0));
+process.on("SIGTERM", () => shutdown(0));

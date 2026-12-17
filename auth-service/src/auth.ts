@@ -204,13 +204,28 @@ function weakPasswordReason(password: string): string | null {
     return "Password tidak boleh diawali atau diakhiri spasi.";
   }
 
-  const normalized = password.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (normalized.length > 0 && COMMON_PASSWORDS.has(normalized)) {
+  const lower = password.toLowerCase();
+  const normalized = lower.replace(/[^a-z0-9]/g, "");
+  // Substitusi leet yang umum (P@ssw0rd1234, P@ssword123!) sebelum cocok
+  // kamus/substring; tanpa ini simbol dibuang dan password umum lolos.
+  const deLeet = lower
+    .replace(/[013457@$!]/g, (ch) => {
+      const map: Record<string, string> = {
+        "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t",
+        "@": "a", "$": "s", "!": "i",
+      };
+      return map[ch] ?? ch;
+    })
+    .replace(/[^a-z0-9]/g, "");
+  const variants = normalized === deLeet ? [normalized] : [normalized, deLeet];
+  if (variants.some((variant) => variant.length > 0 && COMMON_PASSWORDS.has(variant))) {
     return "Password terlalu umum. Gunakan password yang tidak mudah ditebak.";
   }
   if (
     password.length < 20 &&
-    /(password|passw0rd|qwerty|123456|abcdef|letmein|welcome|admin|iloveyou)/.test(normalized)
+    variants.some((variant) =>
+      /(password|passw0rd|qwerty|123456|abcdef|letmein|welcome|admin|iloveyou)/.test(variant)
+    )
   ) {
     return "Password terlalu umum. Gunakan password yang tidak mudah ditebak.";
   }
@@ -317,21 +332,11 @@ const sessionPrivacy = customSession(async ({ user, session }) => {
   return { user, session: safeSession };
 });
 
-// OP-01 lanjutan: better-auth default membaca `X-Forwarded-For` dari klien
-// tanpa proxy terverifikasi. Bila header itu dipercaya mentah, penyerang
-// cukup mengganti nilainya tiap request untuk melewati rate limit. Default
-// PoC memakai header internal `x-dmi-socket-ip` yang diisi server.ts dari
-// req.socket.remoteAddress (klien tidak bisa memalsukannya). Di belakang
-// reverse proxy, isi BETTER_AUTH_IP_HEADERS dengan header yang di-set proxy
-// (mis. `cf-connecting-ip`) dan BETTER_AUTH_TRUSTED_PROXIES dengan IP/CIDR proxy.
-const trustedIpHeaders = (process.env.BETTER_AUTH_IP_HEADERS || "x-dmi-socket-ip")
-  .split(",")
-  .map((header) => header.trim().toLowerCase())
-  .filter(Boolean);
-const trustedProxies = (process.env.BETTER_AUTH_TRUSTED_PROXIES || "")
-  .split(",")
-  .map((proxy) => proxy.trim())
-  .filter(Boolean);
+// OP-01: server.ts yang menetapkan alamat IP klien terpercaya. Ia selalu
+// menimpa x-dmi-client-ip; header proxy (mis. cf-connecting-ip) hanya dibaca
+// bila TCP peer ada di BETTER_AUTH_TRUSTED_PROXIES. better-auth sendiri tidak
+// boleh membaca header proxy mentah (getIPFromHeader tidak tahu siapa peer-nya).
+const trustedIpHeaders = ["x-dmi-client-ip"];
 
 // Google OAuth opsional: aktif hanya bila client ID dan secret dua-duanya diisi.
 const googleClientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
@@ -503,7 +508,11 @@ export const authOptions = {
       // 32+ karakter acak tidak bisa ditebak, jadi request ber-Authorization
       // dikecualikan dari limit per-IP; cookie flow tetap dibatasi.
       "/get-session": (request: Request) => {
-        const ip = (request.headers.get("x-dmi-socket-ip") || "").trim();
+        // x-dmi-client-ip sudah di-resolve server.ts: socket IP bila peer bukan
+        // proxy tepercaya, atau IP klien asli dari header proxy bila peer
+        // tepercaya. Introspeksi Laravel langsung datang dari loopback sehingga
+        // tetap dikecualikan; klien luar lewat reverse proxy tidak lagi.
+        const ip = (request.headers.get("x-dmi-client-ip") || "").trim();
         const loopback = ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
         const internalIntrospection =
           loopback && !request.headers.get("origin") && Boolean(request.headers.get("authorization"));
@@ -516,10 +525,8 @@ export const authOptions = {
   disabledPaths: ["/list-sessions"],
   advanced: {
     ipAddress: {
-      // Array kosong = abaikan X-Forwarded-For dari klien (anti rate-limit
-      // bypass). Produksi di belakang proxy: set lewat env di atas.
+      // Server sudah memvalidasi peer proxy dan menulis x-dmi-client-ip.
       ipAddressHeaders: trustedIpHeaders,
-      ...(trustedProxies.length > 0 ? { trustedProxies } : {}),
     },
   },
   plugins: [bearer(), sessionPrivacy, hardeningPlugin],

@@ -24,9 +24,9 @@ export function isValidName(value: unknown): value is string {
 // QA-12/R2-02: image profil hanya data:image base64 wajar atau URL HTTPS
 // publik. HTTP polos, IP literal, localhost/internal, dan kredensial URL
 // ditolak. Bila BETTER_AUTH_IMAGE_HOSTS diisi, host juga harus ada di allowlist
-// (entri ".example.com" berarti subdomain example.com); allowlist eksplisit
-// melewati resolusi DNS. Tanpa allowlist, hostname harus resolve ke alamat
-// publik (menolak DNS alias ke loopback/link-local/private).
+// (entri ".example.com" berarti subdomain example.com); allowlist hanya
+// mempersempit, tetap harus resolve ke alamat publik (menolak DNS alias ke
+// loopback/link-local/private termasuk pada host yang di-allowlist).
 const MAX_IMAGE_CHARS = 2048;
 const DNS_TIMEOUT_MS = 1500;
 const imageHostAllowlist = (process.env.BETTER_AUTH_IMAGE_HOSTS || "")
@@ -137,7 +137,6 @@ export async function isValidImageHostPublic(value: unknown): Promise<boolean> {
   if (!isValidImage(value)) return false;
   if (value === null || value === "" || typeof value !== "string") return true;
   if (/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) return true;
-  if (imageHostAllowlist.length > 0) return true;
   try {
     const host = new URL(value).hostname.toLowerCase().replace(/\.$/, "");
     return resolvesToPublicAddresses(host);
