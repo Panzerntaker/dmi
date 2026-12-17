@@ -12,6 +12,7 @@ use App\Database\ImmediateSqliteConnection;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
@@ -33,6 +34,11 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureRateLimiting();
         $this->registerBladeDirectives();
+
+        // DMI tidak memakai Tailwind; view pagination default Laravel
+        // (class w-5/h-5) membuat ikon panah raksasa di panel admin.
+        Paginator::defaultView('pagination.dmi');
+        Paginator::defaultSimpleView('pagination.dmi');
 
         // Data institusi (memoized per-request + cached partner list, hindari query berulang tiap partial).
         View::composer(['layouts.site', 'site.*', 'partials.*'], function ($view): void {

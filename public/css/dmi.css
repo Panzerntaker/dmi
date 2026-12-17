@@ -2762,3 +2762,64 @@ body { background: #fff; color: #000; }
 .u-mt-10 { margin-top:10px; }
 .u-form-stack { padding-top:12px;border-top:1px solid var(--line);display:grid;gap:10px; }
 .u-cell-nowrap { text-align:right;white-space:nowrap; }
+
+/* ------------------------------------------------------------- pagination */
+
+.dmi-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.dmi-pagination__info {
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.dmi-pagination__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.dmi-pagination__item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-card);
+  color: var(--ink-soft);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.dmi-pagination__item:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.dmi-pagination__item--active {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: var(--paper-card);
+  font-weight: 700;
+}
+
+.dmi-pagination__item--disabled,
+.dmi-pagination__item--ellipsis {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-muted);
+  opacity: 0.6;
+}
