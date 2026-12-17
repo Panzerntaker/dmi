@@ -1,15 +1,20 @@
 import "dotenv/config";
 import { getMigrations } from "better-auth/db/migration";
-import { authOptions } from "./auth.ts";
+import { authDbDriver, authDbTarget, authOptions } from "./auth.ts";
+import { closeAuthDatabase } from "./database.ts";
 
-const { runMigrations, unsafeChanges, schemaProblems } = await getMigrations(authOptions);
-if (unsafeChanges.length > 0) {
-  console.error("Unsafe migration changes:", unsafeChanges);
-  process.exit(1);
+try {
+  const { runMigrations, unsafeChanges, schemaProblems } = await getMigrations(authOptions);
+  if (unsafeChanges.length > 0) {
+    console.error("Unsafe migration changes:", unsafeChanges);
+    process.exitCode = 1;
+  } else if (schemaProblems.length > 0) {
+    console.error("Schema problems:", schemaProblems);
+    process.exitCode = 1;
+  } else {
+    await runMigrations();
+    console.log(`better-auth schema migrated (${authDbDriver}):`, authDbTarget);
+  }
+} finally {
+  await closeAuthDatabase();
 }
-if (schemaProblems.length > 0) {
-  console.error("Schema problems:", schemaProblems);
-  process.exit(1);
-}
-await runMigrations();
-console.log("better-auth schema migrated (SQLite):", process.env.AUTH_DB_PATH || "../storage/better-auth/auth.sqlite");

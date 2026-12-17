@@ -15,12 +15,16 @@ ORIGIN="$API_BASE"
 TMP_DIR="$(mktemp -d)"
 AUTH_PID=""
 LARAVEL_PID=""
+MARIADB_CONTAINER=""
 
 cleanup() {
   [ -n "$LARAVEL_PID" ] && kill "$LARAVEL_PID" 2>/dev/null || true
   [ -n "$AUTH_PID" ] && kill "$AUTH_PID" 2>/dev/null || true
   [ -n "$LARAVEL_PID" ] && wait "$LARAVEL_PID" 2>/dev/null || true
   [ -n "$AUTH_PID" ] && wait "$AUTH_PID" 2>/dev/null || true
+  if [ -n "$MARIADB_CONTAINER" ]; then
+    docker rm -f "$MARIADB_CONTAINER" >/dev/null 2>&1 || true
+  fi
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT INT TERM
@@ -55,8 +59,57 @@ export BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-$(openssl rand -hex 32)}"
 export PORT="$AUTH_PORT"
 export BETTER_AUTH_URL="$AUTH_BASE"
 export LARAVEL_APP_URL="$ORIGIN"
-export AUTH_DB_PATH="${AUTH_DB_PATH:-$TMP_DIR/auth.sqlite}"
+export AUTH_DB_DRIVER="${AUTH_DB_DRIVER:-mariadb}"
 export AUTH_OUTBOX_PATH="${AUTH_OUTBOX_PATH:-$TMP_DIR/outbox.jsonl}"
+
+# Default e2e memakai MariaDB (sama dengan infra). Bila AUTH_DB_* tidak
+# diberikan dan Docker tersedia, script menyalakan MariaDB sementara dan
+# menghapusnya saat selesai. Untuk lokal tanpa Docker/MariaDB:
+#   AUTH_DB_DRIVER=sqlite bash scripts/e2e-better-auth.sh
+if [ "$AUTH_DB_DRIVER" = "sqlite" ]; then
+  export AUTH_DB_PATH="${AUTH_DB_PATH:-$TMP_DIR/auth.sqlite}"
+elif [ -z "${AUTH_DB_HOST:-}" ]; then
+  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+    echo "ERROR: AUTH_DB_DRIVER=${AUTH_DB_DRIVER} tetapi AUTH_DB_HOST belum di-set dan Docker tidak tersedia." >&2
+    echo "       Set AUTH_DB_HOST/PORT/NAME/USER/PASSWORD, atau pakai AUTH_DB_DRIVER=sqlite untuk e2e lokal." >&2
+    exit 1
+  fi
+  MARIADB_PORT="$(python3 - <<'PY'
+import socket
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+s.close()
+PY
+)"
+  MARIADB_CONTAINER="dmi-auth-e2e-mariadb-$$-$RANDOM"
+  MARIADB_IMAGE="${AUTH_E2E_MARIADB_IMAGE:-mariadb:10.11}"
+  docker run -d --name "$MARIADB_CONTAINER" \
+    -e MARIADB_ROOT_PASSWORD=rootpw \
+    -e MARIADB_DATABASE=dharmasagi_auth \
+    -e MARIADB_USER=dharmasagi_auth \
+    -e MARIADB_PASSWORD=authpw \
+    -p "127.0.0.1:${MARIADB_PORT}:3306" "$MARIADB_IMAGE" >/dev/null
+  READY=0
+  for _ in $(seq 1 60); do
+    if docker exec "$MARIADB_CONTAINER" mariadb -udharmasagi_auth -pauthpw -e 'SELECT 1' >/dev/null 2>&1; then
+      READY=1
+      break
+    fi
+    sleep 2
+  done
+  if [ "$READY" != "1" ]; then
+    echo "ERROR: MariaDB sementara tidak siap." >&2
+    docker logs --tail 20 "$MARIADB_CONTAINER" >&2 || true
+    exit 1
+  fi
+  export AUTH_DB_HOST=127.0.0.1
+  export AUTH_DB_PORT="$MARIADB_PORT"
+  export AUTH_DB_NAME=dharmasagi_auth
+  export AUTH_DB_USER=dharmasagi_auth
+  export AUTH_DB_PASSWORD=authpw
+  echo "MariaDB sementara: $MARIADB_IMAGE di 127.0.0.1:${MARIADB_PORT}"
+fi
 
 echo "== 1. Migrasi & start better-auth ($AUTH_BASE) =="
 (cd "$AUTH_DIR" && node --import tsx src/migrate.ts)

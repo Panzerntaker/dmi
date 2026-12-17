@@ -1,5 +1,4 @@
 import "dotenv/config";
-import Database from "better-sqlite3";
 import { appendFileSync, chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { betterAuth } from "better-auth";
@@ -13,6 +12,7 @@ import {
 } from "better-auth/api";
 import { z } from "zod";
 import { bearer, customSession } from "better-auth/plugins";
+import { createAuthDatabase } from "./database.ts";
 
 // PoC: file DB/.env/outbox hanya untuk user proses (600/700).
 process.umask(0o077);
@@ -28,18 +28,10 @@ if (existsSync(envPath)) {
 const port = Number(process.env.PORT || 3011);
 const baseURL = process.env.BETTER_AUTH_URL || `http://127.0.0.1:${port}`;
 const laravelOrigin = process.env.LARAVEL_APP_URL || "http://127.0.0.1:8011";
-const rawDbPath = process.env.AUTH_DB_PATH || "../storage/better-auth/auth.sqlite";
-const dbPath = resolve(process.cwd(), rawDbPath);
 const outboxPath = resolve(
   process.cwd(),
   process.env.AUTH_OUTBOX_PATH || "../storage/better-auth/outbox.jsonl"
 );
-mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
-try {
-  chmodSync(dirname(dbPath), 0o700);
-} catch {
-  // abaikan bila filesystem/direktori induk tidak mengizinkan chmod
-}
 mkdirSync(dirname(outboxPath), { recursive: true, mode: 0o700 });
 try {
   chmodSync(dirname(outboxPath), 0o700);
@@ -47,18 +39,8 @@ try {
   // abaikan
 }
 
-const database = new Database(dbPath);
-database.pragma("journal_mode = WAL");
-database.pragma("foreign_keys = ON");
-for (const p of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
-  if (existsSync(p)) {
-    try {
-      chmodSync(p, 0o600);
-    } catch {
-      // abaikan
-    }
-  }
-}
+const { database, driver: authDbDriver, target: authDbTarget } = await createAuthDatabase();
+export { authDbDriver, authDbTarget };
 
 const secret = (process.env.BETTER_AUTH_SECRET || "").trim();
 const placeholderSecret =
