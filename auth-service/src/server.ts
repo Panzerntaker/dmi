@@ -3,8 +3,12 @@ import http from "node:http";
 import { auth, trustedOrigins } from "./auth.ts";
 
 const port = Number(process.env.PORT || 3011);
-const host = "127.0.0.1";
-const baseURL = process.env.BETTER_AUTH_URL || `http://${host}:${port}`;
+// Default loopback. Di STB produksi service di-bind ke antarmuka lain lewat
+// BETTER_AUTH_HOST (0.0.0.0) supaya browser bisa memanggil /api/auth/* di
+// port 3011; introspeksi Laravel tetap lewat 127.0.0.1.
+const host = (process.env.BETTER_AUTH_HOST || "127.0.0.1").trim();
+const loopbackHost = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
+const baseURL = process.env.BETTER_AUTH_URL || `http://${loopbackHost}:${port}`;
 const MAX_BODY_BYTES = 64 * 1024; // 64 KB
 const trustedOriginSet = new Set(trustedOrigins);
 
