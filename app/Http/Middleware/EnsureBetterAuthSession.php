@@ -11,8 +11,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Middleware PoC: lindungi route /api/better-auth/* dengan sesi better-auth.
  *
- * Tanpa token / token invalid / sesi sudah sign-out -> 401 JSON.
- * Service better-auth tidak dapat dihubungi -> 503 JSON (fail closed).
+ * Tanpa token / format token salah / token invalid / sesi sudah sign-out -> 401 JSON.
+ * Service better-auth tidak dapat dihubungi / error upstream -> 503 JSON (fail closed).
  * Middleware/route auth lama DMI tidak disentuh.
  */
 class EnsureBetterAuthSession
@@ -23,14 +23,16 @@ class EnsureBetterAuthSession
     {
         $token = $request->bearerToken();
 
-        if (! is_string($token) || trim($token) === '') {
+        // Token sesi better-auth yang dipakai PoC: 32 karakter [A-Za-z0-9_-].
+        // Validasi sebelum outbound HTTP agar token sampah tidak memicu introspeksi.
+        if (! is_string($token) || ! preg_match('/^[A-Za-z0-9_-]{32}$/', $token)) {
             return response()->json([
                 'message' => 'Unauthenticated.',
             ], 401);
         }
 
         try {
-            $auth = $this->sessions->introspect(trim($token));
+            $auth = $this->sessions->introspect($token);
         } catch (ConnectionException) {
             return response()->json([
                 'message' => 'Authentication service unavailable.',

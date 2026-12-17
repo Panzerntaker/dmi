@@ -55,7 +55,7 @@ export BETTER_AUTH_SECRET="${BETTER_AUTH_SECRET:-$(openssl rand -hex 32)}"
 export PORT="$AUTH_PORT"
 export BETTER_AUTH_URL="$AUTH_BASE"
 export LARAVEL_APP_URL="$ORIGIN"
-export AUTH_DB_PATH="${AUTH_DB_PATH:-$ROOT/storage/better-auth/auth.sqlite}"
+export AUTH_DB_PATH="${AUTH_DB_PATH:-$TMP_DIR/auth.sqlite}"
 
 echo "== 1. Migrasi & start better-auth ($AUTH_BASE) =="
 (cd "$AUTH_DIR" && node --import tsx src/migrate.ts)

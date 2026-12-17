@@ -85,6 +85,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // abilities `admin`/`*`; token sempit milik admin ditolak 403.
             'token.ability' => App\Http\Middleware\EnsureTokenAbility::class,
             'not.disabled' => App\Http\Middleware\EnsureUserNotDisabled::class,
+            // PoC better-auth (additive): validasi sesi lewat service Node/TS.
+            'better.auth' => App\Http\Middleware\EnsureBetterAuthSession::class,
         ]);
 
         // API murni stateless: autentikasi HANYA lewat Bearer token Sanctum.

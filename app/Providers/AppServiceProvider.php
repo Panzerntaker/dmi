@@ -280,5 +280,18 @@ class AppServiceProvider extends ServiceProvider
                     : Limit::perMinute(30)->by('ip:'.$request->ip()),
             ];
         });
+
+        // PoC better-auth (additive): ping publik ringan, /me ketat per IP.
+        RateLimiter::for('better-auth-ping', function (Request $request): array {
+            return [
+                Limit::perMinute(60)->by('betterauth:ping:'.$request->ip()),
+            ];
+        });
+
+        RateLimiter::for('better-auth-me', function (Request $request): array {
+            return [
+                Limit::perMinute(30)->by('betterauth:me:'.$request->ip()),
+            ];
+        });
     }
 }

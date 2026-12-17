@@ -115,9 +115,9 @@ Route::prefix('better-auth')->group(function (): void {
             'ok' => true,
             'service' => 'better-auth-poc',
         ]);
-    })->name('api.better-auth.ping');
+    })->middleware('throttle:better-auth-ping')->name('api.better-auth.ping');
 
-    Route::middleware(\App\Http\Middleware\EnsureBetterAuthSession::class)->get('me', function (\Illuminate\Http\Request $request) {
+    Route::middleware(['throttle:better-auth-me', 'better.auth'])->get('me', function (\Illuminate\Http\Request $request) {
         $user = $request->attributes->get('better_auth.user', []);
         $session = $request->attributes->get('better_auth.session', []);
 

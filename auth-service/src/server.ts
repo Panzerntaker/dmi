@@ -1,34 +1,216 @@
 import "dotenv/config";
 import http from "node:http";
-import { toNodeHandler } from "better-auth/node";
 import { auth } from "./auth.ts";
 
 const port = Number(process.env.PORT || 3011);
 const host = "127.0.0.1";
-const handler = toNodeHandler(auth);
+const baseURL = process.env.BETTER_AUTH_URL || `http://${host}:${port}`;
+const MAX_BODY_BYTES = 64 * 1024; // 64 KB
 
-const server = http.createServer((req, res) => {
-  const pathname = new URL(req.url ?? "/", `http://${host}:${port}`).pathname;
+function json(res: http.ServerResponse, status: number, payload: unknown): void {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(body);
+}
+
+function readBody(req: http.IncomingMessage): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    req.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        settled = true;
+        reject(Object.assign(new Error("body too large"), { code: "BODY_TOO_LARGE" }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
+
+function isValidEmail(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  if (value.length < 3 || value.length > 254) return false;
+  if (/[\u0000-\u001F\u007F\s]/.test(value)) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function isValidName(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  if (value.length === 0 || value.length > 200) return false;
+  if (/[\u0000-\u001F\u007F]/.test(value)) return false; // control chars termasuk newline/tab/NUL
+  return value.trim().length > 0;
+}
+
+function validateAuthPayload(pathname: string, body: Buffer): { ok: true } | { ok: false; message: string } {
+  if (pathname !== "/api/auth/sign-up/email" && pathname !== "/api/auth/sign-in/email") {
+    return { ok: true };
+  }
+
+  let data: unknown;
+  try {
+    data = JSON.parse(body.toString("utf8"));
+  } catch {
+    return { ok: false, message: "Invalid JSON body." };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return { ok: false, message: "Invalid request body." };
+  }
+  const payload = data as Record<string, unknown>;
+
+  if (!isValidEmail(payload.email)) {
+    return { ok: false, message: "Invalid email address." };
+  }
+
+  if (pathname === "/api/auth/sign-up/email" && !isValidName(payload.name)) {
+    return { ok: false, message: "Name wajib diisi, tanpa karakter kontrol, dan maksimal 200 karakter." };
+  }
+
+  return { ok: true };
+}
+
+async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  let pathname: string;
+  try {
+    pathname = new URL(req.url ?? "/", baseURL).pathname;
+  } catch {
+    json(res, 400, { message: "Invalid request target." });
+    return;
+  }
 
   if (pathname === "/health") {
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    res.writeHead(200, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
     res.end("ok");
     return;
   }
 
-  if (pathname === "/api/auth" || pathname.startsWith("/api/auth/")) {
-    Promise.resolve(handler(req, res)).catch((err) => {
-      console.error("better-auth handler error:", err);
-      if (!res.headersSent) {
-        res.writeHead(500, { "Content-Type": "application/json" });
-      }
-      res.end(JSON.stringify({ message: "internal auth error" }));
-    });
+  if (pathname !== "/api/auth" && !pathname.startsWith("/api/auth/")) {
+    json(res, 404, { message: "Not found." });
     return;
   }
 
-  res.writeHead(404, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ message: "not found" }));
+  const contentLength = Number(req.headers["content-length"] || 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    req.resume();
+    res.writeHead(413, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Connection": "close",
+    });
+    res.end(JSON.stringify({ message: "Request body too large." }));
+    return;
+  }
+
+  const hasBody = !["GET", "HEAD", "OPTIONS"].includes((req.method || "GET").toUpperCase());
+  let body: Buffer = Buffer.alloc(0);
+  if (hasBody) {
+    try {
+      body = await readBody(req);
+    } catch (err) {
+      if ((err as { code?: string })?.code === "BODY_TOO_LARGE") {
+        req.resume();
+        res.writeHead(413, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Connection": "close",
+        });
+        res.end(JSON.stringify({ message: "Request body too large." }));
+        return;
+      }
+      json(res, 400, { message: "Unable to read request body." });
+      return;
+    }
+
+    if (body.length > MAX_BODY_BYTES) {
+      res.writeHead(413, { "Content-Type": "application/json; charset=utf-8", "Connection": "close" });
+      res.end(JSON.stringify({ message: "Request body too large." }));
+      return;
+    }
+
+    const validation = validateAuthPayload(pathname, body);
+    if (!validation.ok) {
+      json(res, 400, { message: validation.message, code: "INVALID_REQUEST" });
+      return;
+    }
+  }
+
+  const url = new URL(pathname + (new URL(req.url ?? "/", baseURL).search || ""), baseURL);
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) headers.append(key, item);
+    } else {
+      headers.set(key, value);
+    }
+  }
+
+  const method = (req.method || "GET").toUpperCase();
+  const webRequest = new Request(url, {
+    method,
+    headers,
+    body: hasBody && body.length > 0 ? new Uint8Array(body) : undefined,
+  });
+
+  const webResponse = await auth.handler(webRequest);
+  res.statusCode = webResponse.status;
+  const setCookies = typeof webResponse.headers.getSetCookie === "function" ? webResponse.headers.getSetCookie() : [];
+  webResponse.headers.forEach((value, key) => {
+    if (key.toLowerCase() === "set-cookie") return;
+    res.setHeader(key, value);
+  });
+  if (setCookies.length > 0) {
+    res.setHeader("set-cookie", setCookies);
+  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  const responseBody = Buffer.from(await webResponse.arrayBuffer());
+  res.end(responseBody);
+}
+
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((err) => {
+    console.error("auth-service request error:", err instanceof Error ? err.message : String(err));
+    if (!res.headersSent) {
+      json(res, 500, { message: "Internal server error." });
+    } else {
+      res.end();
+    }
+  });
+});
+
+// Koneksi HTTP rusak/malformed sebelum req.url diproses tetap dibalas 400.
+server.on("clientError", (_err, socket) => {
+  if (socket.writable) {
+    socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n{\"message\":\"Bad request\"}");
+  }
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("uncaughtException:", err instanceof Error ? err.message : String(err));
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("unhandledRejection:", reason instanceof Error ? reason.message : String(reason));
 });
 
 server.listen(port, host, () => {

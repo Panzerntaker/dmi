@@ -12,5 +12,5 @@ return [
     */
     'base_url' => rtrim((string) env('BETTER_AUTH_URL', 'http://127.0.0.1:3011'), '/'),
     'session_path' => (string) env('BETTER_AUTH_SESSION_PATH', '/api/auth/get-session'),
-    'timeout' => (int) env('BETTER_AUTH_TIMEOUT', 5),
+    'timeout' => (int) env('BETTER_AUTH_TIMEOUT', 2),
 ];
