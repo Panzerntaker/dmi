@@ -1,14 +1,38 @@
 <?php
 
 /**
- * CORS — SPA & API berada pada origin yang sama, jadi CORS default tertutup.
- * Bila frontend dipisah ke domain lain, isi CORS_ALLOWED_ORIGINS (dipisah koma)
- * dan pastikan SANCTUM_STATEFUL_DOMAINS ikut diperbarui.
+ * CORS — default hanya origin aplikasi sendiri (APP_URL), tetap allowlist
+ * eksplisit tanpa wildcard. Bila frontend dipisah ke domain lain atau browser
+ * memanggil route PoC better-auth lintas origin, isi CORS_ALLOWED_ORIGINS /
+ * BETTER_AUTH_TRUSTED_ORIGINS (dipisah koma) dan sesuaikan
+ * SANCTUM_STATEFUL_DOMAINS bila memakai cookie sesi web.
  */
-$origins = array_values(array_filter(array_map(
-    'trim',
-    explode(',', (string) env('CORS_ALLOWED_ORIGINS', ''))
-)));
+$normalizeOrigin = static function (string $value): string {
+    $trimmed = rtrim(trim($value), '/');
+    $parts = parse_url($trimmed);
+
+    if (is_array($parts) && isset($parts['scheme'], $parts['host'])) {
+        return $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '');
+    }
+
+    return $trimmed;
+};
+
+$originsFromEnv = static function (?string $value) use ($normalizeOrigin): array {
+    return array_map(
+        static fn (string $origin): string => $normalizeOrigin($origin),
+        array_filter(array_map('trim', explode(',', (string) $value)))
+    );
+};
+
+// QA-05: origin aplikasi sendiri (APP_URL) + origin frontend yang di-trust
+// better-auth dapat dipakai browser cross-origin. Tetap allowlist eksplisit,
+// tanpa wildcard.
+$origins = array_values(array_unique(array_filter(array_merge(
+    $originsFromEnv(env('CORS_ALLOWED_ORIGINS')),
+    $originsFromEnv(env('APP_URL')),
+    $originsFromEnv(env('BETTER_AUTH_TRUSTED_ORIGINS')),
+))));
 
 return [
 

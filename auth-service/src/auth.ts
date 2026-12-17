@@ -1,11 +1,19 @@
 import "dotenv/config";
 import Database from "better-sqlite3";
-import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { betterAuth } from "better-auth";
+import type { User } from "better-auth";
+import {
+  APIError,
+  createAuthEndpoint,
+  createAuthMiddleware,
+  sensitiveSessionMiddleware,
+} from "better-auth/api";
+import { z } from "zod";
 import { bearer, customSession } from "better-auth/plugins";
 
-// PoC: file DB/.env hanya untuk user proses (600/700).
+// PoC: file DB/.env/outbox hanya untuk user proses (600/700).
 process.umask(0o077);
 const envPath = resolve(process.cwd(), ".env");
 if (existsSync(envPath)) {
@@ -21,11 +29,21 @@ const baseURL = process.env.BETTER_AUTH_URL || `http://127.0.0.1:${port}`;
 const laravelOrigin = process.env.LARAVEL_APP_URL || "http://127.0.0.1:8011";
 const rawDbPath = process.env.AUTH_DB_PATH || "../storage/better-auth/auth.sqlite";
 const dbPath = resolve(process.cwd(), rawDbPath);
+const outboxPath = resolve(
+  process.cwd(),
+  process.env.AUTH_OUTBOX_PATH || "../storage/better-auth/outbox.jsonl"
+);
 mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
 try {
   chmodSync(dirname(dbPath), 0o700);
 } catch {
   // abaikan bila filesystem/direktori induk tidak mengizinkan chmod
+}
+mkdirSync(dirname(outboxPath), { recursive: true, mode: 0o700 });
+try {
+  chmodSync(dirname(outboxPath), 0o700);
+} catch {
+  // abaikan
 }
 
 const database = new Database(dbPath);
@@ -57,6 +75,206 @@ if (placeholderSecret) {
   );
 }
 
+function normalizeOrigin(value: string): string | null {
+  const trimmed = value.trim().replace(/\/+$/, "");
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    return null;
+  }
+}
+
+// Origin browser yang diizinkan: Laravel, baseURL service, plus daftar
+// tambahan lewat BETTER_AUTH_TRUSTED_ORIGINS (dipisah koma). Tanpa wildcard.
+export const trustedOrigins = Array.from(
+  new Set(
+    [
+      laravelOrigin,
+      baseURL,
+      ...(process.env.BETTER_AUTH_TRUSTED_ORIGINS || "").split(","),
+    ]
+      .map(normalizeOrigin)
+      .filter((origin): origin is string => Boolean(origin))
+  )
+);
+
+// Outbox lokal pengganti SMTP: verifikasi email dan notifikasi sign-up
+// duplikat ditulis ke file JSONL (mode 600, folder 700), bukan ke stdout.
+function appendOutbox(entry: Record<string, unknown>): void {
+  const line = JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n";
+  appendFileSync(outboxPath, line, { mode: 0o600 });
+  try {
+    chmodSync(outboxPath, 0o600);
+  } catch {
+    // abaikan
+  }
+}
+
+const COMMON_PASSWORDS = new Set([
+  "password",
+  "password1",
+  "password12",
+  "password123",
+  "password1234",
+  "passw0rd",
+  "p@ssw0rd",
+  "123456",
+  "1234567",
+  "12345678",
+  "123456789",
+  "1234567890",
+  "123456789012",
+  "qwerty",
+  "qwerty123",
+  "qwertyuiop",
+  "abc123",
+  "letmein",
+  "welcome",
+  "welcome1",
+  "admin",
+  "admin123",
+  "iloveyou",
+  "monkey",
+  "dragon",
+  "football",
+  "baseball",
+  "sunshine",
+  "princess",
+  "login",
+  "master",
+  "shadow",
+  "superman",
+  "trustno1",
+  "changeme",
+  "secret",
+  "secret123",
+  "rahasia",
+  "sandi",
+  "sandi123",
+  "indonesia",
+  "jakarta",
+  "bismillah",
+  "111111111111",
+  "000000000000",
+  "aaaaaaaaaaaa",
+  "passwordpassword",
+]);
+
+function weakPasswordReason(password: string): string | null {
+  // Panjang di luar 12..128 ditolak better-auth dengan kode
+  // PASSWORD_TOO_SHORT / PASSWORD_TOO_LONG; hook ini menangani kualitas.
+  if (password.length < 12 || password.length > 128) return null;
+  if (/[\u0000-\u001F\u007F]/.test(password)) {
+    return "Password tidak boleh memuat karakter kontrol.";
+  }
+  if (password.trim().length === 0) return "Password tidak boleh hanya spasi.";
+  if (/^\s|\s$/.test(password)) {
+    return "Password tidak boleh diawali atau diakhiri spasi.";
+  }
+
+  const normalized = password.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (normalized.length > 0 && COMMON_PASSWORDS.has(normalized)) {
+    return "Password terlalu umum. Gunakan password yang tidak mudah ditebak.";
+  }
+  if (
+    password.length < 20 &&
+    /(password|passw0rd|qwerty|123456|abcdef|letmein|welcome|admin|iloveyou)/.test(normalized)
+  ) {
+    return "Password terlalu umum. Gunakan password yang tidak mudah ditebak.";
+  }
+  if (/^([a-z0-9])\1{11,}$/.test(normalized)) {
+    return "Password terlalu lemah (karakter berulang).";
+  }
+
+  const classes = [
+    /[a-z]/.test(password),
+    /[A-Z]/.test(password),
+    /[0-9]/.test(password),
+    /[^A-Za-z0-9]/.test(password),
+  ].filter(Boolean).length;
+  if (classes < 2) {
+    return "Password terlalu lemah: gunakan campuran huruf, angka, atau simbol.";
+  }
+  if (classes < 3 && password.length < 20) {
+    return "Password terlalu lemah: gunakan minimal 12 karakter dengan huruf besar/kecil, angka, dan simbol, atau frasa minimal 20 karakter.";
+  }
+  return null;
+}
+
+// Terapkan kebijakan yang sama pada sign-up, ganti password, set, dan reset.
+const passwordPolicyHook = createAuthMiddleware(async (ctx) => {
+  const body = ctx.body as Record<string, unknown> | undefined;
+  if (!body || typeof body !== "object") return;
+  let candidate: unknown;
+  switch (ctx.path) {
+    case "/sign-up/email":
+    case "/reset-password":
+      candidate = body.password;
+      break;
+    case "/change-password":
+    case "/set-password":
+      candidate = body.newPassword;
+      break;
+    default:
+      return;
+  }
+  if (typeof candidate !== "string") return;
+  const reason = weakPasswordReason(candidate);
+  if (reason) {
+    throw APIError.from("BAD_REQUEST", { message: reason, code: "WEAK_PASSWORD" });
+  }
+});
+
+// QA-06: ganti password wajib mencabut semua sesi lain, sambil
+// mempertahankan sesi yang dipakai untuk mengganti password.
+const revokeOtherSessionsHook = createAuthMiddleware(async (ctx) => {
+  if (ctx.path !== "/change-password") return;
+  const body = ctx.body as Record<string, unknown> | undefined;
+  // Bila klien meminta rotasi penuh, handler better-auth sudah menghapus
+  // semua sesi lama dan membuat sesi baru; jangan hapus sesi baru itu.
+  if (body?.revokeOtherSessions === true) return;
+  const current = ctx.context.session;
+  if (!current?.session?.token || !current.user?.id) return;
+  const sessions = await ctx.context.internalAdapter.listSessions(current.user.id);
+  for (const session of sessions) {
+    if (session.token !== current.session.token) {
+      await ctx.context.internalAdapter.deleteSession(session.token);
+    }
+  }
+});
+
+// OP-06: revoke-session lintas user/nonexistent tidak boleh membalas sukses
+// palsu. Endpoint core diganti: hanya sesi milik user yang sedang login yang
+// boleh dicabut; selain itu 404 seragam (tidak membocorkan keberadaan token).
+const safeRevokeSession = createAuthEndpoint(
+  "/revoke-session",
+  {
+    method: "POST",
+    body: z.object({ token: z.string() }),
+    use: [sensitiveSessionMiddleware],
+    requireHeaders: true,
+  },
+  async (ctx) => {
+    const token = ctx.body.token;
+    const target = await ctx.context.internalAdapter.findSession(token);
+    if (!target || target.session.userId !== ctx.context.session.user.id) {
+      throw APIError.from("NOT_FOUND", {
+        message: "Session not found.",
+        code: "SESSION_NOT_FOUND",
+      });
+    }
+    await ctx.context.internalAdapter.deleteSession(token);
+    return ctx.json({ status: true });
+  }
+);
+
+const hardeningPlugin = {
+  id: "dmi-hardening",
+  version: "1.0.0",
+  endpoints: { revokeSession: safeRevokeSession },
+};
+
 // Strip token sesi mentah dari respons get-session agar tidak bocor ke klien
 // yang memanggil endpoint auth-service langsung. Laravel hanya butuh
 // id/userId/expiresAt untuk introspeksi.
@@ -65,15 +283,67 @@ const sessionPrivacy = customSession(async ({ user, session }) => {
   return { user, session: safeSession };
 });
 
+// OP-01 lanjutan: better-auth default membaca `X-Forwarded-For` dari klien
+// tanpa proxy terverifikasi. Bila header itu dipercaya mentah, penyerang
+// cukup mengganti nilainya tiap request untuk melewati rate limit. Default
+// PoC: tidak percaya header IP apa pun (satu bucket per path). Di belakang
+// reverse proxy, isi BETTER_AUTH_IP_HEADERS dengan header yang di-set proxy
+// (mis. `cf-connecting-ip`) dan BETTER_AUTH_TRUSTED_PROXIES dengan IP/CIDR proxy.
+const trustedIpHeaders = (process.env.BETTER_AUTH_IP_HEADERS || "")
+  .split(",")
+  .map((header) => header.trim().toLowerCase())
+  .filter(Boolean);
+const trustedProxies = (process.env.BETTER_AUTH_TRUSTED_PROXIES || "")
+  .split(",")
+  .map((proxy) => proxy.trim())
+  .filter(Boolean);
+
 export const authOptions = {
   database,
   secret,
   baseURL,
-  trustedOrigins: [laravelOrigin, baseURL],
+  trustedOrigins,
   emailAndPassword: {
     enabled: true,
-    // PoC: tidak butuh SMTP/verifikasi email; akun langsung bisa sign-in.
-    autoSignIn: true,
+    // SEC-09/OP-05: email wajib terverifikasi sebelum sign-in; response
+    // sign-up dibuat seragam (tidak membocorkan email terdaftar).
+    autoSignIn: false,
+    requireEmailVerification: true,
+    minPasswordLength: 12,
+    maxPasswordLength: 128,
+    revokeSessionsOnPasswordReset: true,
+    // SEC-08/QA-10: email terdaftar mendapat notifikasi lokal, bukan 422.
+    onExistingUserSignUp: async ({ user }: { user: User }) => {
+      appendOutbox({ type: "existing-user-sign-up", email: user.email, userId: user.id });
+    },
+  },
+  emailVerification: {
+    // Link/token verifikasi ditulis ke outbox lokal (tanpa SMTP eksternal).
+    sendVerificationEmail: async ({
+      user,
+      url,
+      token,
+    }: {
+      user: User;
+      url: string;
+      token: string;
+    }) => {
+      appendOutbox({
+        type: "verification",
+        email: user.email,
+        userId: user.id,
+        token,
+        url,
+      });
+    },
+    sendOnSignUp: true,
+    sendOnSignIn: true,
+    autoSignInAfterVerification: false,
+    expiresIn: 3600,
+  },
+  hooks: {
+    before: passwordPolicyHook,
+    after: revokeOtherSessionsHook,
   },
   rateLimit: {
     // Default better-auth hanya aktif saat NODE_ENV=production. PoC ini
@@ -90,7 +360,15 @@ export const authOptions = {
   // list-sessions mengembalikan token mentah semua sesi pengguna; endpoint
   // itu ditolak di PoC. get-session sudah di-strip oleh customSession di atas.
   disabledPaths: ["/list-sessions"],
-  plugins: [bearer(), sessionPrivacy],
+  advanced: {
+    ipAddress: {
+      // Array kosong = abaikan X-Forwarded-For dari klien (anti rate-limit
+      // bypass). Produksi di belakang proxy: set lewat env di atas.
+      ipAddressHeaders: trustedIpHeaders,
+      ...(trustedProxies.length > 0 ? { trustedProxies } : {}),
+    },
+  },
+  plugins: [bearer(), sessionPrivacy, hardeningPlugin],
 };
 
 export const auth = betterAuth(authOptions);

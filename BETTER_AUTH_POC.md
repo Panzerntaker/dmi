@@ -10,30 +10,36 @@ client / curl
    ▼
 Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──►  better-auth service (3011)
    GET /api/better-auth/ping   (publik, throttle 60/menit)             ├─ Node/TS + better-auth 1.7.30
-   GET /api/better-auth/me     (middleware better.auth, 30/menit)      ├─ email+password + bearer + customSession
-   /api/auth/* DMI             (TETAP Sanctum, tidak disentuh)         └─ SQLite storage/better-auth/auth.sqlite (600/700)
+   GET /api/better-auth/me     (middleware better.auth, 30/menit)      ├─ email+password + email verification (outbox lokal)
+   /api/auth/* DMI             (TETAP Sanctum, tidak disentuh)         ├─ bearer + customSession (strip token)
+                                                                        ├─ password policy + revoke sesi saat ganti password
+                                                                        └─ SQLite storage/better-auth/auth.sqlite (600/700)
 ```
 
-- **Service better-auth** (`auth-service/`): TypeScript/Node, `betterAuth()` email+password, plugin `bearer`, plugin `customSession` (strip `session.token` dari `get-session`), `list-sessions` dinonaktifkan (`disabledPaths`), SQLite, `baseURL` + `trustedOrigins`. Port default `3011`. Scripts npm: `migrate`, `start`, `typecheck`.
+- **Service better-auth** (`auth-service/`): TypeScript/Node, `betterAuth()` email+password dengan email verification, plugin `bearer`, `customSession` (strip `session.token` dari `get-session`), plugin hardening `revoke-session`, `list-sessions` dinonaktifkan, SQLite, `baseURL` + `trustedOrigins`. Port default `3011`. Scripts npm: `migrate`, `start`, `typecheck`.
+- **Verifikasi email tanpa SMTP**: `emailVerification.sendVerificationEmail` menulis link + token ke outbox lokal `AUTH_OUTBOX_PATH` (JSONL, mode 600, folder 700); `onExistingUserSignUp` menulis notifikasi sign-up duplikat ke outbox yang sama. Tidak ada layanan email eksternal yang dibutuhkan test/e2e.
 - **Integrasi Laravel additive**:
   - `config/better_auth.php` — `base_url` (`BETTER_AUTH_URL`), `session_path` (`BETTER_AUTH_SESSION_PATH`), `timeout` (`BETTER_AUTH_TIMEOUT`, default 2 detik), masuk `.env.example`.
-  - `app/Services/BetterAuthSessionService.php` — introspeksi token sesi: `Bearer` → `GET {BETTER_AUTH_URL}/api/auth/get-session`, tanpa redirect (`withoutRedirecting`), memvalidasi `session.userId == user.id` dan `expiresAt` belum lewat; 5xx/3xx/malformed → error 503, 401/403/sesi null → 401.
+  - `app/Services/BetterAuthSessionService.php` — introspeksi token sesi: `Bearer` → `GET {BETTER_AUTH_URL}/api/auth/get-session`, tanpa redirect (`withoutRedirecting`), memvalidasi `session.userId == user.id`, `expiresAt` belum lewat, dan `user.emailVerified === true`; 5xx/3xx/malformed → error 503, 401/403/sesi null/unverified → 401.
   - `app/Http/Middleware/EnsureBetterAuthSession.php` (alias `better.auth`) — validasi format token 32 karakter `[A-Za-z0-9_-]` sebelum outbound; token salah/kosong/sesi dicabut → `401`; service mati/timeout → `503` (fail closed).
   - `routes/api.php` — grup `Route::prefix('better-auth')`:
     - `GET /api/better-auth/ping` — publik, `{"ok":true,"service":"better-auth-poc"}`, `throttle:better-auth-ping` (60/menit/IP).
     - `GET /api/better-auth/me` — protected `throttle:better-auth-me` (30/menit/IP) + `better.auth`, mengembalikan `user` + `auth` (`provider`, `sessionId`, `expiresAt`).
   - `app/Providers/AppServiceProvider.php` — dua named limiter baru (`better-auth-ping`, `better-auth-me`), terpisah dari limiter DMI lama.
   - `bootstrap/app.php` — alias middleware `better.auth` (tambahan; alias lama tidak diubah).
+  - `config/cors.php` — allowlist eksplisit: `APP_URL`, `CORS_ALLOWED_ORIGINS`, `BETTER_AUTH_TRUSTED_ORIGINS` (tanpa wildcard); preflight `OPTIONS /api/better-auth/me` → 204 + ACAO untuk origin yang diizinkan.
   - Prefix `/api/better-auth/*` tidak bentrok dengan `/api/auth/*` DMI.
 - **Pilihan jalur auth: introspeksi token sesi (bridge), bukan JWT/JWKS.** Alasan: sign-out harus langsung mencabut akses. JWT stateless tetap valid sampai `exp` walau sesi sudah dihapus. Introspeksi menjadikan SQLite better-auth satu-satunya sumber kebenaran. Trade-off: satu panggilan HTTP ke better-auth per request protected (timeout default 2 detik).
 
-## Hardening hasil audit (SEC-01 s.d. SEC-07, SEC-10, QA-01 s.d. QA-03, QA-07, QA-08, QA-11, OP-01, OP-02)
+## Hardening hasil audit
+
+### HIGH/MEDIUM (commit sebelumnya)
 
 | ID | Perbaikan | File |
 |---|---|---|
 | SEC-01 / QA-01 | parsing `req.url` dibungkus try/catch → `400 {"message":"Invalid request target."}`; handler `clientError` → 400; `uncaughtException`/`unhandledRejection` dicatat; `/health` tetap hidup | `auth-service/src/server.ts` |
 | SEC-02 / QA-07 | secret placeholder/kosong/berulang ditolak; `.env.example` tidak lagi berisi nilai placeholder yang lolos validasi | `auth-service/src/auth.ts`, `auth-service/.env.example` |
-| SEC-03 / OP-01 / QA-11 | `rateLimit.enabled=true` eksplisit (tidak bergantung `NODE_ENV=production`), window 60s max 60, `customRules`: `/sign-in/email` 10/60s dan `/sign-up/email` 10/60s per IP; 11th sign-in salah → 429 + `X-Retry-After` | `auth-service/src/auth.ts` |
+| SEC-03 / OP-01 / QA-11 | `rateLimit.enabled=true` eksplisit (tidak bergantung `NODE_ENV=production`), window 60s max 60, `customRules`: `/sign-in/email` 10/60s dan `/sign-up/email` 10/60s per IP; 11th sign-in salah → 429 + `X-Retry-After`. `advanced.ipAddress.ipAddressHeaders` default kosong → `X-Forwarded-For` dari klien diabaikan (rotasi header tidak mem-bypass limit); di belakang reverse proxy, isi `BETTER_AUTH_IP_HEADERS` + `BETTER_AUTH_TRUSTED_PROXIES`. | `auth-service/src/auth.ts`, `auth-service/.env.example` |
 | SEC-04 | route ping/me punya throttle named per-IP (60/menit, 30/menit); token format divalidasi sebelum outbound; timeout default 2 detik | `routes/api.php`, `app/Providers/AppServiceProvider.php`, `app/Http/Middleware/EnsureBetterAuthSession.php`, `config/better_auth.php`, `.env.example` |
 | QA-02 / OP-02 | body request dibatasi 64 KB → `413`; `name` wajib non-kosong, tanpa control char, max 200; `email` max 254 + format wajar; divalidasi sebelum better-auth | `auth-service/src/server.ts` |
 | QA-03 / SEC-10 | `get-session` tidak lagi mengembalikan `session.token` (plugin `customSession`); `GET /api/auth/list-sessions` dinonaktifkan (404); DB SQLite 600, folder 700, `.env` 600 | `auth-service/src/auth.ts` |
@@ -41,25 +47,38 @@ Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──► 
 | SEC-06 | validasi `session.userId === user.id` dan `session.expiresAt` belum lewat; tidak konsisten/kedaluwarsa → 401 | `app/Services/BetterAuthSessionService.php` |
 | SEC-07 | HTTP client introspeksi memakai `withoutRedirecting()`; 3xx → 503 | `app/Services/BetterAuthSessionService.php` |
 | QA-08 | alias middleware `better.auth` didaftarkan | `bootstrap/app.php` |
-| SEC-12 | umask 077 + chmod DB/folder/`.env` | `auth-service/src/auth.ts` |
+| SEC-12 | umask 077 + chmod DB/folder/`.env` (plus outbox 600/folder 700) | `auth-service/src/auth.ts` |
+
+### LOW / INFO (lanjutan)
+
+| ID | Perbaikan | File |
+|---|---|---|
+| SEC-08 / QA-10 | Sign-up email baru dan email terdaftar (case-insensitive) sama-sama `200`, `token: null`, bentuk `user` identik; tidak ada `USER_ALREADY_EXISTS`. Email terdaftar mendapat notifikasi `existing-user-sign-up` di outbox lokal; email baru mendapat `verification`. Memakai perilaku better-auth: `autoSignIn: false` + `requireEmailVerification: true` + `onExistingUserSignUp`. | `auth-service/src/auth.ts` |
+| SEC-09 / OP-03 / OP-04 / OP-05 | `minPasswordLength: 12`, `maxPasswordLength: 128`, kebijakan password lemah/umum ditolak (kode `WEAK_PASSWORD`) untuk sign-up, change-password, set-password, reset-password; `requireEmailVerification: true`; `autoSignIn: false`; `sendOnSignUp`/`sendOnSignIn`; `autoSignInAfterVerification: false`; sign-in belum verifikasi → `403 EMAIL_NOT_VERIFIED`; Laravel juga menolak sesi dengan `emailVerified !== true`. | `auth-service/src/auth.ts`, `app/Services/BetterAuthSessionService.php` |
+| QA-05 | auth-service menangani preflight `OPTIONS /api/auth/*` untuk origin trusted → `204` + `Access-Control-Allow-Origin`/`Allow-Credentials`/`Allow-Methods`/`Allow-Headers`; origin asing → `403` tanpa ACAO; respons aktual membawa ACAO + `Access-Control-Expose-Headers: set-auth-token`. Laravel `config/cors.php` memasukkan `APP_URL` + `CORS_ALLOWED_ORIGINS` + `BETTER_AUTH_TRUSTED_ORIGINS`; preflight route PoC → 204 untuk origin yang diizinkan. | `auth-service/src/server.ts`, `auth-service/src/auth.ts`, `config/cors.php` |
+| QA-06 | Hook `after` `/change-password` menghapus semua sesi user selain sesi yang dipakai mengganti password; default T1 tetap 200, T2 (sesi lain) 401. Bila klien mengirim `revokeOtherSessions: true`, perilaku rotasi bawaan better-auth dipertahankan. Kebijakan password juga berlaku di change-password. | `auth-service/src/auth.ts` |
+| SEC-11 | Bila `BETTER_AUTH_URL=https://...`, cookie sesi better-auth otomatis memakai `Secure` dan prefix `__Secure-` (diuji); bila `http://...` cookie tanpa `Secure` dan ini hanya untuk localhost/dev. Tidak ada TLS termination di Node; produksi gunakan reverse proxy TLS + `BETTER_AUTH_URL` https. | `auth-service/src/auth.ts` (perilaku library), docs ini |
+| OP-06 | Endpoint `/revoke-session` diganti: hanya sesi milik user yang sedang login yang dapat dicabut; token user lain/tidak ada → `404 {"code":"SESSION_NOT_FOUND"}` (bukan sukses palsu). `/revoke-sessions` dan `/revoke-other-sessions` tetap tersedia. | `auth-service/src/auth.ts` |
+| SEC-12 | Dicek ulang: DB/outbox/`.env` 600, folder DB/outbox 700; test feature meng-assert mode file/folder. | `auth-service/src/auth.ts`, `tests/Feature/BetterAuthPoCIntegrationTest.php` |
 
 ## File penting
 
 | File | Fungsi |
 |---|---|
-| `auth-service/src/auth.ts` | konfigurasi `betterAuth` (SQLite, secret divalidasi, baseURL, trustedOrigins, emailAndPassword, rateLimit, bearer + customSession, disabledPaths list-sessions) |
+| `auth-service/src/auth.ts` | konfigurasi `betterAuth` (SQLite, secret divalidasi, baseURL, trustedOrigins, emailAndPassword + verification/outbox, password policy, hook revoke sesi, plugin `revoke-session`, rateLimit, bearer + customSession, disabledPaths list-sessions) |
 | `auth-service/src/migrate.ts` | migrasi schema better-auth ke SQLite |
-| `auth-service/src/server.ts` | HTTP server Node: `/health`, limit body 64 KB, validasi name/email, error URL → 400, delegate `/api/auth/*` |
-| `auth-service/.env.example` | template env (`PORT`, `BETTER_AUTH_URL`, `LARAVEL_APP_URL`, `BETTER_AUTH_SECRET` kosong, `AUTH_DB_PATH`) |
-| `auth-service/package.json` | scripts `migrate`, `start`, `typecheck`; better-auth `^1.7.30` |
+| `auth-service/src/server.ts` | HTTP server Node: `/health`, limit body 64 KB, validasi name/email, error URL → 400, CORS/preflight trusted origin, delegate `/api/auth/*` |
+| `auth-service/.env.example` | template env (`PORT`, `BETTER_AUTH_URL`, `LARAVEL_APP_URL`, `BETTER_AUTH_TRUSTED_ORIGINS`, `BETTER_AUTH_SECRET` kosong, `BETTER_AUTH_IP_HEADERS`, `BETTER_AUTH_TRUSTED_PROXIES`, `AUTH_DB_PATH`, `AUTH_OUTBOX_PATH`) |
+| `auth-service/package.json` | scripts `migrate`, `start`, `typecheck`; better-auth `^1.7.30`, zod untuk validasi endpoint |
 | `config/better_auth.php` | konfigurasi resource server Laravel (timeout default 2) |
-| `app/Services/BetterAuthSessionService.php` | klien introspeksi `get-session` + validasi sesi + tanpa redirect |
+| `config/cors.php` | allowlist CORS Laravel (APP_URL + env CORS/trusted origins) |
+| `app/Services/BetterAuthSessionService.php` | klien introspeksi `get-session` + validasi sesi/emailVerified + tanpa redirect |
 | `app/Http/Middleware/EnsureBetterAuthSession.php` | middleware PoC (format token, 401/503) |
 | `app/Providers/AppServiceProvider.php` | named limiter `better-auth-ping`, `better-auth-me` |
 | `bootstrap/app.php` | alias middleware `better.auth` |
 | `routes/api.php` | route `/api/better-auth/ping` dan `/api/better-auth/me` |
-| `tests/Feature/BetterAuthPoCIntegrationTest.php` | feature test (15 tests) parallel-safe |
-| `scripts/e2e-better-auth.sh` | e2e curl start/stop better-auth + Laravel |
+| `tests/Feature/BetterAuthPoCIntegrationTest.php` | feature test (24 tests) parallel-safe |
+| `scripts/e2e-better-auth.sh` | e2e curl start/stop better-auth + Laravel, termasuk verifikasi token dari outbox dan preflight CORS |
 
 ## Konfigurasi env
 
@@ -68,10 +87,14 @@ Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──► 
 | Key | Default | Keterangan |
 |---|---|---|
 | `PORT` | `3011` | port service Node |
-| `BETTER_AUTH_URL` | `http://127.0.0.1:3011` | baseURL service |
+| `BETTER_AUTH_URL` | `http://127.0.0.1:3011` | baseURL service; https → cookie Secure/`__Secure-` |
 | `LARAVEL_APP_URL` | `http://127.0.0.1:8011` | origin Laravel yang di-trust (`trustedOrigins`) |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | (kosong) | origin browser tambahan dipisah koma; tanpa wildcard |
 | `BETTER_AUTH_SECRET` | (wajib diisi) | `openssl rand -hex 32`; placeholder/kosong ditolak saat start; JANGAN commit |
+| `BETTER_AUTH_IP_HEADERS` | (kosong) | header IP dari proxy tepercaya, mis. `cf-connecting-ip`; kosong = abaikan `X-Forwarded-For` klien (anti bypass rate limit) |
+| `BETTER_AUTH_TRUSTED_PROXIES` | (kosong) | IP/CIDR reverse proxy resmi, dipisah koma; hanya dipakai bila header IP dikonfigurasi |
 | `AUTH_DB_PATH` | `../storage/better-auth/auth.sqlite` | SQLite di dalam repo (gitignored) |
+| `AUTH_OUTBOX_PATH` | `../storage/better-auth/outbox.jsonl` | outbox lokal verifikasi email/notifikasi duplikat (600, folder 700) |
 
 `.env` DMI / `.env.example` (tambahan, semuanya opsional dengan default):
 
@@ -80,6 +103,7 @@ Laravel DMI (8011)  ── GET {BETTER_AUTH_URL}/api/auth/get-session ──► 
 | `BETTER_AUTH_URL` | `http://127.0.0.1:3011` |
 | `BETTER_AUTH_SESSION_PATH` | `/api/auth/get-session` |
 | `BETTER_AUTH_TIMEOUT` | `2` |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | (kosong) |
 
 ## Cara run
 
@@ -103,13 +127,32 @@ php artisan serve --host=127.0.0.1 --port=8011
 # → http://127.0.0.1:8011/api/better-auth/ping
 ```
 
-### 3. E2E curl (start/stop sendiri kedua service; port 3011/8011, override `AUTH_PORT`/`LARAVEL_PORT`)
+### 3. Alur verifikasi email lokal
+
+Sign-up tidak lagi memberi sesi (`token: null`, `emailVerified: false`). Link/token verifikasi ditulis ke outbox:
+
+```bash
+# contoh membaca token verifikasi terakhir untuk email tertentu
+python3 - "$AUTH_OUTBOX_PATH" user@example.com <<'PY'
+import json,sys
+for line in open(sys.argv[1]):
+    e=json.loads(line)
+    if e.get("type")=="verification" and e.get("email")==sys.argv[2]:
+        print(e["token"])
+PY
+# lalu:
+curl -sS -G --data-urlencode "token=<TOKEN>" \
+  http://127.0.0.1:3011/api/auth/verify-email
+# setelah itu sign-in/email mengembalikan token sesi 32 karakter
+```
+
+### 4. E2E curl (start/stop sendiri kedua service; port 3011/8011, override `AUTH_PORT`/`LARAVEL_PORT`)
 
 ```bash
 bash scripts/e2e-better-auth.sh
 ```
 
-Skrip menolak jalan bila port sudah dipakai, menyalakan service, menjalankan alur, lalu `trap` mematikan keduanya. Bila `BETTER_AUTH_SECRET` tak di-set, skrip membuat secret sementara khusus proses e2e. E2E memakai SQLite sementara (`$TMP_DIR/auth.sqlite`) sehingga user/session uji tidak tertinggal di DB default.
+Skrip menolak jalan bila port sudah dipakai, menyalakan service, menjalankan alur sign-up → cek `token: null` → sign-in sebelum verifikasi 403 → verifikasi token dari outbox → sign-in 200 → get-session → preflight CORS kedua service → sign-up duplikat 200 → password lemah 400 → `/me` 200 → sign-out → `/me` 401. Skrip memakai SQLite + outbox sementara (`$TMP_DIR`) sehingga user/session uji tidak tertinggal di repo. Bila `BETTER_AUTH_SECRET` tak di-set, skrip membuat secret sementara khusus proses e2e.
 
 ## Hasil verifikasi
 
@@ -117,19 +160,19 @@ Skrip menolak jalan bila port sudah dipakai, menyalakan service, menjalankan alu
 
 ```text
 $ php artisan test --filter=BetterAuthPoCIntegrationTest
-Tests:    15 passed (190 assertions)
+Tests:    24 passed (352 assertions)
 ```
 
-Cakupan tambahan hardening: request malformed → 400 + `/health` 200 + `/me` 401 (tidak 503); secret placeholder ditolak saat migrasi/start; sign-in rate limit: 10×401 lalu ke-11 → 429; body 1 MB → 413; name kosong/control char → 400; email 310 char → 400; get-session tidak memuat token; list-sessions 404; upstream 500/302/expired/mismatch → 503/503/401/401; timeout 1 detik → 503; throttle `/me` ke-31 → 429; throttle `/ping` ke-61 → 429.
+Cakupan tambahan LOW/INFO: sign-up email baru vs terdaftar seragam 200 + outbox notifikasi; email belum verifikasi sign-in 403 `EMAIL_NOT_VERIFIED`; token outbox → verify 200 → sign-in 200 → `/me` 200; password lemah/umum 400 (`WEAK_PASSWORD`) dan password pendek `PASSWORD_TOO_SHORT`; change-password T1 tetap 200 dan T2 401, password lama 401/password baru 200; revoke-session lintas user/tidak ada 404, sesi sendiri 200; preflight CORS auth-service trusted 204 + untrusted 403 tanpa ACAO; preflight CORS Laravel 204; rotasi `X-Forwarded-For` palsu tetap kena 429 (tidak bypass rate limit); cookie `Secure` + prefix `__Secure-` saat `BETTER_AUTH_URL` https; mode DB/outbox 600 dan folder 700.
 
-Test aman `paratest -p 4`: setiap test yang butuh service menyalakan instance sendiri di port dinamis + SQLite sementara, dimatikan di `finally`.
+Test aman `paratest -p 4`: setiap test yang butuh service menyalakan instance sendiri di port dinamis + SQLite/outbox sementara, dimatikan di `finally`.
 
 ### Full suite DMI
 
 ```text
 $ php -d opcache.enable_cli=1 vendor/bin/paratest -p 4 --no-coverage
 OK, but some tests were skipped!
-Tests: 799, Assertions: 4393, Skipped: 3.
+Tests: 808, Assertions: 4555, Skipped: 3.
 ```
 
 (3 skipped adalah kondisi pre-existing suite; tidak ada test lama yang diubah/dihapus.)
@@ -138,34 +181,34 @@ Tests: 799, Assertions: 4393, Skipped: 3.
 
 ```text
 OK: POST /api/auth/sign-up/email -> HTTP 200
-OK: POST /api/auth/sign-in/email -> HTTP 200
+OK: POST /api/auth/sign-in/email (belum verifikasi) -> HTTP 403
+OK: GET /api/auth/verify-email (token outbox) -> HTTP 200
+OK: POST /api/auth/sign-in/email (terverifikasi) -> HTTP 200
 OK: GET /api/auth/get-session -> HTTP 200
+OK: OPTIONS auth-service /api/auth/sign-in/email -> HTTP 204
+OK: OPTIONS Laravel /api/better-auth/me -> HTTP 204
+OK: POST /api/auth/sign-up/email (duplikat) -> HTTP 200
+OK: POST /api/auth/sign-up/email (password lemah) -> HTTP 400
 OK: GET /api/better-auth/me (no token) -> HTTP 401
 OK: GET /api/better-auth/me (valid token) -> HTTP 200
 OK: POST /api/auth/sign-out -> HTTP 200
 OK: GET /api/better-auth/me (after logout) -> HTTP 401
-E2E PASS: register -> login -> /api/better-auth/me 200 -> logout -> /api/better-auth/me 401
+E2E PASS: register -> verifikasi outbox -> login -> me 200 -> logout -> me 401
 ```
 
 `npm run typecheck` di `auth-service/`: exit 0. Setelah test/e2e: port 3011/8011 bebas, proses yang dinyalakan test/e2e berhenti.
 
-## Batasan PoC
+## Batasan PoC / sisa yang belum di-fix
 
-- **Dua sumber identitas**: tabel `users` DMI (Blade + Sanctum) dan tabel user/session better-auth di SQLite terpisah. Akun better-auth **tidak** otomatis menjadi akun DMI; `auth:sanctum`, `/api/auth/*` lama, sesi Blade, dan data registrasi DMI tidak membaca better-auth. Belum ada sinkronisasi/SSO/mapping uid.
-- **Rate limit in-memory per proses**: better-auth `storage: "memory"`; state hilang saat restart dan tidak dibagi antar instance. Untuk produksi gunakan storage DB/redis + rate limit reverse proxy.
-- **Introspeksi per-request**: setiap `/api/better-auth/me` memanggil HTTP ke better-auth; timeout default 2 detik; timeout/5xx/3xx → 503. Tidak ada cache sesi (sengaja, agar sign-out langsung berlaku).
-- **Token sesi tetap plaintext di SQLite better-auth** (desain default library); file DB 600/folder 700, `get-session` tidak mengekspos token, `list-sessions` dinonaktifkan. Backup DB = setara kredensial aktif.
-- **Belum produksi**: plain HTTP localhost, tanpa TLS, tanpa verifikasi email/SMTP (`autoSignIn`), tanpa reset password/social login/2FA, password policy masih default better-auth (min 8). Sign-up masih membedakan email terdaftar (enumerasi, LOW/OP-03).
-- **SQLite single-node**: better-sqlite3 WAL; cocok testbed. Untuk produksi perlu adapter DB better-auth (MariaDB/Postgres) dan proses service terkelola (systemd), plus CORS/trustedOrigins/TLS.
-- **Cookie lintas origin**: dipakai `Authorization: Bearer`; cookie better-auth `SameSite=Lax` tidak dirancang untuk lintas origin browser 8011↔3011 tanpa konfigurasi domain/HTTPS/reverse proxy.
-- **Perubahan password belum mencabut sesi lain** (perilaku better-auth default; QA-06) dan **CORS belum tersedia** (QA-05); keduanya LOW dan di luar scope perbaikan HIGH/MEDIUM ini.
-- **Repo auth-service ikut di repo DMI**: `node_modules` dan `.env` gitignored; DB SQLite di `storage/better-auth/` gitignored.
-
-## Risiko / langkah berikutnya
-
-1. **Keamanan secret**: `BETTER_AUTH_SECRET` wajib acak kuat; rotasi mematikan sesi lama — perlu runbook. Placeholder/secret lemah kini ditolak saat start.
-2. **Ketersediaan & latensi**: introspeksi HTTP menambah satu hop; timeout pendek + throttle mengurangi amplifikasi, tetapi belum ada circuit breaker/cache. Untuk produksi pertimbangkan JWT/JWKS + revocation atau cache ber-TTL pendek.
-3. **Sinkronisasi identitas**: perlu keputusan pemetaan user DMI ↔ user better-auth (uid/email), migrasi akun, verifikasi email, dan perilaku lupa sandi.
-4. **Permukaan**: route PoC sudah punya throttle per-IP; tetap perlu reverse proxy/allowlist agar auth-service tidak diekspos langsung ke publik.
-5. **Observability**: belum ada audit log DMI untuk sign-up/sign-in better-auth; service Node perlu log & monitoring sendiri.
-6. **Operasional**: service Node + SQLite perlu diproses terkelola (bukan `php artisan serve`/node manual di produksi), serta backup DB better-auth.
+- **Outbox lokal menggantikan email**: token/link verifikasi tersimpan plaintext di `outbox.jsonl` (mode 600) dan tidak dibersihkan otomatis. Ini setara isi email; untuk produksi pakai provider email, retensi/cleanup, dan rate limit kirim ulang. `sendOnSignIn` mengirim ulang link saat sign-in belum verifikasi.
+- **Enumeration**: status/body sign-up sudah seragam, tetapi kanal timing (hash vs hash+insert/outbox) belum diuji formal; sign-up dibatasi 10/menit/IP. `/sign-up` masih terbuka untuk registrasi publik (tidak ada allowlist/invite), sesuai desain PoC.
+- **Password policy lokal**: min 12/max 128 + daftar password umum/lemah lokal. Belum ada cek breach (HIBP) dan belum ada password reset (tidak ada `sendResetPassword`), social login, atau 2FA.
+- **Token sesi tetap plaintext di SQLite better-auth** (desain default library); DB/outbox 600, folder 700, `get-session` tanpa token, `list-sessions` 404. Backup DB = setara kredensial aktif.
+- **Cookie lintas origin/situs**: auth-service mengizinkan preflight + credentials untuk origin trusted; cookie `SameSite=Lax`/`Secure` mengikuti `BETTER_AUTH_URL`. Untuk domain lintas situs tetap perlu HTTPS + konfigurasi domain/cookie/ reverse proxy; alur yang diuji memakai Bearer.
+- **TLS**: Node hanya bind `127.0.0.1` HTTP polos. Bila `BETTER_AUTH_URL=https://...`, cookie memakai `Secure`/`__Secure-`; di produksi wajib reverse proxy TLS dan jangan memakai `http://`.
+- **Rate limit in-memory per proses**: state hilang saat restart dan tidak dibagi antar instance. Produksi butuh storage DB/redis + rate limit reverse proxy. Default PoC mengabaikan `X-Forwarded-For` klien; bila di belakang proxy, set `BETTER_AUTH_IP_HEADERS` + `BETTER_AUTH_TRUSTED_PROXIES` agar IP klien asli yang dipakai (jangan percaya header yang bisa diisi klien).
+- **Introspeksi per-request**: timeout default 2 detik; belum ada cache/circuit breaker (sengaja tanpa cache agar sign-out langsung berlaku).
+- **Revoke-session**: endpoint sekarang hanya untuk sesi milik user yang login (404 untuk token asing/tidak ada); belum ada UI daftar perangkat karena `list-sessions` dimatikan.
+- **Identitas terpisah**: tabel user/session better-auth di SQLite terpisah dari `users` DMI; tidak ada sinkronisasi/SSO/mapping uid ke Sanctum.
+- **Dependency advisory (SEC-13)**: `npm audit`/`composer audit` belum dijalankan di lingkungan ini; bukan klaim aman/rentan.
+- **Operasional**: SQLite single-node cocok testbed; produksi perlu adapter DB better-auth (MariaDB/Postgres), service terkelola (systemd), backup, audit log, dan observability.

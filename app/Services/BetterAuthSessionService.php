@@ -72,6 +72,12 @@ class BetterAuthSessionService
             throw new RuntimeException('better-auth malformed session payload');
         }
 
+        // SEC-09/OP-05: hanya akun dengan email terverifikasi yang boleh
+        // mengakses resource (defense-in-depth di atas blokir sign-in).
+        if (($data['user']['emailVerified'] ?? false) !== true) {
+            return null;
+        }
+
         // SEC-06: sesi harus milik user yang sama dan belum kedaluwarsa.
         $sessionUserId = $data['session']['userId'] ?? null;
         if (! is_string($sessionUserId) || $sessionUserId !== $data['user']['id']) {

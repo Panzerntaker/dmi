@@ -97,6 +97,7 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $env = array_merge(getenv() ?: [], [
                 'BETTER_AUTH_SECRET' => 'replace-with-openssl-rand-hex-32',
                 'AUTH_DB_PATH' => $dir.'/auth.sqlite',
+                'AUTH_OUTBOX_PATH' => $dir.'/outbox.jsonl',
             ]);
             $migrate = new Process(['node', '--import', 'tsx', 'src/migrate.ts'], $authDir, $env, null, 30);
             $migrate->run();
@@ -208,18 +209,9 @@ class BetterAuthPoCIntegrationTest extends TestCase
         [$baseUrl, $process, $dir] = $this->startAuthService();
 
         try {
-            $origin = (string) config('app.url');
             $email = 'strip-'.Str::lower(Str::random(10)).'@gmail.com';
-            $signUp = Http::acceptJson()
-                ->withHeaders(['Origin' => $origin])
-                ->post($baseUrl.'/api/auth/sign-up/email', [
-                    'email' => $email,
-                    'password' => 'SandiKuat123!',
-                    'name' => 'Strip User',
-                ]);
-            $this->assertTrue($signUp->successful(), 'sign-up gagal: '.$signUp->body());
-            $token = (string) $signUp->json('token');
-            $this->assertGreaterThanOrEqual(20, strlen($token));
+            $token = $this->createVerifiedUser($baseUrl, $dir, $email, 'SandiKuat123!', 'Strip User');
+            $this->assertSame(32, strlen($token));
 
             $session = Http::acceptJson()->withToken($token)->get($baseUrl.'/api/auth/get-session');
             $this->assertSame(200, $session->status());
@@ -246,26 +238,7 @@ class BetterAuthPoCIntegrationTest extends TestCase
             $email = 'poc-'.Str::lower(Str::random(12)).'@gmail.com';
             $password = 'SandiKuat123!';
             $origin = (string) config('app.url');
-
-            $signUp = Http::acceptJson()
-                ->withHeaders(['Origin' => $origin])
-                ->post($baseUrl.'/api/auth/sign-up/email', [
-                    'email' => $email,
-                    'password' => $password,
-                    'name' => 'PoC User',
-                ]);
-            $this->assertTrue($signUp->successful(), 'sign-up gagal: '.$signUp->status().' '.$signUp->body());
-
-            $signIn = Http::acceptJson()
-                ->withHeaders(['Origin' => $origin])
-                ->post($baseUrl.'/api/auth/sign-in/email', [
-                    'email' => $email,
-                    'password' => $password,
-                ]);
-            $this->assertTrue($signIn->successful(), 'sign-in gagal: '.$signIn->status().' '.$signIn->body());
-
-            $token = $signIn->json('token');
-            $this->assertIsString($token);
+            $token = $this->createVerifiedUser($baseUrl, $dir, $email, $password, 'PoC User');
             $this->assertSame(32, strlen($token));
 
             $this->withToken($token)
@@ -372,10 +345,455 @@ class BetterAuthPoCIntegrationTest extends TestCase
             ->assertJsonPath('message', 'Authentication service unavailable.');
     }
 
+    public function test_sign_up_response_is_uniform_for_new_and_existing_email(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $origin = (string) config('app.url');
+            $email = 'enum-'.Str::lower(Str::random(10)).'@gmail.com';
+            $password = 'SandiKuat123!';
+
+            $first = $this->signUpViaService($baseUrl, $email, $password, 'Enum User');
+            $this->assertSame(200, $first->status(), $first->body());
+            $this->assertNull($first->json('token'), 'sign-up tidak boleh auto-sign-in');
+            $this->assertSame($email, $first->json('user.email'));
+            $this->assertFalse($first->json('user.emailVerified'));
+
+            // Email terdaftar (case-insensitive) harus mendapat respons 200
+            // yang bentuknya sama, bukan 422 "User already exists".
+            $duplicate = $this->signUpViaService($baseUrl, strtoupper($email), $password, 'Enum User');
+            $this->assertSame(200, $duplicate->status(), $duplicate->body());
+            $this->assertNull($duplicate->json('token'));
+            $this->assertSame($email, $duplicate->json('user.email'));
+            $this->assertStringNotContainsString('USER_ALREADY_EXISTS', $duplicate->body());
+            $this->assertStringNotContainsString('already exists', strtolower($duplicate->body()));
+
+            $firstKeys = array_keys($first->json('user'));
+            $duplicateKeys = array_keys($duplicate->json('user'));
+            sort($firstKeys);
+            sort($duplicateKeys);
+            $this->assertSame($firstKeys, $duplicateKeys, 'bentuk user harus identik');
+
+            $entries = $this->outboxEntries($dir);
+            $verifications = array_values(array_filter(
+                $entries,
+                fn (array $entry): bool => ($entry['type'] ?? null) === 'verification'
+                    && ($entry['email'] ?? null) === $email
+            ));
+            $this->assertCount(1, $verifications, 'email baru harus mendapat link verifikasi');
+
+            $notices = array_values(array_filter(
+                $entries,
+                fn (array $entry): bool => ($entry['type'] ?? null) === 'existing-user-sign-up'
+                    && ($entry['email'] ?? null) === $email
+            ));
+            $this->assertCount(1, $notices, 'email terdaftar harus dapat notifikasi lokal');
+
+            foreach ($entries as $entry) {
+                $this->assertArrayNotHasKey('password', $entry);
+            }
+            $this->assertStringNotContainsString($password, (string) file_get_contents($dir.'/outbox.jsonl'));
+            $this->assertSame($email, $notices[0]['email']);
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_sign_up_requires_email_verification_and_outbox_token_unlocks_sign_in(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $email = 'verify-'.Str::lower(Str::random(10)).'@gmail.com';
+            $password = 'SandiKuat123!';
+            $origin = (string) config('app.url');
+
+            $signUp = $this->signUpViaService($baseUrl, $email, $password, 'Verify User');
+            $this->assertSame(200, $signUp->status(), $signUp->body());
+            $this->assertNull($signUp->json('token'), 'sign-up tidak boleh langsung memberi sesi');
+            $this->assertFalse($signUp->json('user.emailVerified'));
+
+            $blocked = $this->signInViaService($baseUrl, $email, $password);
+            $this->assertSame(403, $blocked->status(), $blocked->body());
+            $this->assertSame('EMAIL_NOT_VERIFIED', $blocked->json('code'));
+
+            $entry = $this->readOutboxEntry($dir, 'verification', $email);
+            $this->assertIsString($entry['token'] ?? null);
+            $this->assertStringContainsString('token=', (string) ($entry['url'] ?? ''));
+            $this->assertStringContainsString('/verify-email', (string) ($entry['url'] ?? ''));
+
+            $verify = Http::get($baseUrl.'/api/auth/verify-email', ['token' => $entry['token']]);
+            $this->assertSame(200, $verify->status(), $verify->body());
+
+            $signIn = $this->signInViaService($baseUrl, $email, $password);
+            $this->assertSame(200, $signIn->status(), $signIn->body());
+            $token = (string) $signIn->json('token');
+            $this->assertSame(32, strlen($token));
+
+            // BETTER_AUTH_URL http -> cookie tidak boleh Secure/Secure-prefix.
+            $cookie = (string) $signIn->header('Set-Cookie');
+            $this->assertNotSame('', $cookie, 'sign-in harus mengeset cookie sesi');
+            $this->assertDoesNotMatchRegularExpression('/;\s*Secure(?:;|$)/i', $cookie);
+
+            config(['better_auth.base_url' => $baseUrl]);
+            $this->withToken($token)
+                ->getJson('/api/better-auth/me')
+                ->assertOk()
+                ->assertJsonPath('user.email', $email)
+                ->assertJsonPath('user.emailVerified', true);
+
+            // SEC-12: DB, outbox, folder hanya untuk user proses.
+            $this->assertSame(0600, fileperms($dir.'/auth.sqlite') & 0777);
+            $this->assertSame(0600, fileperms($dir.'/outbox.jsonl') & 0777);
+            $this->assertSame(0700, fileperms($dir) & 0777);
+
+            $this->assertNotSame('', $origin);
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_weak_and_common_passwords_are_rejected(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $cases = [
+                ['password' => 'short1!', 'code' => 'PASSWORD_TOO_SHORT'],
+                ['password' => '123456789012', 'code' => 'WEAK_PASSWORD'],
+                ['password' => 'abcdefghijkl', 'code' => 'WEAK_PASSWORD'],
+                ['password' => 'Password123!', 'code' => 'WEAK_PASSWORD'],
+            ];
+
+            foreach ($cases as $i => $case) {
+                $email = 'weak-'.$i.'-'.Str::lower(Str::random(8)).'@gmail.com';
+                $response = $this->signUpViaService($baseUrl, $email, $case['password'], 'Weak User');
+                $this->assertSame(400, $response->status(), 'password '.$case['password'].' harus ditolak: '.$response->body());
+                $this->assertSame($case['code'], $response->json('code'), $response->body());
+            }
+
+            $email = 'strong-'.Str::lower(Str::random(8)).'@gmail.com';
+            $strong = $this->signUpViaService($baseUrl, $email, 'SandiKuat123!', 'Strong User');
+            $this->assertSame(200, $strong->status(), $strong->body());
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_change_password_keeps_current_session_and_revokes_other_sessions(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $origin = (string) config('app.url');
+            $email = 'chg-'.Str::lower(Str::random(10)).'@gmail.com';
+            $oldPassword = 'SandiKuat123!';
+            $newPassword = 'SandiBaru456!';
+
+            $t1 = $this->createVerifiedUser($baseUrl, $dir, $email, $oldPassword, 'Change User');
+            $t2Response = $this->signInViaService($baseUrl, $email, $oldPassword);
+            $this->assertSame(200, $t2Response->status(), $t2Response->body());
+            $t2 = (string) $t2Response->json('token');
+            $this->assertSame(32, strlen($t2));
+
+            // Kebijakan password yang sama juga berlaku di change-password.
+            $weak = Http::acceptJson()
+                ->asJson()
+                ->withToken($t1)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/change-password', [
+                    'currentPassword' => $oldPassword,
+                    'newPassword' => '123456789012',
+                ]);
+            $this->assertSame(400, $weak->status(), $weak->body());
+            $this->assertSame('WEAK_PASSWORD', $weak->json('code'));
+
+            $change = Http::acceptJson()
+                ->asJson()
+                ->withToken($t1)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/change-password', [
+                    'currentPassword' => $oldPassword,
+                    'newPassword' => $newPassword,
+                ]);
+            $this->assertSame(200, $change->status(), $change->body());
+
+            config(['better_auth.base_url' => $baseUrl]);
+            $this->withToken($t1)->getJson('/api/better-auth/me')->assertOk();
+            $this->withToken($t2)->getJson('/api/better-auth/me')->assertUnauthorized();
+
+            $oldSignIn = $this->signInViaService($baseUrl, $email, $oldPassword);
+            $this->assertSame(401, $oldSignIn->status(), 'password lama harus ditolak');
+            $newSignIn = $this->signInViaService($baseUrl, $email, $newPassword);
+            $this->assertSame(200, $newSignIn->status(), 'password baru harus diterima');
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_revoke_session_rejects_cross_user_or_unknown_token(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $origin = (string) config('app.url');
+            $password = 'SandiKuat123!';
+
+            $emailA = 'revoke-a-'.Str::lower(Str::random(8)).'@gmail.com';
+            $t1a = $this->createVerifiedUser($baseUrl, $dir, $emailA, $password, 'User A');
+            $t1bResponse = $this->signInViaService($baseUrl, $emailA, $password);
+            $this->assertSame(200, $t1bResponse->status(), $t1bResponse->body());
+            $t1b = (string) $t1bResponse->json('token');
+
+            $emailB = 'revoke-b-'.Str::lower(Str::random(8)).'@gmail.com';
+            $t2 = $this->createVerifiedUser($baseUrl, $dir, $emailB, $password, 'User B');
+
+            // Sesi milik sendiri (bukan sesi saat ini) tetap bisa dicabut.
+            $own = Http::acceptJson()
+                ->asJson()
+                ->withToken($t1a)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/revoke-session', ['token' => $t1b]);
+            $this->assertSame(200, $own->status(), $own->body());
+            $this->assertTrue($own->json('status'));
+
+            // Token user lain dan token tidak ada tidak boleh dibalas sukses.
+            $cross = Http::acceptJson()
+                ->asJson()
+                ->withToken($t1a)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/revoke-session', ['token' => $t2]);
+            $this->assertSame(404, $cross->status(), $cross->body());
+            $this->assertSame('SESSION_NOT_FOUND', $cross->json('code'));
+
+            $missing = Http::acceptJson()
+                ->asJson()
+                ->withToken($t1a)
+                ->withHeaders(['Origin' => $origin])
+                ->post($baseUrl.'/api/auth/revoke-session', ['token' => str_repeat('z', 32)]);
+            $this->assertSame(404, $missing->status(), $missing->body());
+
+            config(['better_auth.base_url' => $baseUrl]);
+            $this->withToken($t1a)->getJson('/api/better-auth/me')->assertOk();
+            $this->withToken($t1b)->getJson('/api/better-auth/me')->assertUnauthorized();
+            $this->withToken($t2)->getJson('/api/better-auth/me')->assertOk();
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_auth_service_cors_preflight_allows_trusted_origin_only(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $origin = (string) config('app.url');
+            $preflight = Http::withHeaders([
+                'Origin' => $origin,
+                'Access-Control-Request-Method' => 'POST',
+                'Access-Control-Request-Headers' => 'content-type, authorization',
+            ])->send('OPTIONS', $baseUrl.'/api/auth/sign-in/email');
+
+            $this->assertSame(204, $preflight->status(), $preflight->body());
+            $this->assertSame($origin, $preflight->header('Access-Control-Allow-Origin'));
+            $this->assertSame('true', $preflight->header('Access-Control-Allow-Credentials'));
+            $this->assertStringContainsString('POST', (string) $preflight->header('Access-Control-Allow-Methods'));
+            $this->assertStringContainsString('Authorization', (string) $preflight->header('Access-Control-Allow-Headers'));
+
+            $actual = Http::withHeaders(['Origin' => $origin])
+                ->get($baseUrl.'/api/auth/get-session');
+            $this->assertSame($origin, $actual->header('Access-Control-Allow-Origin'));
+            $this->assertSame('true', $actual->header('Access-Control-Allow-Credentials'));
+
+            $untrusted = Http::withHeaders([
+                'Origin' => 'https://evil.example',
+                'Access-Control-Request-Method' => 'POST',
+                'Access-Control-Request-Headers' => 'content-type',
+            ])->send('OPTIONS', $baseUrl.'/api/auth/sign-in/email');
+            $this->assertSame(403, $untrusted->status(), $untrusted->body());
+            $this->assertFalse($untrusted->hasHeader('Access-Control-Allow-Origin'));
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_laravel_cors_preflight_for_better_auth_route(): void
+    {
+        $appOrigin = parse_url((string) config('app.url'));
+        $this->assertIsArray($appOrigin);
+        $appOriginString = $appOrigin['scheme'].'://'.$appOrigin['host']
+            .(isset($appOrigin['port']) ? ':'.$appOrigin['port'] : '');
+        $this->assertContains($appOriginString, config('cors.allowed_origins'));
+
+        $origin = 'https://spa.example.test';
+        config(['cors.allowed_origins' => [$appOriginString, $origin]]);
+
+        $preflight = $this->call('OPTIONS', '/api/better-auth/me', [], [], [], [
+            'HTTP_ORIGIN' => $origin,
+            'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'GET',
+            'HTTP_ACCESS_CONTROL_REQUEST_HEADERS' => 'authorization, content-type',
+        ]);
+        $this->assertSame(204, $preflight->getStatusCode(), (string) $preflight->getContent());
+        $this->assertSame($origin, $preflight->headers->get('Access-Control-Allow-Origin'));
+        $this->assertStringContainsString('GET', (string) $preflight->headers->get('Access-Control-Allow-Methods'));
+        $this->assertStringContainsString('authorization', strtolower((string) $preflight->headers->get('Access-Control-Allow-Headers')));
+
+        $untrusted = $this->call('OPTIONS', '/api/better-auth/me', [], [], [], [
+            'HTTP_ORIGIN' => 'https://evil.example',
+            'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'GET',
+            'HTTP_ACCESS_CONTROL_REQUEST_HEADERS' => 'authorization',
+        ]);
+        $this->assertFalse($untrusted->headers->has('Access-Control-Allow-Origin'));
+    }
+
+    public function test_spoofed_forwarded_for_does_not_bypass_sign_in_rate_limit(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService();
+
+        try {
+            $origin = (string) config('app.url');
+
+            // Tanpa proxy tepercaya, X-Forwarded-For dari klien harus diabaikan.
+            // Semua percobaan jatuh ke bucket yang sama, jadi percobaan ke-11
+            // tetap 429 meskipun header IP diganti-ganti.
+            for ($i = 1; $i <= 10; $i++) {
+                $res = Http::acceptJson()
+                    ->withHeaders([
+                        'Origin' => $origin,
+                        'X-Forwarded-For' => '203.0.113.'.$i,
+                    ])
+                    ->post($baseUrl.'/api/auth/sign-in/email', [
+                        'email' => 'not-registered@example.com',
+                        'password' => 'SalahTerus999!',
+                    ]);
+                $this->assertSame(401, $res->status(), "percobaan ke-{$i} harus 401");
+            }
+
+            $limited = Http::acceptJson()
+                ->withHeaders([
+                    'Origin' => $origin,
+                    'X-Forwarded-For' => '203.0.113.200',
+                ])
+                ->post($baseUrl.'/api/auth/sign-in/email', [
+                    'email' => 'not-registered@example.com',
+                    'password' => 'SalahTerus999!',
+                ]);
+            $this->assertSame(429, $limited->status(), 'X-Forwarded-For palsu tidak boleh mem-bypass throttle');
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    public function test_secure_cookie_flags_when_base_url_is_https(): void
+    {
+        [$baseUrl, $process, $dir] = $this->startAuthService([
+            'BETTER_AUTH_URL' => 'https://auth.example.test',
+        ]);
+
+        try {
+            $email = 'secure-'.Str::lower(Str::random(8)).'@gmail.com';
+            $password = 'SandiKuat123!';
+
+            $signUp = $this->signUpViaService($baseUrl, $email, $password, 'Secure User');
+            $this->assertSame(200, $signUp->status(), $signUp->body());
+
+            $entry = $this->readOutboxEntry($dir, 'verification', $email);
+            $verify = Http::get($baseUrl.'/api/auth/verify-email', ['token' => $entry['token']]);
+            $this->assertSame(200, $verify->status(), $verify->body());
+
+            $signIn = $this->signInViaService($baseUrl, $email, $password);
+            $this->assertSame(200, $signIn->status(), $signIn->body());
+
+            $cookie = (string) $signIn->header('Set-Cookie');
+            $this->assertMatchesRegularExpression('/;\s*Secure(?:;|$)/i', $cookie, $cookie);
+            $this->assertStringContainsString('__Secure-better-auth.session_token', $cookie);
+        } finally {
+            $this->stopAuthService($process, $dir);
+        }
+    }
+
+    private function signUpViaService(string $baseUrl, string $email, string $password, string $name): \Illuminate\Http\Client\Response
+    {
+        return Http::acceptJson()
+            ->withHeaders(['Origin' => (string) config('app.url')])
+            ->post($baseUrl.'/api/auth/sign-up/email', [
+                'email' => $email,
+                'password' => $password,
+                'name' => $name,
+            ]);
+    }
+
+    private function signInViaService(string $baseUrl, string $email, string $password): \Illuminate\Http\Client\Response
+    {
+        return Http::acceptJson()
+            ->withHeaders(['Origin' => (string) config('app.url')])
+            ->post($baseUrl.'/api/auth/sign-in/email', [
+                'email' => $email,
+                'password' => $password,
+            ]);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function outboxEntries(string $dir): array
+    {
+        $path = $dir.'/outbox.jsonl';
+        $this->assertFileExists($path, 'outbox lokal harus dibuat');
+
+        $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $this->assertIsArray($lines);
+
+        return array_map(
+            static fn (string $line): array => (array) json_decode($line, true),
+            $lines
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function readOutboxEntry(string $dir, string $type, string $email): array
+    {
+        $entries = array_values(array_filter(
+            $this->outboxEntries($dir),
+            static fn (array $entry): bool => ($entry['type'] ?? null) === $type
+                && ($entry['email'] ?? null) === $email
+        ));
+        $this->assertNotEmpty($entries, "outbox tidak memuat {$type} untuk {$email}");
+
+        return $entries[count($entries) - 1];
+    }
+
+    private function createVerifiedUser(
+        string $baseUrl,
+        string $dir,
+        string $email,
+        string $password = 'SandiKuat123!',
+        string $name = 'PoC User'
+    ): string {
+        $signUp = $this->signUpViaService($baseUrl, $email, $password, $name);
+        $this->assertSame(200, $signUp->status(), 'sign-up gagal: '.$signUp->status().' '.$signUp->body());
+        $this->assertNull($signUp->json('token'), 'sign-up tidak boleh auto-sign-in');
+
+        $entry = $this->readOutboxEntry($dir, 'verification', $email);
+        $verify = Http::get($baseUrl.'/api/auth/verify-email', ['token' => $entry['token']]);
+        $this->assertSame(200, $verify->status(), 'verifikasi gagal: '.$verify->status().' '.$verify->body());
+
+        $signIn = $this->signInViaService($baseUrl, $email, $password);
+        $this->assertSame(200, $signIn->status(), 'sign-in gagal: '.$signIn->status().' '.$signIn->body());
+
+        $token = (string) $signIn->json('token');
+        $this->assertSame(32, strlen($token), 'token sesi harus 32 karakter');
+
+        return $token;
+    }
+
     /**
      * @return array{0: string, 1: Process, 2: string}
      */
-    private function startAuthService(): array
+    private function startAuthService(array $envOverrides = []): array
     {
         $authDir = realpath(base_path('auth-service'));
         $this->assertNotFalse($authDir, 'Folder auth-service tidak ditemukan.');
@@ -391,7 +809,8 @@ class BetterAuthPoCIntegrationTest extends TestCase
             'LARAVEL_APP_URL' => (string) config('app.url'),
             'BETTER_AUTH_SECRET' => bin2hex(random_bytes(32)),
             'AUTH_DB_PATH' => $dbPath,
-        ]);
+            'AUTH_OUTBOX_PATH' => $dir.'/outbox.jsonl',
+        ], $envOverrides);
 
         $migrate = new Process(['node', '--import', 'tsx', 'src/migrate.ts'], $authDir, $env, null, 60);
         $migrate->run();

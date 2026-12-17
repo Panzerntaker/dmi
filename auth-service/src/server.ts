@@ -1,11 +1,12 @@
 import "dotenv/config";
 import http from "node:http";
-import { auth } from "./auth.ts";
+import { auth, trustedOrigins } from "./auth.ts";
 
 const port = Number(process.env.PORT || 3011);
 const host = "127.0.0.1";
 const baseURL = process.env.BETTER_AUTH_URL || `http://${host}:${port}`;
 const MAX_BODY_BYTES = 64 * 1024; // 64 KB
+const trustedOriginSet = new Set(trustedOrigins);
 
 function json(res: http.ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload);
@@ -95,6 +96,42 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     return;
   }
 
+  const method = (req.method || "GET").toUpperCase();
+  const originHeader = req.headers.origin;
+  const origin = typeof originHeader === "string" ? originHeader : null;
+  const originAllowed = origin !== null && trustedOriginSet.has(origin);
+
+  // QA-05: hanya origin yang di-trust yang mendapat header CORS; tidak ada
+  // wildcard, dan cookie lintas origin tetap butuh Allow-Credentials.
+  if (originAllowed) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Expose-Headers", "set-auth-token");
+    res.setHeader("Vary", "Origin");
+  }
+
+  if (method === "OPTIONS" && (pathname === "/api/auth" || pathname.startsWith("/api/auth/"))) {
+    if (!origin) {
+      json(res, 400, { message: "Origin header required." });
+      return;
+    }
+    if (!originAllowed) {
+      json(res, 403, { message: "Invalid origin." });
+      return;
+    }
+    res.writeHead(204, {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Credentials": "true",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Accept, Authorization, Content-Type, X-Requested-With",
+      "Access-Control-Max-Age": "600",
+      "Cache-Control": "no-store",
+      "Vary": "Origin",
+    });
+    res.end();
+    return;
+  }
+
   if (pathname === "/health") {
     res.writeHead(200, {
       "Content-Type": "text/plain; charset=utf-8",
@@ -166,7 +203,6 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     }
   }
 
-  const method = (req.method || "GET").toUpperCase();
   const webRequest = new Request(url, {
     method,
     headers,

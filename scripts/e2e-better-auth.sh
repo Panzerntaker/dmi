@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # E2E PoC better-auth DMI (additive):
-# register -> login -> get-session -> /api/better-auth/me -> logout -> ditolak 401.
+# register -> verifikasi outbox -> login -> get-session -> /api/better-auth/me -> logout -> ditolak 401.
 # Start/stop sendiri better-auth (3011) dan Laravel (8011); override via env.
 set -euo pipefail
 
@@ -56,6 +56,7 @@ export PORT="$AUTH_PORT"
 export BETTER_AUTH_URL="$AUTH_BASE"
 export LARAVEL_APP_URL="$ORIGIN"
 export AUTH_DB_PATH="${AUTH_DB_PATH:-$TMP_DIR/auth.sqlite}"
+export AUTH_OUTBOX_PATH="${AUTH_OUTBOX_PATH:-$TMP_DIR/outbox.jsonl}"
 
 echo "== 1. Migrasi & start better-auth ($AUTH_BASE) =="
 (cd "$AUTH_DIR" && node --import tsx src/migrate.ts)
@@ -69,7 +70,7 @@ fi
 echo "better-auth health: $(curl -sS "$AUTH_BASE/health")"
 
 echo "== 2. Start Laravel DMI ($API_BASE) =="
-(cd "$LARAVEL_DIR/public" && exec php -S "127.0.0.1:${LARAVEL_PORT}" "$LARAVEL_DIR/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php") >"$TMP_DIR/laravel.log" 2>&1 &
+(cd "$LARAVEL_DIR/public" && export CORS_ALLOWED_ORIGINS="$ORIGIN" && exec php -S "127.0.0.1:${LARAVEL_PORT}" "$LARAVEL_DIR/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php") >"$TMP_DIR/laravel.log" 2>&1 &
 LARAVEL_PID=$!
 if ! wait_for "$API_BASE/api/better-auth/ping"; then
   echo "Laravel gagal start / ping:" >&2
@@ -83,7 +84,7 @@ PASSWORD='SandiKuat123!'
 COOKIE_JAR="$TMP_DIR/cookies.txt"
 echo "Test user: $EMAIL"
 
-echo "== 3. Register (sign-up/email) =="
+echo "== 3. Register (sign-up/email) — respons seragam, tanpa autoSignIn =="
 CODE=$(curl -sS -c "$COOKIE_JAR" -H 'Content-Type: application/json' -H "Origin: $ORIGIN" \
   -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\",\"name\":\"PoC User\"}" \
   -o "$TMP_DIR/signup.json" -w '%{http_code}' "$AUTH_BASE/api/auth/sign-up/email")
@@ -91,14 +92,50 @@ expect_code "POST /api/auth/sign-up/email" 200 "$CODE"
 python3 - "$TMP_DIR/signup.json" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1]))
-print("  user:", d.get("user",{}).get("email"), "| id:", d.get("user",{}).get("id"))
+if d.get("token") is not None:
+    raise SystemExit("FAIL: sign-up tidak boleh memberi token/sesi")
+if d.get("user",{}).get("emailVerified") is not False:
+    raise SystemExit("FAIL: user baru harus emailVerified=false")
+print("  user:", d.get("user",{}).get("email"), "| token: null | emailVerified:", d.get("user",{}).get("emailVerified"))
 PY
 
-echo "== 4. Login (sign-in/email) =="
+echo "== 4. Sign-in sebelum verifikasi ditolak =="
+CODE=$(curl -sS -H 'Content-Type: application/json' -H "Origin: $ORIGIN" \
+  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" \
+  -o "$TMP_DIR/signin-unverified.json" -w '%{http_code}' "$AUTH_BASE/api/auth/sign-in/email")
+expect_code "POST /api/auth/sign-in/email (belum verifikasi)" 403 "$CODE"
+python3 - "$TMP_DIR/signin-unverified.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+if d.get("code") != "EMAIL_NOT_VERIFIED":
+    raise SystemExit("FAIL: kode email belum terverifikasi tidak sesuai: "+str(d))
+print("  belum verifikasi:", d.get("code"))
+PY
+
+echo "== 5. Verifikasi email via token dari outbox lokal =="
+VTOKEN="$(python3 - "$AUTH_OUTBOX_PATH" "$EMAIL" <<'PY'
+import json,sys
+path,email=sys.argv[1],sys.argv[2]
+found=None
+for line in open(path):
+    line=line.strip()
+    if not line: continue
+    entry=json.loads(line)
+    if entry.get("type")=="verification" and entry.get("email")==email:
+        found=entry.get("token")
+if not found:
+    raise SystemExit("FAIL: token verifikasi tidak ditemukan di outbox")
+print(found)
+PY
+)"
+CODE=$(curl -sS -G --data-urlencode "token=$VTOKEN" -o "$TMP_DIR/verify.json" -w '%{http_code}' "$AUTH_BASE/api/auth/verify-email")
+expect_code "GET /api/auth/verify-email (token outbox)" 200 "$CODE"
+
+echo "== 6. Sign-in setelah verifikasi diterima =="
 CODE=$(curl -sS -c "$COOKIE_JAR" -H 'Content-Type: application/json' -H "Origin: $ORIGIN" \
   -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" \
   -o "$TMP_DIR/signin.json" -w '%{http_code}' "$AUTH_BASE/api/auth/sign-in/email")
-expect_code "POST /api/auth/sign-in/email" 200 "$CODE"
+expect_code "POST /api/auth/sign-in/email (terverifikasi)" 200 "$CODE"
 TOKEN="$(python3 - "$TMP_DIR/signin.json" <<'PY'
 import json,sys
 print(json.load(open(sys.argv[1])).get("token",""))
@@ -107,7 +144,7 @@ PY
 if [ -z "$TOKEN" ]; then echo "FAIL: token kosong dari sign-in" >&2; exit 1; fi
 echo "  session token length: ${#TOKEN}"
 
-echo "== 5. get-session =="
+echo "== 7. get-session (cookie dari sign-in) =="
 CODE=$(curl -sS -b "$COOKIE_JAR" -o "$TMP_DIR/session.json" -w '%{http_code}' "$AUTH_BASE/api/auth/get-session")
 expect_code "GET /api/auth/get-session" 200 "$CODE"
 python3 - "$TMP_DIR/session.json" <<'PY'
@@ -116,11 +153,57 @@ d=json.load(open(sys.argv[1]))
 print("  session user:", (d or {}).get("user",{}).get("email"), "| sessionId:", (d or {}).get("session",{}).get("id"))
 PY
 
-echo "== 6. GET /api/better-auth/me tanpa token =="
+echo "== 8. CORS preflight (trusted origin) auth-service + Laravel =="
+CODE=$(curl -sS -X OPTIONS -H "Origin: $ORIGIN" -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: content-type, authorization' -D "$TMP_DIR/cors-auth.headers" \
+  -o /dev/null -w '%{http_code}' "$AUTH_BASE/api/auth/sign-in/email")
+expect_code "OPTIONS auth-service /api/auth/sign-in/email" 204 "$CODE"
+tr -d '\r' < "$TMP_DIR/cors-auth.headers" | grep -qi "^access-control-allow-origin: ${ORIGIN}$" || {
+  echo "FAIL: ACAO auth-service tidak sesuai" >&2; cat "$TMP_DIR/cors-auth.headers" >&2; exit 1;
+}
+CODE=$(curl -sS -X OPTIONS -H "Origin: $ORIGIN" -H 'Access-Control-Request-Method: GET' \
+  -H 'Access-Control-Request-Headers: authorization' -D "$TMP_DIR/cors-laravel.headers" \
+  -o /dev/null -w '%{http_code}' "$API_BASE/api/better-auth/me")
+expect_code "OPTIONS Laravel /api/better-auth/me" 204 "$CODE"
+tr -d '\r' < "$TMP_DIR/cors-laravel.headers" | grep -qi "^access-control-allow-origin: ${ORIGIN}$" || {
+  echo "FAIL: ACAO Laravel tidak sesuai" >&2; cat "$TMP_DIR/cors-laravel.headers" >&2; exit 1;
+}
+echo "OK: CORS preflight auth-service + Laravel mengizinkan origin $ORIGIN"
+
+echo "== 9. Sign-up duplikat seragam (bukan 422 enumerasi) =="
+CODE=$(curl -sS -H 'Content-Type: application/json' -H "Origin: $ORIGIN" \
+  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\",\"name\":\"PoC User\"}" \
+  -o "$TMP_DIR/signup-dup.json" -w '%{http_code}' "$AUTH_BASE/api/auth/sign-up/email")
+expect_code "POST /api/auth/sign-up/email (duplikat)" 200 "$CODE"
+python3 - "$TMP_DIR/signup-dup.json" <<'PY'
+import json,sys
+raw=open(sys.argv[1]).read()
+d=json.loads(raw)
+if d.get("token") is not None:
+    raise SystemExit("FAIL: duplikat tidak boleh memberi token")
+if "USER_ALREADY_EXISTS" in raw or "already exists" in raw.lower():
+    raise SystemExit("FAIL: respons duplikat membocorkan email terdaftar")
+print("  duplikat: HTTP 200, token null, tanpa pesan 'already exists'")
+PY
+
+echo "== 10. Password lemah ditolak =="
+CODE=$(curl -sS -H 'Content-Type: application/json' -H "Origin: $ORIGIN" \
+  -d "{\"email\":\"weak-$EMAIL\",\"password\":\"123456789012\",\"name\":\"Weak\"}" \
+  -o "$TMP_DIR/weak.json" -w '%{http_code}' "$AUTH_BASE/api/auth/sign-up/email")
+expect_code "POST /api/auth/sign-up/email (password lemah)" 400 "$CODE"
+python3 - "$TMP_DIR/weak.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+if d.get("code") != "WEAK_PASSWORD":
+    raise SystemExit("FAIL: kode password lemah tidak sesuai: "+str(d))
+print("  password lemah:", d.get("code"))
+PY
+
+echo "== 11. GET /api/better-auth/me tanpa token =="
 CODE=$(curl -sS -o "$TMP_DIR/me-noauth.json" -w '%{http_code}' "$API_BASE/api/better-auth/me")
 expect_code "GET /api/better-auth/me (no token)" 401 "$CODE"
 
-echo "== 7. GET /api/better-auth/me dengan token sesi valid =="
+echo "== 12. GET /api/better-auth/me dengan token sesi valid =="
 CODE=$(curl -sS -H "Authorization: Bearer $TOKEN" -o "$TMP_DIR/me-auth.json" -w '%{http_code}' "$API_BASE/api/better-auth/me")
 expect_code "GET /api/better-auth/me (valid token)" 200 "$CODE"
 python3 - "$TMP_DIR/me-auth.json" <<'PY'
@@ -129,13 +212,13 @@ d=json.load(open(sys.argv[1]))
 print("  me.user:", d.get("user",{}).get("email"), "| provider:", d.get("auth",{}).get("provider"))
 PY
 
-echo "== 8. Logout (sign-out) =="
+echo "== 13. Logout (sign-out) =="
 CODE=$(curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Origin: $ORIGIN" \
   -H 'Content-Type: application/json' -d '{}' -o "$TMP_DIR/signout.json" -w '%{http_code}' "$AUTH_BASE/api/auth/sign-out")
 expect_code "POST /api/auth/sign-out" 200 "$CODE"
 
-echo "== 9. GET /api/better-auth/me lagi dengan token yang sama =="
+echo "== 14. GET /api/better-auth/me lagi dengan token yang sama =="
 CODE=$(curl -sS -H "Authorization: Bearer $TOKEN" -o "$TMP_DIR/me-after.json" -w '%{http_code}' "$API_BASE/api/better-auth/me")
 expect_code "GET /api/better-auth/me (after logout)" 401 "$CODE"
 
-echo "E2E PASS: register -> login -> /api/better-auth/me 200 -> logout -> /api/better-auth/me 401"
+echo "E2E PASS: register -> verifikasi outbox -> login -> me 200 -> logout -> me 401"
