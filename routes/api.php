@@ -102,3 +102,39 @@ Route::middleware(['auth:sanctum', 'not.disabled', EnsureAdmin::class, 'token.ab
     Route::patch('users/{uid}/enable', [AdminUserController::class, 'enable'])->where('uid', '[A-Za-z0-9_\-]+')->middleware('throttle:api');
     Route::delete('users/{uid}', [AdminUserController::class, 'destroy'])->where('uid', '[A-Za-z0-9_\-]+')->middleware('throttle:api');
 });
+
+/*
+|--------------------------------------------------------------------------
+| PoC better-auth (additive — auth lama tetap Sanctum)
+|--------------------------------------------------------------------------
+| Prefix /api/better-auth/* terisolasi dari /api/auth/* DMI.
+*/
+Route::prefix('better-auth')->group(function (): void {
+    Route::get('ping', function () {
+        return response()->json([
+            'ok' => true,
+            'service' => 'better-auth-poc',
+        ]);
+    })->name('api.better-auth.ping');
+
+    Route::middleware(\App\Http\Middleware\EnsureBetterAuthSession::class)->get('me', function (\Illuminate\Http\Request $request) {
+        $user = $request->attributes->get('better_auth.user', []);
+        $session = $request->attributes->get('better_auth.session', []);
+
+        return response()->json([
+            'user' => [
+                'id' => $user['id'] ?? null,
+                'email' => $user['email'] ?? null,
+                'name' => $user['name'] ?? null,
+                'emailVerified' => $user['emailVerified'] ?? null,
+                'image' => $user['image'] ?? null,
+                'createdAt' => $user['createdAt'] ?? null,
+            ],
+            'auth' => [
+                'provider' => 'better-auth',
+                'sessionId' => $session['id'] ?? null,
+                'expiresAt' => $session['expiresAt'] ?? null,
+            ],
+        ]);
+    })->name('api.better-auth.me');
+});
